@@ -43,7 +43,7 @@ class LinkProbe(private val act: MainActivity) {
 
     private val main = Handler(Looper.getMainLooper())
     private val waiting = ArrayDeque<Job>()
-    private val open = HashSet<WebView>()
+    private val open = HashMap<WebView, () -> Unit>()   // each page with the way to give up on it
     private var closed = false
 
     /** How many pages are opened at once: ten with 8 GB of memory or more, four on anything smaller. */
@@ -62,11 +62,21 @@ class LinkProbe(private val act: MainActivity) {
         }
     }
 
+    /** For Stop: everything waiting or still loading is answered with a no and shut. */
+    fun stop() {
+        main.post {
+            val left = waiting.toList()
+            waiting.clear()
+            left.forEach { it.done(JSONObject().put("ok", false).toString()) }
+            open.values.toList().forEach { it() }
+        }
+    }
+
     fun destroy() {
         closed = true
         waiting.clear()
         main.removeCallbacksAndMessages(null)
-        open.forEach { it.destroy() }
+        open.keys.forEach { it.destroy() }
         open.clear()
     }
 
@@ -82,7 +92,6 @@ class LinkProbe(private val act: MainActivity) {
         val no = JSONObject().put("ok", false).toString()
         if (!job.url.startsWith("http://") && !job.url.startsWith("https://")) { job.done(no); return }
         val w = try { WebView(act) } catch (e: Exception) { job.done(no); return }
-        open.add(w)
         var over = false
         val failed = java.util.concurrent.atomic.AtomicBoolean(false)   // set from the loading thread too
         val code = java.util.concurrent.atomic.AtomicInteger(0)
@@ -98,6 +107,7 @@ class LinkProbe(private val act: MainActivity) {
             job.done(answer)
             next()
         }
+        open[w] = { finish(no) }
         fun yes(url: String) = JSONObject().put("ok", true).put("final", url).toString()
         // Out of time. A page that has put real words on screen works even if it is still loading, anything else gets no more waiting.
         limit = Runnable {

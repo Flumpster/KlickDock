@@ -1020,6 +1020,10 @@ class MainActivity : Activity() {
             probe.add(url) { reply(id, it) }
         }
 
+        /** Shuts every page still being looked at, for Stop. */
+        @JavascriptInterface
+        fun stopLooks() = probe.stop()
+
         // Backups and exports: asks where to save (editable name), then answers {"ok":true,"name":...} or {"cancelled":true}.
         @JavascriptInterface
         fun saveFile(id: String, name: String, mime: String, text: String) {

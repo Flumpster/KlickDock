@@ -443,6 +443,12 @@ window.KD.pageOk = urls => {
 };
 // another saved link already at this address (private links only match private ones)
 function sameAs(l, url){ const k = normKey(url); return db.links.find(x => x.id !== l.id && isPrivLink(x) === isPrivLink(l) && normKey(x.url) === k); }
+// The same for a whole list of results: every address is worked out once, instead of the library being read through again for each row.
+function sameAsAll(){
+  const m = new Map();
+  db.links.forEach(x => { const k = (isPrivLink(x) ? "p " : "") + normKey(x.url); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
+  return (l, url) => (m.get((isPrivLink(l) ? "p " : "") + normKey(url)) || []).find(x => x.id !== l.id);
+}
 // every link in the list takes its new address in one go, apart from the doubtful ones: a new page that refused the check, or several links all sent to one place.
 // One that is already saved there is merged with that copy, and one Undo puts it all back.
 async function updateAllMoved(list){
@@ -477,7 +483,7 @@ async function checkOne(l){
 }
 function checkDialog(list){
   list = list || db.links;
-  const m = modal({ title: "Check links", sticky: true, body: '<p class="muted" style="margin:6px 0 4px" id="ckInfo"></p><div class="pgrow"><div class="bar"><i id="ckBar"></i></div><span id="ckN" class="muted" style="font-size:13px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"></span></div><p class="muted" style="margin:8px 0 0;font-size:13px" id="ckFound"></p><div id="ckRes"></div>',
+  const m = modal({ title: "Check links", sticky: true, onClose: () => nat("stopLooks"), body: '<p class="muted" style="margin:6px 0 4px" id="ckInfo"></p><div class="pgrow"><div class="bar"><i id="ckBar"></i></div><span id="ckN" class="muted" style="font-size:13px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"></span></div><p class="muted" style="margin:8px 0 0;font-size:13px" id="ckFound"></p><div id="ckRes"></div>',
     actions: [{ label: "Close" }] });
   const info = m.body.querySelector("#ckInfo"), bar = m.body.querySelector("#ckBar"), nTxt = m.body.querySelector("#ckN"), foundTxt = m.body.querySelector("#ckFound"), resBox = m.body.querySelector("#ckRes");
   const startBtn = () => m.setActions([{ label: "Close" }, { label: "Start", cls: "pri", keep: true, fn: run }]);
@@ -490,7 +496,12 @@ function checkDialog(list){
   async function run(){
     let cancelled = false, halt; const halted = new Promise(go => halt = go);   // each run has its own, so pages still loading from a stopped one change nothing
     resBox.innerHTML = ""; let done = 0, lost = false, found = 0; bar.style.width = "0"; foundTxt.textContent = "0 found"; const total = list.length; nTxt.textContent = "0 / " + total; const queue = [...list], again = [];
-    m.setActions([{ label: "Stop", keep: true, fn: () => { cancelled = true; halt(); } }]);   // the box answers at once, without waiting for those pages
+    // Stop says so first and tidies up after the screen has drawn it, so the tap always shows straight away
+    m.setActions([{ label: "Stop", keep: true, fn: (mm, b) => {
+      cancelled = true; nat("stopLooks");
+      b.disabled = true; info.textContent = "Stopped after " + done + " of " + total + ".";
+      requestAnimationFrame(() => setTimeout(halt));
+    } }]);
     const stopped = () => cancelled || m.closed;
     const step = l => { if (isDead(l)) foundTxt.textContent = ++found + " found"; done++; bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " / " + total; if (done % 8 === 0) persist(); };
     // the closer look at a failed link runs on the side (it has its own limit), so a slow page holds nothing else up
@@ -538,8 +549,9 @@ function checkDialog(list){
     if (m.closed) return;
     const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
     info.textContent = lost ? "The connection dropped" + (netErr ? " (" + netErr + ")" : "") + ", so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " with a new address." : ".");
+    const twinOf = sameAsAll();
     resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => {
-      const twin = isMoved(l) ? sameAs(l, l.st.to) : null;
+      const twin = isMoved(l) ? twinOf(l, l.st.to) : null;
       const why = twin ? "Already saved as “" + (twin.title || domain(twin.url)) + "”" : isMoved(l) ? "Now at " + l.st.to : (l.st.e || domain(l.url));
       return '<div class="res" data-id="' + l.id + '"><div class="rb"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(why) + '</span></div>' + (isMoved(l) ? '<span class="pill moved">New address</span><button class="btn sm" data-fix="' + l.id + '">' + (twin ? "Merge" : "Update") + '</button>' : '<span class="pill bad">' + (l.st.c || "Dead") + '</span><button class="btn sm danger" data-del="' + l.id + '">Delete</button>') + '</div>';
     }).join("");
