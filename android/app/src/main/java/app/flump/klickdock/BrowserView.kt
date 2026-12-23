@@ -155,7 +155,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val railBox = LinearLayout(act)
     private val railDiv = View(act)
     private val railLine = View(act)
-    private val tabLine = View(act)   // the accent line that closes off the top bars
+    private val tabLine = View(act)   // the grey gradient line that closes off the top bars
     private lateinit var closeBtn: ImageButton
     private lateinit var micBtn: ImageButton
     private lateinit var starBtn: ImageButton
@@ -566,7 +566,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             downBtn.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
             downBtn.setPadding(0, 0, 0, 0)
         }
-        tabLine.setBackgroundColor(accent)
+        // grey shading to silver in the middle and back out to the bar's own colour at both ends
+        val mid = if (priv) mutedC else if (light) 0xFF6E6757.toInt() else 0xFFC3CAD6.toInt()
+        val soft = if (priv) lineC else if (light) 0xFFA89F8A.toInt() else 0xFF4A5263.toInt()
+        tabLine.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(barC, soft, mid, soft, barC))
         // on phones Share and the private button live in the menu (the mask stays while private mode is on, as the way out and the reminder)
         val narrow = resources.configuration.screenWidthDp < 600
         shareBtn.visibility = if (narrow) View.GONE else View.VISIBLE
@@ -1341,23 +1344,23 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val chip = LinearLayout(act)
         chip.orientation = LinearLayout.HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
-        chip.setPadding(dp(14), 0, dp(6), 0)
+        chip.setPadding(dp(12), 0, dp(4), 0)
         val label = TextView(act)
         label.maxLines = 1
         label.ellipsize = TextUtils.TruncateAt.END
         label.textSize = 13.5f
-        label.maxWidth = dp(190)
+        label.maxWidth = dp(180)
         chip.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val x = ImageButton(act)
         x.setImageResource(R.drawable.ic_close)
         x.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
         x.setPadding(dp(9), dp(9), dp(9), dp(9))
         x.contentDescription = "Close tab"
-        fx(x, 17)
+        fx(x, 15)
         x.setOnClickListener { closeTab(t) }
         forgivingTap(x)
         x.background = null
-        chip.addView(x, LinearLayout.LayoutParams(dp(34), dp(34)))
+        chip.addView(x, LinearLayout.LayoutParams(dp(30), dp(30)))
         chip.setOnClickListener { select(t) }
         attachTabDrag(chip, t)
         t.chip = chip
@@ -1616,7 +1619,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (t.chipLook != look || t.chip?.background == null) {
                 t.chipLook = look
                 val d = GradientDrawable()
-                d.cornerRadius = dp(if (side) 16 else 22).toFloat()
+                d.cornerRadius = dp(if (side) 16 else 18).toFloat()
                 d.setColor(if (on) chipOnC else chipC)
                 if (on) d.setStroke(dp(2), accent) else d.setStroke(dp(1), lineC)
                 t.chip?.background = d
@@ -1635,7 +1638,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             (t.chip?.getChildAt(1) as? ImageButton)?.setColorFilter(if (on) inkC else mutedC)
         }
         // the plus button always sits last. It is only moved when it has to be, moving it every time made the bar blink
-        val size = dp(if (side) 52 else 44)
+        val size = dp(if (side) 48 else 36)
         if (addBtn.parent !== row || row.indexOfChild(addBtn) != row.childCount - 1 || addBtn.layoutParams?.width != size) {
             if (addBtn.parent === row) row.removeView(addBtn)
             row.addView(addBtn, LinearLayout.LayoutParams(size, size).also { if (side) it.bottomMargin = dp(10) })
@@ -1666,14 +1669,14 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
         val d: android.graphics.drawable.Drawable = if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon) else object : android.graphics.drawable.Drawable() {
-            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(15).toFloat() }
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(14).toFloat() }
             override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
             override fun setAlpha(a: Int) { paint.alpha = a }
             override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
             @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
         }
-        d.setBounds(0, 0, dp(20), dp(20))
-        label.compoundDrawablePadding = dp(9)
+        d.setBounds(0, 0, dp(18), dp(18))
+        label.compoundDrawablePadding = dp(8)
         label.setCompoundDrawables(d, null, null, null)
     }
 
@@ -1719,7 +1722,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             rail.isVerticalScrollBarEnabled = false
             rail.isVerticalFadingEdgeEnabled = true
             rail.setFadingEdgeLength(dp(32))
-            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.topMargin = dp(2); it.bottomMargin = dp(6) })
+            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(42), dp(42)).also { it.topMargin = dp(5); it.bottomMargin = dp(9) })
             railBox.addView(railDiv, LinearLayout.LayoutParams(dp(30), dp(1)).also { it.bottomMargin = dp(10) })
             rail.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             railBox.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -1733,7 +1736,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn()); bar.addView(reloadBtn, btn())
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
-            topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.setMargins(dp(6), 0, 0, 0) })
+            topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(42), dp(42)).also { it.setMargins(dp(8), 0, dp(2), 0) })
             // on a tablet the menu sits at the far end of the tabs, a phone has no room to spare there
             if (wide) topRow.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.setMargins(0, 0, dp(6), 0) }) else bar.addView(moreBtn, btn())
             column.addView(tabLine, column.indexOfChild(topRow) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
@@ -1763,12 +1766,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             t.chip?.setPadding(0, 0, 0, 0)
             x?.visibility = View.GONE
         } else {
-            label.maxWidth = dp(190)   // the icon and title together
+            label.maxWidth = dp(180)   // the icon and title together
             label.gravity = Gravity.START
-            label.textSize = 15.5f
+            label.textSize = 14.5f
             label.setTypeface(null, android.graphics.Typeface.NORMAL)
             (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.WRAP_CONTENT; it.weight = 0f }
-            t.chip?.setPadding(dp(14), 0, dp(6), 0)
+            t.chip?.setPadding(dp(12), 0, dp(4), 0)
             x?.visibility = View.VISIBLE
         }
     }
@@ -2079,7 +2082,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     private fun chipParams(side: Boolean): LinearLayout.LayoutParams {
-        val lp = if (side) LinearLayout.LayoutParams(dp(52), dp(52)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44))
+        val lp = if (side) LinearLayout.LayoutParams(dp(48), dp(48)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
         if (side) lp.setMargins(0, 0, 0, dp(10)) else lp.setMargins(dp(3), 0, dp(3), 0)
         return lp
     }
