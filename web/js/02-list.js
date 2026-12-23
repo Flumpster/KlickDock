@@ -250,6 +250,22 @@ async function trashAct(a, id){
 }
 
 let lastPinSig = "";
+// Cards off screen are only given a guessed height, so the same scroll number after a redraw can show a different place.
+// The links on screen are noted first and the list is moved until they sit where they were.
+let drawnAs = "";
+function screenSpot(){
+  const c = $("content"), top = c.getBoundingClientRect().top;
+  return [...c.querySelectorAll("#items > [data-id]")].filter(el => el.getBoundingClientRect().bottom > top + 1).slice(0, 8).map(el => [el.dataset.id, el.getBoundingClientRect().top - top]);
+}
+function backToSpot(spot){
+  const c = $("content"), top = c.getBoundingClientRect().top;
+  for (const [id, was] of spot) {
+    const el = c.querySelector('#items > [data-id="' + id + '"]'); if (!el) continue;
+    const off = el.getBoundingClientRect().top - top - was;
+    if (Math.abs(off) > 1) c.scrollTo({ top: c.scrollTop + off, behavior: "instant" });
+    return;
+  }
+}
 function renderMain(){
   if (view.t === "vault") { renderVaultMain(); return; }
   if (view.t === "trash" && !query) { renderTrash(); return; }
@@ -279,6 +295,8 @@ function renderMain(){
     if (rest.length > shown) h += '<button class="btn more-btn" data-act="showMore">Show ' + Math.min(120, rest.length - shown) + ' more</button>';
   }
   const top = $("content").scrollTop;
+  const drawing = layoutKey() + "|" + query + "|" + mode, spot = drawing === drawnAs && top > 0 ? screenSpot() : [];
+  drawnAs = drawing;
   // the Pinned row is kept as it is when nothing in it changed, so its icons don't flash when the layout is switched
   const oldStrip = $("pinStrip"), pm = h.match(/<div class="strip[^"]*" id="pinStrip">[\s\S]*?<\/div><div class="sec-t">/);
   const pinSig = pm ? pm[0] + "|" + reordering : "";
@@ -286,7 +304,13 @@ function renderMain(){
   $("content").innerHTML = h;
   if (keepStrip) { const ns = $("pinStrip"); if (ns) ns.replaceWith(keepStrip); }
   lastPinSig = pinSig;
-  $("content").scrollTop = top;
+  $("content").scrollTo({ top, behavior: "instant" });
+  if (spot.length) {
+    backToSpot(spot);
+    // again once the cards on screen have their real height, unless you have scrolled since
+    const at = $("content").scrollTop;
+    requestAnimationFrame(() => { if (drawnAs === drawing && Math.abs($("content").scrollTop - at) < 2) backToSpot(spot); });
+  }
   document.body.classList.toggle("reordering", reordering);
   if (reordering) document.querySelectorAll("#items > [data-id], #pinStrip > [data-id]").forEach(el => el.insertAdjacentHTML("afterbegin", '<span class="grip" aria-label="Drag to move">' + GRIP + '</span>'));
   renderClip();

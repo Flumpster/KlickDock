@@ -402,20 +402,32 @@ const noAnswer = r => !+r.code && !r.cert;
 // A link that fails the quick check gets opened out of sight in a real page before it is called dead. Private links stay out of it.
 // Only so many pages are opened at once, fewer on a device with less memory. The rest wait here, so Stop can drop them.
 let looks = 0; const lookQueue = [];
-async function secondLook(l, r, stopped){
-  if (!NATIVE || isPrivLink(l) || r.err === "No such site" || applyCheck({ url: l.url }, r).ok) return r;
+async function realLook(l, r, stopped){
+  // a refusal (401, 403, 429) says nothing about whether the page is there, so those are opened too
+  const unsure = !!r.doubt || [401, 403, 405, 429].includes(+r.code);
+  if (!NATIVE || isPrivLink(l) || r.err === "No such site" || (!unsure && applyCheck({ url: l.url }, r).ok)) return r;
   const most = typeof Android.lookLimit === "function" ? Android.lookLimit() : 4;
   while (looks >= most) await new Promise(go => lookQueue.push(go));
   looks++;
   try {
     if (stopped && stopped()) return r;
     const b = await ask("openCheck", [l.url], null, 90000);
+    if (unsure) return b.gone ? { code: 404, err: "Page not found" } : r;
     return b.ok ? { code: 200, final: b.final } : r;
   } finally { looks--; const go = lookQueue.shift(); if (go) go(); }
 }
 const steadyCheck = (l, stopped) => unbroken(() => askCheck(l.url), r => applyCheck({ url: l.url }, r).ok, stopped);
 const steadyLook = (l, first, stopped) => unbroken(() => secondLook(l, first, stopped), r => applyCheck({ url: l.url }, r).ok, stopped);
 const steadyOnline = stopped => unbroken(online, ok => ok, stopped);
+// A page you have to sign in for often says it isn't there to anyone signed out, so it counts as working while its site does.
+const SIGNED_IN = /(^|\/)(dashboard|account|accounts|my-?account|settings|admin|wp-admin|portal|log-?in|sign-?in)(\.\w+)?(\/|$)/i;
+async function secondLook(l, r, stopped){
+  const seen = await realLook(l, r, stopped);
+  if (applyCheck({ url: l.url }, seen).ok) return seen;
+  let u; try { u = new URL(l.url); } catch (e) { return seen; }
+  if (!SIGNED_IN.test(u.pathname) || (stopped && stopped())) return seen;
+  return applyCheck({ url: u.origin }, await askCheck(u.origin + "/")).ok ? { code: 401 } : seen;
+}
 // False when even a site that is always up can't be reached, so the trouble is the connection and not the links.
 let netErr = "";   // why that last failed, shown when a check gives up
 async function online(){ const r = await askCheck("https://www.google.com/generate_204"); netErr = r.err || ""; return !noAnswer(r); }
@@ -447,16 +459,19 @@ async function checkOne(l){
 }
 function checkDialog(list){
   list = list || db.links;
-  const m = modal({ title: "Check links", sticky: true, body: '<p class="muted" style="margin:6px 0 4px" id="ckInfo"></p><div class="pgrow"><div class="bar"><i id="ckBar"></i></div><span id="ckN" class="muted" style="font-size:13px;min-width:62px;text-align:right"></span></div><p class="muted" style="margin:8px 0 0;font-size:13px" id="ckFound"></p><div id="ckRes"></div>',
+  const m = modal({ title: "Check links", sticky: true, body: '<p class="muted" style="margin:6px 0 4px" id="ckInfo"></p><div class="pgrow"><div class="bar"><i id="ckBar"></i></div><span id="ckN" class="muted" style="font-size:13px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"></span></div><p class="muted" style="margin:8px 0 0;font-size:13px" id="ckFound"></p><div id="ckRes"></div>',
     actions: [{ label: "Close" }] });
   const info = m.body.querySelector("#ckInfo"), bar = m.body.querySelector("#ckBar"), nTxt = m.body.querySelector("#ckN"), foundTxt = m.body.querySelector("#ckFound"), resBox = m.body.querySelector("#ckRes");
   const startBtn = () => m.setActions([{ label: "Close" }, { label: "Start", cls: "pri", keep: true, fn: run }]);
   info.textContent = "Looks at " + plural(list.length, "link") + (query ? " in this search" : view.t !== "all" ? " in “" + viewTitle() + "”" : "") + " and marks the ones that no longer answer." + (NATIVE ? "" : " (In the browser a check only sees whether a site answers at all.)");
   if (!list.length) { info.textContent = "There are no links to check here."; return; }
+  // the count and the found line are there from the start, at their full width, so nothing in the box moves once it runs
+  nTxt.style.minWidth = (String(list.length).length * 2 + 3) + "ch";
+  nTxt.textContent = "0 / " + list.length; foundTxt.textContent = "0 found";
   startBtn();
   let cancelled = false;
   async function run(){
-    cancelled = false; resBox.innerHTML = ""; let done = 0, lost = false, found = 0; foundTxt.textContent = "0 found"; const total = list.length; const queue = [...list], again = [];
+    cancelled = false; resBox.innerHTML = ""; let done = 0, lost = false, found = 0; bar.style.width = "0"; foundTxt.textContent = "0 found"; const total = list.length; nTxt.textContent = "0 / " + total; const queue = [...list], again = [];
     m.setActions([{ label: "Stop", keep: true, fn: () => { cancelled = true; } }]);
     const stopped = () => cancelled || m.closed;
     const step = l => { if (isDead(l)) foundTxt.textContent = ++found + " found"; done++; bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " / " + total; if (done % 8 === 0) persist(); };
@@ -491,7 +506,6 @@ function checkDialog(list){
     if (left && !cancelled && !m.closed) { info.textContent = "Trying " + plural(left, "link") + " again…"; await Promise.all(Array.from({ length: many }, retry)); }
     persist(); render();
     if (m.closed) return;
-    foundTxt.textContent = "";
     const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
     info.textContent = lost ? "The connection dropped" + (netErr ? " (" + netErr + ")" : "") + ", so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " moved." : ".");
     resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => {

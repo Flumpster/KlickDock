@@ -23,13 +23,18 @@ import org.json.JSONObject
  */
 class LinkProbe(private val act: MainActivity) {
     companion object {
-        /** True when the page on screen is a "not found", parked or for sale page, whatever number it answered with. */
+        // wording of "not found", removed, parked and for sale pages. Written so both Kotlin and the page's script read it the same way.
+        const val JUNK_TITLE = """^(404\s*($|[-–—|:])|404 not found|page not found|not found|error 404)|\b(error 404|404 (not found|error|page))\b|page not found|not found\s*\(#?404\)"""
+        const val JUNK_TEXT = """(domain (name )?(is|may be) for sale|buy this domain|this domain (has expired|is parked)|parked (free|domain)|account (has been )?suspended|page (can(no|’|')t|could not) be found|page not found|site not found|there isn't a github pages site here|this page (isn(’|')t|is not) (available|found)|lost your way|this paste has been (deemed|removed)|not found \(#?404\))"""
+
+        /** True when the page on screen is one of those, whatever number it answered with. */
         const val JUNK_JS = """(function(){
   var t = (document.title || '').trim(), b = document.body ? (document.body.innerText || '') : '';
-  if (/^(404\s*($|[-–—|:])|404 not found|page not found|not found|error 404)|\b(error 404|404 (not found|error|page))\b|page not found/i.test(t)) return true;
+  if (/$JUNK_TITLE/i.test(t)) return true;
   if (b.length > 2000) return false;
-  return /(domain (name )?(is|may be) for sale|buy this domain|this domain (has expired|is parked)|parked (free|domain)|account (has been )?suspended|page (can(no|’|')t|could not) be found|page not found|site not found|there isn't a github pages site here)/i.test(t + ' ' + b);
+  return /$JUNK_TEXT/i.test(t + ' ' + b);
 })()"""
+
         private const val LIMIT_MS = 10000L
         private const val SETTLE_MS = 1500L
     }
@@ -48,7 +53,7 @@ class LinkProbe(private val act: MainActivity) {
         if (!am.isLowRamDevice && mem.totalMem >= 7_000_000_000L) 10 else 4   // an 8 GB device reports a bit under 8
     }
 
-    /** done gets {"ok":true,"final":"https://..."} or {"ok":false}. */
+    /** done gets {"ok":true,"final":"https://..."} or {"ok":false}, with "gone":true when the page itself says it isn't there. */
     fun add(url: String, done: (String) -> Unit) {
         main.post {
             if (closed) return@post
@@ -80,6 +85,7 @@ class LinkProbe(private val act: MainActivity) {
         open.add(w)
         var over = false
         val failed = java.util.concurrent.atomic.AtomicBoolean(false)   // set from the loading thread too
+        val code = java.util.concurrent.atomic.AtomicInteger(0)
         lateinit var limit: Runnable
         lateinit var judge: Runnable
         fun finish(answer: String) {
@@ -106,10 +112,12 @@ class LinkProbe(private val act: MainActivity) {
                 }
             }
         }
+        val gone = JSONObject().put("ok", false).put("gone", true).toString()
         judge = Runnable {
             val url = w.url ?: ""
-            if (failed.get() || !url.startsWith("http")) finish(no)
-            else w.evaluateJavascript(JUNK_JS) { junk -> finish(if (failed.get() || junk == "true") no else yes(url)) }
+            if (code.get() == 404 || code.get() == 410) finish(gone)
+            else if (!url.startsWith("http")) finish(no)
+            else w.evaluateJavascript(JUNK_JS) { junk -> finish(if (junk == "true") gone else if (failed.get()) no else yes(url)) }
         }
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true
@@ -122,7 +130,7 @@ class LinkProbe(private val act: MainActivity) {
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 // a new page is being asked for, so the last one's error no longer counts
-                if (request.isForMainFrame && !request.isRedirect) failed.set(false)
+                if (request.isForMainFrame && !request.isRedirect) { failed.set(false); code.set(0) }
                 return null
             }
 
@@ -137,7 +145,7 @@ class LinkProbe(private val act: MainActivity) {
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-                if (request.isForMainFrame) failed.set(true)
+                if (request.isForMainFrame) { failed.set(true); code.set(errorResponse.statusCode) }
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) { handler.cancel() }

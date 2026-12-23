@@ -85,6 +85,8 @@ object Net {
             }
             o.put("code", r.code).put("final", r.url).put("ms", System.currentTimeMillis() - t0)
             r.conn.disconnect()
+            // some sites say "not found" in words while answering as if all is well, so the words get a look too
+            if (r.code == 200 && readsAsGone(r.url)) o.put("doubt", true)
         } catch (e: SSLException) {
             o.put("code", 0).put("cert", true).put("err", "Certificate problem")
         } catch (e: UnknownHostException) {
@@ -98,6 +100,25 @@ object Net {
         }
         return o.toString()
     }
+
+    private fun readsAsGone(url: String): Boolean = try {
+        val r = open(url, "GET", 6000)
+        if (r.code != 200 || r.conn.contentType?.contains("html", true) != true) { r.conn.disconnect(); false }
+        else {
+            val raw = r.conn.inputStream.use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (buf.size() < 200_000) { val n = input.read(chunk); if (n < 0) break; buf.write(chunk, 0, n) }
+                buf.toByteArray()
+            }
+            r.conn.disconnect()
+            val html = String(raw, Charsets.UTF_8)
+            val title = clean(Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(html)?.groupValues?.get(1))
+            val text = html.replace(Regex("(?is)<(script|style|head|noscript)\\b.*?</\\1>"), " ").replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()
+            Regex(LinkProbe.JUNK_TITLE, RegexOption.IGNORE_CASE).containsMatchIn(title) ||
+                (text.length <= 2000 && Regex(LinkProbe.JUNK_TEXT, RegexOption.IGNORE_CASE).containsMatchIn(clean(text)))
+        }
+    } catch (e: Exception) { false }
 
     private fun attr(tag: String, name: String): String? {
         val m = Regex("""\b$name\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))""", RegexOption.IGNORE_CASE).find(tag) ?: return null
