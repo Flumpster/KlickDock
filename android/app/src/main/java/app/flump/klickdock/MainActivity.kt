@@ -144,9 +144,10 @@ class MainActivity : Activity() {
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                // the page's process died: start over with a fresh page rather than a blank screen
+                // the page's process died. A WebView can't be used again after that, so the screen is built afresh
                 pageReady = false
-                web.loadUrl(appUrl)
+                Vault.clear()
+                recreate()
                 return true
             }
         }
@@ -726,7 +727,7 @@ class MainActivity : Activity() {
     }
 
     /** A download from the built-in browser: asks where to save it first. */
-    fun handleDownload(url: String, ua: String?, cd: String?, mime: String?) {
+    fun handleDownload(url: String, ua: String?, cd: String?, mime: String?, jar: android.webkit.CookieManager? = null) {
         val scheme = Uri.parse(url).scheme
         if (scheme == "data") { saveData("", url); return }
         if (scheme != "http" && scheme != "https") {
@@ -734,10 +735,11 @@ class MainActivity : Activity() {
             return
         }
         val name = URLUtil.guessFileName(url, cd, mime)
-        val cookie = android.webkit.CookieManager.getInstance().getCookie(url)
+        // a private tab hands in its own cookie jar, so a download never uses the normal tabs' sign-ins
+        val cookies = jar ?: android.webkit.CookieManager.getInstance()
         askSave(SaveJob(name, if (mime.isNullOrEmpty()) "application/octet-stream" else mime,
             write = { out ->
-                val r = Net.open(url, "GET", 30000, ua ?: Net.UA, cookie)
+                val r = Net.open(url, "GET", 30000, ua ?: Net.UA) { u -> try { cookies.getCookie(u) } catch (e: Exception) { null } }
                 if (r.code != 200) throw java.io.IOException("Answered ${r.code}")
                 r.conn.inputStream.use { it.copyTo(out) }
                 r.conn.disconnect()

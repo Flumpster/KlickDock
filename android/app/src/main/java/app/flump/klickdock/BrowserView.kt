@@ -634,6 +634,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         visibility = View.VISIBLE
         syncNavBar()
         current?.let { loadIfNeeded(it); it.web.onResume() }
+        // the first time the browser is opened, the saved tabs load behind the one on screen
+        if (loadRest && !priv) { loadRest = false; current?.let { loadBehind(it, normalTabs.toList()) } }
         redrawChips()
         prefs.edit().putBoolean("open", true).apply()
     }
@@ -678,17 +680,23 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         // the first of the new tabs is picked, so the ones after it fill out to its right without pushing it along
         (firstNew ?: firstOpen)?.let { sel ->
             select(sel)
-            // the tab on screen loads first, the others follow behind it one at a time
-            bgQueue.clear()
-            urls.forEach { u -> tabs.firstOrNull { it.url == u && it !== sel && !it.loaded }?.let { if (!bgQueue.contains(it)) bgQueue.add(it) } }
-            bgWait = sel
-            removeCallbacks(bgTimeout); postDelayed(bgTimeout, 20000)
+            loadBehind(sel, urls.mapNotNull { u -> tabs.firstOrNull { it.url == u } })
         }
+    }
+
+    /** The tab on screen loads first, the others follow behind it one at a time. These go ahead of any still waiting. */
+    private fun loadBehind(sel: Tab, list: List<Tab>) {
+        val next = list.filter { it !== sel && !it.loaded && it.url.isNotEmpty() }.distinct()
+        bgQueue.removeAll(next.toSet())
+        bgQueue.addAll(0, next)
+        bgWait = sel
+        removeCallbacks(bgTimeout); postDelayed(bgTimeout, 20000)
     }
 
     private val bgQueue = ArrayList<Tab>()
     private var bgWait: Tab? = null
     private val bgTimeout = Runnable { bgNext() }
+    private var loadRest = false   // saved tabs that are waiting for the browser to be opened
 
     private fun bgNext() {
         removeCallbacks(bgTimeout)
@@ -987,9 +995,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         // the page can only say that a login field was tapped or a login form was sent. It never gets a password back.
         w.addJavascriptInterface(object {
             @JavascriptInterface
-            fun focus(kind: String) { act.runOnUiThread { onFormFocus(t, kind) } }
+            fun focus(key: String, kind: String) { if (key == afKey) act.runOnUiThread { onFormFocus(t, kind) } }
             @JavascriptInterface
-            fun submit(user: String, pass: String) { act.runOnUiThread { onFormSubmit(t, user.take(300), pass.take(300)) } }
+            fun submit(key: String, user: String, pass: String) { if (key == afKey) act.runOnUiThread { onFormSubmit(t, user.take(300), pass.take(300)) } }
         }, "kdpw")
         // the check frames of Cloudflare and hCaptcha get no app bridge, so nothing in them looks different from Chrome
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, "try{delete window.kdab;delete window.kdpw;delete window.kdctx}catch(e){}", setOf("https://challenges.cloudflare.com", "https://*.hcaptcha.com")) } catch (e: Exception) { }
@@ -1019,7 +1027,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         w.webChromeClient = chrome(t)
         w.setDownloadListener { u, ua, cd, mime, _ ->
             if (u.startsWith("blob:")) { wanted = java.util.UUID.randomUUID().toString(); w.evaluateJavascript(PageExtras.blobJs(u, wanted), null) }
-            else act.handleDownload(u, ua, cd, mime)
+            else act.handleDownload(u, ua, cd, mime, jarFor(t))
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         content.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1030,6 +1038,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         notifyTabs()
         return t
     }
+
+    /** The cookie jar a tab's downloads use. Private tabs have their own. */
+    private fun jarFor(t: Tab): CookieManager? =
+        if (!t.priv) null else try { ProfileStore.getInstance().getOrCreateProfile(PRIVATE_PROFILE).cookieManager } catch (e: Exception) { null }
 
     private fun readPageColour(t: Tab, then: () -> Unit = {}) {
         t.web.evaluateJavascript(PageExtras.BOTTOM_COLOUR_JS) { res ->
@@ -1100,7 +1112,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         showAddress()
         updateNav()
         redrawChips()
-        if (!priv) prefs.edit().putInt("cur", tabs.indexOf(t)).apply()
     }
 
     /** The tab shrinks and fades away first, so closing it can be seen. Then the page behind it changes. */
@@ -1901,6 +1912,16 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             v.settings.allowContentAccess = false
             v.isVerticalScrollBarEnabled = false
             v.visibility = View.GONE
+            v.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE   // icons from home devices are plain http
+            v.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    content.removeView(view); view.destroy()
+                    if (startView === view) startView = null
+                    post { buildStart() }
+                    return true
+                }
+            }
             v.addJavascriptInterface(object {
                 @android.webkit.JavascriptInterface fun open(u: String) { post { if (u.startsWith("http")) go(u) } }
                 @android.webkit.JavascriptInterface fun hold(id: String, u: String, t: String, l: Double, tp: Double, r: Double, b: Double) {
@@ -1930,8 +1951,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
                 val col = Color.HSVToColor(floatArrayOf(e.optDouble("h", 0.0).toFloat(), if (light) 0.71f else 0.60f, if (light) 0.59f else 0.89f))
                 val ic = e.optString("i")
                 val own = e.optInt("o", 0) == 1
-                val inner = if (ic.isNotEmpty()) "<img" + (if (own) " class=\"own\"" else "") + " src=\"" + android.text.Html.escapeHtml(ic) + "\" referrerpolicy=\"no-referrer\" onerror=\"this.remove()\">" else ""
-                tiles.append("<a href=\"#\" data-d=\"" + android.text.Html.escapeHtml(e.optString("d")) + "\" data-t=\"" + android.text.Html.escapeHtml(e.optString("t")) + "\" data-u=\"" + android.text.Html.escapeHtml(e.optString("u")) + "\"><i style=\"color:" + hex(col) + "\"><b>" + android.text.Html.escapeHtml(e.optString("c")) + "</b>" + inner + "</i><span>" + android.text.Html.escapeHtml(e.optString("t")) + "</span></a>")
+                val inner = if (ic.isNotEmpty()) "<img" + (if (own) " class=\"own\"" else "") + " src=\"" + android.text.TextUtils.htmlEncode(ic) + "\" referrerpolicy=\"no-referrer\" onerror=\"this.remove()\">" else ""
+                tiles.append("<a href=\"#\" data-d=\"" + android.text.TextUtils.htmlEncode(e.optString("d")) + "\" data-t=\"" + android.text.TextUtils.htmlEncode(e.optString("t")) + "\" data-u=\"" + android.text.TextUtils.htmlEncode(e.optString("u")) + "\"><i style=\"color:" + hex(col) + "\"><b>" + android.text.TextUtils.htmlEncode(e.optString("c")) + "</b>" + inner + "</i><span>" + android.text.TextUtils.htmlEncode(e.optString("t")) + "</span></a>")
             }
         } catch (ex: Exception) { }
         val html = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>" +
@@ -2852,7 +2873,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (img.isNotEmpty()) {
             items.add(MItem("Download image") {
                 if (img.startsWith("blob:")) w.evaluateJavascript("(function(u){var a=document.createElement('a');a.href=u;a.download='image';a.click()})(" + org.json.JSONObject.quote(img) + ")", null)
-                else act.handleDownload(img, w.settings.userAgentString, null, null)
+                else act.handleDownload(img, w.settings.userAgentString, null, null, (normalTabs + privateTabs).firstOrNull { it.web === w }?.let { jarFor(it) })
             })
             if (img.startsWith("http")) {
                 items.add(MItem("Open image in a new tab") { addTab(img, true) })
@@ -3285,15 +3306,19 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     private fun openOtherApp(url: String) {
+        var fallback = ""
         try {
             val i = if (url.startsWith("intent:")) Intent.parseUri(url, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            fallback = i.getStringExtra("browser_fallback_url") ?: ""
             i.addCategory(Intent.CATEGORY_BROWSABLE)
             i.component = null
             i.selector = null
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             act.startActivity(i)
         } catch (e: Exception) {
-            act.toast("No app can open that link")
+            val t = current
+            if (t != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) t.web.loadUrl(cleanUrl(t, fallback))
+            else act.toast("No app can open that link")
         }
     }
 
@@ -4793,8 +4818,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun afBlocked(host: String) = (prefs.getStringSet("pwnever", emptySet()) ?: emptySet()).any { x -> host.removePrefix("www.").let { it == x || it.endsWith(".$x") } }
     fun vaultLocked() { hideAf() }
 
+    // made fresh at each start. Frames inside a page, such as adverts, never see it
+    private val afKey = java.util.UUID.randomUUID().toString()
+
     private val AF_JS = """(function(){try{
 if(window.top!==window||!window.kdpw)return;
+var P=window.kdpw,K='$afKey';
 function vis(e){try{var r=e.getBoundingClientRect();if(r.width<2||r.height<2)return false;var s=getComputedStyle(e);return s.visibility!=='hidden'&&s.display!=='none'}catch(x){return false}}
 function ty(e){return (e.type||'text').toLowerCase()}
 function isPw(e){return !!e&&e.tagName==='INPUT'&&ty(e)==='password'}
@@ -4802,8 +4831,8 @@ function isUser(e){if(!e||e.tagName!=='INPUT')return false;var t=ty(e);if(t!=='t
 function isOtp(e){if(!e||e.tagName!=='INPUT')return false;var t=ty(e),ac=(e.autocomplete||'').toLowerCase();if(ac.indexOf('one-time-code')>=0)return true;if(t!=='text'&&t!=='tel'&&t!=='number')return false;if(ac.indexOf('cc-')===0||ac.indexOf('username')>=0)return false;var s=((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();if(/card|cvv|cvc|csc/.test(s))return false;if(e.maxLength===1){var sb=e.parentNode?e.parentNode.querySelectorAll('input'):[],n=0,i;for(i=0;i<sb.length;i++)if(sb[i].maxLength===1)n++;if(n>=4&&n<=8)return true}return /otp|totp|one.?time|2fa|two.?factor|mfa|verification.?code|verify.?code|auth(entication|enticator)?.?code|security.?code|passcode|6.?digit/.test(s)}
 function pwFields(){return [].filter.call(document.querySelectorAll('input[type=password]'),vis)}
 function userFor(p){var all=[].slice.call((p&&p.form?p.form:document).querySelectorAll('input')),i=all.indexOf(p),k,t;for(k=i-1;k>=0;k--){t=ty(all[k]);if((t==='text'||t==='email'||t==='tel')&&vis(all[k]))return all[k]}return null}
-document.addEventListener('focusin',function(ev){var e=ev.target;if(isOtp(e)){kdpw.focus('otp')}else if(isPw(e)){kdpw.focus((e.autocomplete||'').toLowerCase()==='new-password'||(e.form?e.form.querySelectorAll('input[type=password]').length:pwFields().length)>1?'newpw':'pw')}else if(isUser(e)){kdpw.focus('user')}},true);
-function grab(form){var fs=form&&form.querySelectorAll?[].slice.call(form.querySelectorAll('input[type=password]')):pwFields(),p=null,i;for(i=0;i<fs.length;i++){if(fs[i].value){p=fs[i];break}}if(!p)return;var u=userFor(p);kdpw.submit(u?u.value:'',p.value)}
+document.addEventListener('focusin',function(ev){var e=ev.target;if(isOtp(e)){P.focus(K,'otp')}else if(isPw(e)){P.focus(K,(e.autocomplete||'').toLowerCase()==='new-password'||(e.form?e.form.querySelectorAll('input[type=password]').length:pwFields().length)>1?'newpw':'pw')}else if(isUser(e)){P.focus(K,'user')}},true);
+function grab(form){var fs=form&&form.querySelectorAll?[].slice.call(form.querySelectorAll('input[type=password]')):pwFields(),p=null,i;for(i=0;i<fs.length;i++){if(fs[i].value){p=fs[i];break}}if(!p)return;var u=userFor(p);P.submit(K,u?u.value:'',p.value)}
 document.addEventListener('submit',function(ev){try{grab(ev.target)}catch(x){}},true);
 document.addEventListener('click',function(ev){try{var b=ev.target.closest&&ev.target.closest('button,input[type=submit],input[type=button],[role=button]');if(!b)return;var tx=(b.innerText||b.value||'');if(b.type==='submit'||/log|sign|continue|submit|register|create|join|enter|next/i.test(tx))grab(b.form||null)}catch(x){}},true);
 document.addEventListener('keydown',function(ev){try{if(ev.key==='Enter'&&isPw(ev.target)&&ev.target.value)grab(ev.target.form||null)}catch(x){}},true);
@@ -5045,8 +5074,8 @@ else setv(ae,c);
             val arr = JSONArray(prefs.getString("tabs", "[]") ?: "[]")
             for (i in 0 until minOf(arr.length(), maxTabs)) addTab(arr.getString(i), false)
             if (normalTabs.isNotEmpty()) {
-                val cur = prefs.getInt("cur", 0).coerceIn(0, normalTabs.size - 1)
-                select(normalTabs[cur])
+                select(normalTabs[0])
+                loadRest = true
                 // the app always starts on the library. The tabs are kept but not loaded until the browser is opened, so nothing loads before the filter lists are ready
                 prefs.edit().putBoolean("open", false).apply()
             }

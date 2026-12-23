@@ -282,6 +282,8 @@ async function runImport(text, name, m){
     if (!pick) return;
     data = { ...data, links: pick };
   }
+  const oldSettings = replace ? JSON.stringify(db.settings) : "", oldShield = replace && data.own && data.shield ? shieldNow() : null;
+  const oldPriv = replace && !emptyLib && data.own && (data.priv || []).length ? JSON.parse(JSON.stringify(privateLinksNow())) : null;
   const res = mergeImport(data, replace);
   if (replace && data.own && data.settings) applySettings();
   if (data.own && data.shield) restoreShield(data.shield, replace);
@@ -289,7 +291,13 @@ async function runImport(text, name, m){
   const privN = data.own && (data.priv || []).length ? await restorePrivate(data.priv, replace && !emptyLib) : 0;
   let vN = "";
   if (data.own && data.vault) { const v = await vaultRestore(data.vault); vN = v === "restored" ? ", passwords restored" : ""; }
-  toast(plural(res.added, "link") + " added" + (privN ? ", " + plural(privN, "private link") : "") + vN + (res.skipped ? ", " + res.skipped + " already saved" : ""), { action: "Undo", fn: () => { const j = JSON.parse(res.before); db.links = j.links; db.folders = j.folders; persist(); render(); } });
+  toast(plural(res.added, "link") + " added" + (privN ? ", " + plural(privN, "private link") : "") + vN + (res.skipped ? ", " + res.skipped + " already saved" : ""), { action: "Undo", fn: async () => {
+    const j = JSON.parse(res.before); db.links = j.links; db.folders = j.folders;
+    if (replace && data.own && data.settings) { db.settings = JSON.parse(oldSettings); applySettings(); }
+    persist(); render();
+    if (oldShield) restoreShield(oldShield, true);
+    if (oldPriv && privN) await restorePrivate(oldPriv, true);
+  } });
   // fetch titles and icons for the new ones, a few at a time
   if (NATIVE) { const todo = db.links.filter(l => !l.title || !l.icon).slice(0, 60); (async () => { let i = 0; await Promise.all([0, 1, 2].map(async () => { while (i < todo.length) await enrich(todo[i++]); })); })(); }
 }
@@ -431,7 +439,7 @@ function checkDialog(list){
 // ---- duplicates ----
 function dupGroups(){
   const m = new Map();
-  db.links.forEach(l => { const k = normKey(l.url); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
+  db.links.forEach(l => { const k = (isPrivLink(l) ? "p " : "") + normKey(l.url); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
   return [...m.values()].filter(g => g.length > 1);
 }
 function mergeGroup(g){
@@ -442,6 +450,9 @@ function mergeGroup(g){
     if (!keep.title && o.title) keep.title = o.title;
     if (!keep.img && o.img) keep.img = o.img;
     if (!keep.icon && o.icon) keep.icon = o.icon;
+    ["pic", "ico", "desc", "cv"].forEach(f => { if (!keep[f] && o[f]) keep[f] = o[f]; });
+    if (keep.openIn === "default" && o.openIn) keep.openIn = o.openIn;
+    if (keep.hue == null && o.hue != null) keep.hue = o.hue;
     setFolders(keep, fids(keep).concat(fids(o)));
     keep.pin = keep.pin || o.pin; keep.later = keep.later || o.later; keep.read = keep.later ? (keep.read && (o.later ? o.read : true)) : false;
     keep.n += o.n; keep.opened = Math.max(keep.opened, o.opened);
