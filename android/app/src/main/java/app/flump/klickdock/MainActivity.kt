@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var updater: Updater
     private val drive by lazy { DriveAuth(this) { id, json -> reply(id, json) } }
     private val pool = Executors.newFixedThreadPool(6)
+    private val checkPool = Executors.newFixedThreadPool(12)   // link checks wait on slow sites, so they have their own
     private var dark = true
     private var pageReady = false
     private var pendingShare: String? = null
@@ -974,7 +975,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun checkLink(id: String, url: String) {
-            pool.execute { reply(id, Net.check(url)) }
+            checkPool.execute { reply(id, Net.check(url)) }
         }
 
         // Backups and exports: asks where to save (editable name), then answers {"ok":true,"name":...} or {"cancelled":true}.

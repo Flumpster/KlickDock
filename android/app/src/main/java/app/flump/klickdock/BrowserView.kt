@@ -124,6 +124,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var pendingTitle: String? = null
         // the address a page load started from, before any redirect. A retry starts again from here, like typing it in again does
         @Volatile var firstUrl = ""
+        var failedUrl = ""   // the address the site answered with an error, so it isn't counted as a page that works
     }
 
     // the normal tabs and the private ones are two separate lists. "tabs" is whichever is showing.
@@ -1051,6 +1052,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         w.webViewClient = client(t)
         w.webChromeClient = chrome(t)
         w.setDownloadListener { u, ua, cd, mime, _ ->
+            pageWorks(t, u)   // a link that hands over a file works too
             if (u.startsWith("blob:")) { wanted = java.util.UUID.randomUUID().toString(); w.evaluateJavascript(PageExtras.blobJs(u, wanted), null) }
             else act.handleDownload(u, ua, cd, mime, jarFor(t))
         }
@@ -1078,6 +1080,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
                 then()
             }
         }
+    }
+
+    /** Tells the library a saved address opened, so a Dead mark on it comes off. The address first asked for counts as well as where it led. */
+    private fun pageWorks(t: Tab, url: String) {
+        if (t.priv) return
+        act.js("try{KD.pageOk([" + JSONObject.quote(t.firstUrl) + "," + JSONObject.quote(url) + "])}catch(e){}")
     }
 
     private fun loadIfNeeded(t: Tab) {
@@ -1127,7 +1135,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         t.shot?.recycle(); t.shot = null   // the tab you are on is drawn live, its saved picture isn't needed
         current = t
         chipShown = null
-        tabs.forEach { it.web.visibility = if (it === t) View.VISIBLE else View.GONE }
+        tabs.forEach { it.web.visibility = if (it === t) View.VISIBLE else View.INVISIBLE }   // invisible rather than gone, so a hidden page is already the right width when it is picked
         if (isOpen) loadIfNeeded(t)
         t.web.onResume()
         t.web.requestFocus()
@@ -1333,7 +1341,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         address.clearFocus()
         hideKeyboard()
         val old = tabs
-        old.forEach { it.web.visibility = View.GONE }
+        old.forEach { it.web.visibility = View.INVISIBLE }
         val keep = current
         current = otherCurrent
         otherCurrent = keep
@@ -3117,6 +3125,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (url.startsWith("http")) readPageLang(t, view, url)
             if (url.startsWith("http")) view.postDelayed({ if (t.pageLang == null && t.url.isNotEmpty()) readPageLang(t, view, url) }, 2500)   // pages that fill in their text late
             if (!url.startsWith("data:") && !url.startsWith("about:")) { t.url = url; t.retries = 0 }
+            if (!t.errorShown && url != t.failedUrl && url.startsWith("http")) pageWorks(t, url)
+            t.failedUrl = ""
             if (!t.priv && (url.startsWith("http://") || url.startsWith("https://"))) { suggest.visit(url, view.title ?: ""); saveVisitedSoon() }
             bgDone(t)
             if (t === current) { showAddress(); updateNav(); refreshStar() }   // the star is checked again once the page has loaded
@@ -3171,6 +3181,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             t.errorShown = true
             showError(view, t) { errorPage(t.url, whyText, details = det) }
             probeSite(view, t.url)
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+            if (request.isForMainFrame) t.failedUrl = request.url.toString()
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {

@@ -396,7 +396,16 @@ function applyCheck(l, r){
 const askCheck = url => ask("checkLink", [url], () => webCheck(url), 90000);
 const noAnswer = r => !+r.code && !r.cert;
 // False when even a site that is always up can't be reached, so the trouble is the connection and not the links.
-async function online(){ return !noAnswer(await askCheck("https://www.google.com/generate_204")); }
+let netErr = "";   // why that last failed, shown when a check gives up
+async function online(){ const r = await askCheck("https://www.google.com/generate_204"); netErr = r.err || ""; return !noAnswer(r); }
+// A page that opens properly in the browser is proof enough, so its Dead mark comes off.
+window.KD.pageOk = urls => {
+  const keys = new Set(urls.filter(Boolean).map(normKey));
+  const hit = db.links.filter(l => isDead(l) && keys.has(normKey(l.url)));
+  if (!hit.length) return;
+  hit.forEach(l => { l.st = { ok: true, c: 200, t: now(), to: "", e: "" }; });
+  persist(); render();
+};
 // another saved link already at this address (private links only match private ones)
 function sameAs(l, url){ const k = normKey(url); return db.links.find(x => x.id !== l.id && isPrivLink(x) === isPrivLink(l) && normKey(x.url) === k); }
 // Gives a link its new address. When that address is already saved the two become one, with Undo.
@@ -436,21 +445,27 @@ function checkDialog(list){
         if (noAnswer(r)) again.push(l); else { applyCheck(l, r); step(); }
       }
     };
-    await Promise.all(Array.from({ length: NATIVE ? 5 : 2 }, worker));
-    // no answer is not proof: each of those gets a second try on its own before it is marked
-    for (let i = 0; i < again.length && !cancelled && !m.closed; i++) {
-      const l = again[i];
-      info.textContent = "Trying " + plural(again.length - i, "link") + " again…";
-      if (i % 10 === 0 && !(await online())) { lost = true; break; }
-      const r = await askCheck(l.url);
-      if (!byId(l.id)) continue;
-      if (noAnswer(r) && !(await online())) { lost = true; break; }
-      applyCheck(l, r); step();
-    }
+    const many = NATIVE ? 10 : 2;
+    await Promise.all(Array.from({ length: many }, worker));
+    // no answer is not proof: each of those gets a second try before it is marked
+    let next = 0, left = again.length;
+    const retry = async () => {
+      while (next < again.length && !lost && !cancelled && !m.closed) {
+        const i = next++, l = again[i];
+        if (i % 25 === 0 && !(await online())) { lost = true; return; }
+        const r = await askCheck(l.url);
+        if (!byId(l.id)) continue;
+        if (noAnswer(r) && !(await online())) { lost = true; return; }
+        if (lost || cancelled || m.closed) return;
+        applyCheck(l, r); step();
+        info.textContent = "Trying " + plural(--left, "link") + " again…";
+      }
+    };
+    if (left && !cancelled && !m.closed) { info.textContent = "Trying " + plural(left, "link") + " again…"; await Promise.all(Array.from({ length: many }, retry)); }
     persist(); render();
     if (m.closed) return;
     const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
-    info.textContent = lost ? "The connection dropped, so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " moved." : ".");
+    info.textContent = lost ? "The connection dropped" + (netErr ? " (" + netErr + ")" : "") + ", so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " moved." : ".");
     resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => {
       const twin = isMoved(l) ? sameAs(l, l.st.to) : null;
       const why = twin ? "Already saved as “" + (twin.title || domain(twin.url)) + "”" : isMoved(l) ? "Now at " + l.st.to : (l.st.e || domain(l.url));

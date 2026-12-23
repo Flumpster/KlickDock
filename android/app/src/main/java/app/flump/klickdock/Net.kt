@@ -76,11 +76,11 @@ object Net {
         try {
             // some servers refuse or drop HEAD, so either gets a second look with GET
             var head: Reply? = null
-            try { head = open(url, "HEAD", 9000) } catch (e: UnknownHostException) { throw e } catch (e: IOException) { }
+            try { head = open(url, "HEAD", 6000) } catch (e: UnknownHostException) { throw e } catch (e: SocketTimeoutException) { throw e } catch (e: IOException) { }
             var r = head
             if (r == null || r.code >= 400 || r.code <= 0) {
                 r?.conn?.disconnect()
-                r = open(url, "GET", 9000)
+                r = open(url, "GET", 6000)
             }
             o.put("code", r.code).put("final", r.url).put("ms", System.currentTimeMillis() - t0)
             r.conn.disconnect()
