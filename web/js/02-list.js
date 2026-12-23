@@ -662,7 +662,15 @@ function initReorder(){
       const nowT = performance.now(), dt = Math.min(48, nowT - (lastT || nowT - 16.7)); lastT = nowT;
       if (y < r.top + Z) c.scrollTop -= (4 + 14 * Math.min(1, (r.top + Z - y) / Z)) * dt / 16.7;
       else if (y > r.bottom - Z) c.scrollTop += (4 + 14 * Math.min(1, (y - (r.bottom - Z)) / Z)) * dt / 16.7;
-      if (!edge) lastT = 0;
+      // the folder list scrolls too when the card is held near its top or bottom, so lower folders can be reached
+      const sd = $("side"), sdr = sd.getBoundingClientRect(), onSide = sdr.width > 0 && x >= sdr.left && x <= sdr.right && y >= sdr.top && y <= sdr.bottom && sd.scrollHeight > sd.clientHeight + 1;
+      let sideEdge = false;
+      if (onSide) {
+        const Zs = 80; sd.style.scrollBehavior = "auto";
+        if (y > sdr.bottom - Zs) { sd.scrollTop += (4 + 14 * Math.min(1, (y - (sdr.bottom - Zs)) / Zs)) * dt / 16.7; sideEdge = true; }
+        else if (y < sdr.top + Zs) { sd.scrollTop -= (4 + 14 * Math.min(1, (sdr.top + Zs - y) / Zs)) * dt / 16.7; sideEdge = true; }
+      }
+      if (!edge && !sideEdge) lastT = 0;
       place();
       if (performance.now() >= lock) {
         chip.style.visibility = "hidden";
@@ -682,12 +690,12 @@ function initReorder(){
         const sc = tray.querySelector(".ftray-s"), sr = sc.getBoundingClientRect();
         if (x < sr.left + 50) { sc.scrollLeft -= 9; raf = requestAnimationFrame(step); } else if (x > sr.right - 50) { sc.scrollLeft += 9; raf = requestAnimationFrame(step); }
       }
-      if (edge) raf = requestAnimationFrame(step);
+      if (edge || sideEdge) raf = requestAnimationFrame(step);
     };
     const move = ev => { x = ev.clientX; y = ev.clientY; if (!raf) raf = requestAnimationFrame(step); };
     const done = () => {
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
-      cancelAnimationFrame(raf); c.style.scrollBehavior = "";
+      cancelAnimationFrame(raf); c.style.scrollBehavior = ""; $("side").style.scrollBehavior = "";
       try { c.releasePointerCapture(e.pointerId); } catch (x) {}
       const idsOf = b => b ? [...b.children].filter(k => k.dataset && k.dataset.id).map(k => k.dataset.id) : [];
       // dropped on a folder: the link is only being filed, so it keeps the pin it had even if the finger crossed the other section on the way
