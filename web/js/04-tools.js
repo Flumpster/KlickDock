@@ -524,7 +524,7 @@ function checkDialog(list){
         if (noAnswer(r)) again.push(l); else if (applyCheck({ url: l.url }, r).ok && !r.doubt && +r.code < 400) { applyCheck(l, r); step(l); } else lookAt(l, r);
       }
     };
-    const many = NATIVE ? 10 : 2;
+    const many = NATIVE ? 20 : 2;
     await Promise.race([Promise.all(Array.from({ length: many }, worker)), halted]);
     // no answer is not proof: each of those gets a second try before it is marked
     let next = 0, left = again.length;

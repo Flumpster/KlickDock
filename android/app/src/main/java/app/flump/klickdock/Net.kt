@@ -75,18 +75,12 @@ object Net {
         val t0 = System.currentTimeMillis()
         val o = JSONObject()
         try {
-            // some servers refuse or drop HEAD, so either gets a second look with GET
-            var head: Reply? = null
-            try { head = open(url, "HEAD", 6000) } catch (e: UnknownHostException) { throw e } catch (e: SocketTimeoutException) { throw e } catch (e: IOException) { }
-            var r = head
-            if (r == null || r.code >= 400 || r.code <= 0) {
-                r?.conn?.disconnect()
-                r = open(url, "GET", 6000)
-            }
+            // the page is asked for once, and the same answer gives both the number and the words
+            val r = open(url, "GET", 6000)
             o.put("code", r.code).put("final", r.url).put("ms", System.currentTimeMillis() - t0)
-            r.conn.disconnect()
             // some sites say "not found" in words while answering as if all is well, so the words get a look too
-            if (r.code == 200 && readsAsGone(r.url)) o.put("doubt", true)
+            if (r.code == 200 && readsAsGone(r)) o.put("doubt", true)
+            r.conn.disconnect()
         } catch (e: SSLException) {
             o.put("code", 0).put("cert", true).put("err", "Certificate problem")
         } catch (e: UnknownHostException) {
@@ -101,9 +95,8 @@ object Net {
         return o.toString()
     }
 
-    private fun readsAsGone(url: String): Boolean = try {
-        val r = open(url, "GET", 6000)
-        if (r.code != 200 || r.conn.contentType?.contains("html", true) != true) { r.conn.disconnect(); false }
+    private fun readsAsGone(r: Reply): Boolean = try {
+        if (r.conn.contentType?.contains("html", true) != true) false
         else {
             val raw = r.conn.inputStream.use { input ->
                 val buf = java.io.ByteArrayOutputStream()
@@ -111,7 +104,6 @@ object Net {
                 while (buf.size() < 200_000) { val n = input.read(chunk); if (n < 0) break; buf.write(chunk, 0, n) }
                 buf.toByteArray()
             }
-            r.conn.disconnect()
             val html = String(raw, Charsets.UTF_8)
             val title = clean(Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(html)?.groupValues?.get(1))
             val text = html.replace(Regex("(?is)<(script|style|head|noscript)\\b.*?</\\1>"), " ").replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim()

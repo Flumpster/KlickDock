@@ -48,7 +48,7 @@ class MainActivity : Activity() {
     private lateinit var updater: Updater
     private val drive by lazy { DriveAuth(this) { id, json -> reply(id, json) } }
     private val pool = Executors.newFixedThreadPool(6)
-    private val checkPool = Executors.newFixedThreadPool(12)   // link checks wait on slow sites, so they have their own
+    private val checkPool = Executors.newFixedThreadPool(24)   // link checks wait on slow sites, so they have their own
     private val probe by lazy { LinkProbe(this) }   // the link checker's second look
     private var dark = true
     private var pageReady = false
