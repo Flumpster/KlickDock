@@ -161,7 +161,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private lateinit var closeTabBtn: ImageButton
     private var sideTabs = false
     private var railTall = 0
-    private val closedUrls = ArrayList<String>()
     private val findBar = LinearLayout(act)
     private val findBox = EditText(act)
     private val findCount = TextView(act)
@@ -1137,7 +1136,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val i = tabs.indexOf(t)
         if (i < 0) return
         val wasCurrent = current === t
-        if (!quiet && !t.priv && t.url.startsWith("http")) { closedUrls.add(t.url); if (closedUrls.size > 20) closedUrls.removeAt(0) }
         tabs.removeAt(i)
         if (t === bgWait) post(bgTimeout)
         content.removeView(t.web)
@@ -2340,12 +2338,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         } catch (e: Exception) { flash("Printing isn\u2019t available here") }
     }
 
-    private fun reopenClosed() {
-        if (closedUrls.isEmpty()) return
-        if (tabs.size >= maxTabs) { act.toast("Too many tabs open. Close a few first."); return }
-        select(addTab(closedUrls.removeAt(closedUrls.size - 1), false))
-    }
-
     // ---------- bookmarks and history ----------
 
     private fun showPlaces(startHistory: Boolean) {
@@ -2435,7 +2427,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             }
             if (n == 0) list.addView(txt(ctx, if (words.isNotEmpty()) "Nothing matches." else if (onHistory) "No history yet." else "No saved links yet. Tap the star in the address bar to save a page.", 14f, mutedC).also { it.setPadding(dp(4), dp(14), dp(4), dp(14)) })
             if (more) list.addView(pill(ctx, "Show more", false, true) { shown += 100; fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
-            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { history.clear(); suggest.clearVisited(); closedUrls.clear(); prefs.edit().remove("visited").remove("history").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
+            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { history.clear(); suggest.clearVisited(); prefs.edit().remove("visited").remove("history").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
         }
 
         fun drawTabs() {
@@ -2468,7 +2460,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     /** One row of the app's own menus. */
-    private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val run: () -> Unit)
+    private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val run: () -> Unit)
 
     /** A menu in the app's colours, so it matches the light and dark switch (the stock popup can't be themed). */
     private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false) {
@@ -2487,12 +2479,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             col.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         items.forEach { it0 ->
+            // a label starting with # begins a new section, shown as a thin line so the menu stays short
             if (it0.label.startsWith("#")) {
-                val h = android.widget.TextView(context)
-                h.text = it0.label.substring(1).trim().uppercase()
-                h.setTextColor(mutedC); h.textSize = 11.5f; h.typeface = Typeface.DEFAULT_BOLD; h.letterSpacing = 0.08f
-                h.setPadding(dp(18), if (col.childCount == 0) dp(4) else dp(12), dp(18), dp(4))
-                col.addView(h, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                if (col.childCount > 0) col.addView(divider(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
                 return@forEach
             }
             if (mid) {
@@ -2512,6 +2501,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             row.gravity = Gravity.CENTER_VERTICAL
             row.setPadding(dp(18), 0, dp(18), 0)
             row.background = ripple(Color.TRANSPARENT)
+            if (it0.icon != 0) {
+                val ic = ImageView(context)
+                ic.setImageResource(it0.icon)
+                ic.setColorFilter(if (it0.enabled) inkC else (mutedC and 0x00FFFFFF) or 0x80000000.toInt())
+                row.addView(ic, LinearLayout.LayoutParams(dp(22), dp(22)).also { lp -> lp.rightMargin = dp(14) })
+            }
             val tv = android.widget.TextView(context)
             tv.text = it0.label
             tv.textSize = 16f
@@ -2601,7 +2596,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val sw = resources.displayMetrics.widthPixels
         val sh = resources.displayMetrics.heightPixels
         // the cut and copy menu is only as wide as its words, the other menus keep their usual width
-        val w = if (mid) { col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); col.measuredWidth.coerceIn(dp(60), sw - dp(24)) } else minOf(maxOf(dp(230), sw / 4), sw - dp(24))
+        val w = if (mid) { col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); col.measuredWidth.coerceIn(dp(60), sw - dp(24)) } else minOf(maxOf(dp(if (items.any { it.icon != 0 }) 266 else 230), sw / 4), sw - dp(24))
         frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
         val h = frame.measuredHeight
         val p = android.widget.PopupWindow(frame, w, h, !keepFocus)
@@ -2709,48 +2704,47 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         items.add(MItem("# Page") { })
         val shareUrl = if (Shield.stripOn) Shield.stripTracking(url) ?: url else url
         if (priv) {
-            items.add(MItem("Save to KlickDock…", null, hasPage) { act.savePrivateLink(url, t.title) })
+            items.add(MItem("Save to KlickDock…", null, hasPage, icon = R.drawable.ic_menu_save) { act.savePrivateLink(url, t.title) })
         } else {
-            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved) { act.saveToDock(url, t.title) })
-            if (state == "later") items.add(MItem("Remove from reading list") { act.removeLater(url) })
-            else items.add(MItem("Read later in KlickDock", null, hasPage) { act.saveToDock(url, t.title, true) })
+            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_save) { act.saveToDock(url, t.title) })
+            if (state == "later") items.add(MItem("Remove from reading list", icon = R.drawable.ic_menu_unlater) { act.removeLater(url) })
+            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_later) { act.saveToDock(url, t.title, true) })
         }
-        items.add(MItem("Find in page", null, hasPage) { openFind() })
-        if (resources.configuration.screenWidthDp < 600) items.add(MItem("Share", null, hasPage) { act.shareText(shareUrl, t.title) })
-        items.add(MItem("Print or save as PDF", null, hasPage) { printPage(t) })
+        items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find) { openFind() })
+        if (resources.configuration.screenWidthDp < 600) items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share) { act.shareText(shareUrl, t.title) })
+        items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print) { printPage(t) })
         items.add(MItem("# Browse") { })
         if (!priv) {
-            items.add(MItem("Bookmarks") { showPlaces(false) })
-            items.add(MItem("History") { showPlaces(true) })
-            items.add(MItem("Reopen closed tab", null, closedUrls.isNotEmpty()) { reopenClosed() })
+            items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star) { showPlaces(false) })
+            items.add(MItem("History", icon = R.drawable.ic_menu_history) { showPlaces(true) })
         }
-        items.add(MItem("New tab") { newTab() })
+        items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab) { newTab() })
         items.add(MItem("# Protection") { })
-        items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page") { showShield(t) })
+        items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
         if (adsOn) {
             val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
             val off = ph.isNotEmpty() && siteOff(ph, t.priv)
-            items.add(MItem("Block ads on this site", !off, ph.isNotEmpty()) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
+            items.add(MItem("Block ads on this site", !off, ph.isNotEmpty(), icon = R.drawable.ic_menu_block) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
         }
         items.add(MItem("# View") { })
-        items.add(MItem("Desktop site", t.desktop) {
+        items.add(MItem("Desktop site", t.desktop, icon = R.drawable.ic_menu_desktop) {
             t.desktop = !t.desktop
             t.web.settings.userAgentString = if (t.desktop) desktopUa() else defaultUa
             chromeLike(t.web)
             t.web.reload()
         })
-        items.add(MItem(if (act.libFull) "Exit full screen" else "Full screen") { act.toggleLibFull() })
+        items.add(MItem(if (act.libFull) "Exit full screen" else "Full screen", icon = if (act.libFull) R.drawable.ic_menu_unfull else R.drawable.ic_menu_full) { act.toggleLibFull() })
         val themeKeys = listOf("system", "dark", "light")
         items.add(MItem("Theme", picks = listOf(R.drawable.ic_theme_device, R.drawable.ic_theme_dark, R.drawable.ic_theme_light), pickCur = themeKeys.indexOf(if (themeMode == "dark" || themeMode == "light") themeMode else "system"), pickRun = { n ->
             val k = themeKeys[n]
             themeMode = k
             act.js("try{db.settings.theme='" + k + "';persist();applyTheme();}catch(e){}")
-        }) { })
-        if (resources.configuration.screenWidthDp < 600 && !priv) items.add(MItem("Private mode") { togglePrivate() })
+        }, icon = R.drawable.ic_menu_theme) { })
+        if (resources.configuration.screenWidthDp < 600 && !priv) items.add(MItem("Private mode", icon = R.drawable.ic_menu_private) { togglePrivate() })
         items.add(MItem("# Tabs") { })
-        items.add(MItem("Close this tab") { closeTab(t) })
-        items.add(MItem("Close all tabs") { closeAll() })
-        if (priv) items.add(MItem("Exit private mode") { leavePrivate(false); act.toast("Private tabs closed and cleared") })
+        items.add(MItem("Close this tab", icon = R.drawable.ic_menu_close) { closeTab(t) })
+        items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { closeAll() })
+        if (priv) items.add(MItem("Exit private mode", icon = R.drawable.ic_menu_private) { leavePrivate(false); act.toast("Private tabs closed and cleared") })
         showThemedMenu(moreBtn, true, items)
     }
 
@@ -4896,7 +4890,7 @@ else setv(ae,c);
                     WebStorage.getInstance().deleteAllData()
                 }
                 if (on[1]) (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
-                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; suggest.clearVisited(); history.clear(); closedUrls.clear(); prefs.edit().remove("visited").remove("history").apply() }
+                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; suggest.clearVisited(); history.clear(); prefs.edit().remove("visited").remove("history").apply() }
                 if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
                 if (on[4]) QueryLog.clear()
                 act.toast("Browsing data cleared")

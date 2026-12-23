@@ -52,6 +52,10 @@ function viewTitle(){
   if (view.t === "tag") return "#" + view.id;
   return VIEW_NAMES[view.t] || "All links";
 }
+// cards, list or launcher is remembered for each section and each folder. Recently opened starts as a list.
+function layoutKey(){ return query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t; }
+function layoutMode(){ const k = layoutKey(); return (db.settings.views || {})[k] || (k === "recent" ? "list" : db.settings.view); }
+function setLayout(mode){ db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
 function setView(t, id){
   view = { t, id: id || "" };
   shown = 120; clearSel(); reordering = false;
@@ -61,6 +65,12 @@ function setView(t, id){
 }
 
 // ---- sidebar ----
+const FC_CHEV = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+function toggleShut(id, open){
+  const s = { ...(db.settings.shut || {}) };
+  if (open || s[id]) delete s[id]; else s[id] = 1;
+  db.settings.shut = s; persist();
+}
 function sideItem(t, id, icon, name, count, extra){
   const on = !query && view.t === t && (t !== "folder" && t !== "tag" || view.id === id);
   return '<button class="side-item' + (on ? " on" : "") + (extra || "") + '" data-view="' + t + '" data-id="' + esc(id || "") + '">' + icon + '<span class="nm">' + esc(name) + '</span>' + (count != null ? '<span class="ct">' + count + '</span>' : "") + '</button>';
@@ -90,10 +100,13 @@ function renderSide(){
     return '<button class="side-item" data-act="openPrivate">' + IC.lock + '<span class="nm">Private folder</span><span class="ct">Locked</span></button>';
   };
   if (!tree.length && !showP) h += '<div class="muted" style="padding:2px 12px 6px;font-size:13.5px">No folders yet</div>';
+  const shut = db.settings.shut || {}, hidden = new Set();
   tree.forEach(({ f, depth }) => {
+    if (f.parent && (hidden.has(f.parent) || shut[f.parent])) { hidden.add(f.id); return; }
+    const kids = tree.some(x => x.f.parent === f.id);
     const ids = folderIds(f.id);
     const n = L.filter(l => inFolders(l, ids)).length;
-    h += sideItem("folder", f.id, IC.folder, f.name, n).replace('class="side-item', 'data-depth="' + depth + '" data-par="' + esc(f.parent || "") + '" style="padding-left:' + (10 + depth * 18) + 'px" class="side-item').replace(/<\/button>$/, (folderReordering ? '<span class="grip fgrip" aria-label="Drag to move">' + GRIP + '</span>' : "") + '</button>');
+    h += sideItem("folder", f.id, IC.folder, f.name, n).replace('<span class="ct">', (kids ? '<span class="fc-tog' + (shut[f.id] ? ' shut' : '') + '" data-act="foldTog" role="button" aria-expanded="' + !shut[f.id] + '" aria-label="' + (shut[f.id] ? 'Show' : 'Hide') + ' subfolders">' + FC_CHEV + '</span>' : "") + '<span class="ct">').replace('class="side-item', 'data-depth="' + depth + '" data-par="' + esc(f.parent || "") + '" style="padding-left:' + (10 + depth * 18) + 'px" class="side-item').replace(/<\/button>$/, (folderReordering ? '<span class="grip fgrip" aria-label="Drag to move">' + GRIP + '</span>' : "") + '</button>');
   });
   if (showP) h += privHtml();
   const tags = allTags();
@@ -102,7 +115,9 @@ function renderSide(){
     tags.slice(0, 40).forEach(t => { h += '<button class="tagpill' + (!query && view.t === "tag" && view.id.toLowerCase() === t.name.toLowerCase() ? " on" : "") + '" data-view="tag" data-id="' + esc(t.name) + '">' + esc(t.name) + ' <i>' + t.n + '</i></button>'; });
     h += '</div>';
   }
+  const sideTop = $("side").scrollTop;
   $("side").innerHTML = h;
+  $("side").scrollTop = sideTop;
   document.body.classList.toggle("freordering", folderReordering);
 }
 
@@ -204,7 +219,7 @@ function renderMain(){
   if (view.t === "trash" && !query) { renderTrash(); return; }
   const list = visibleLinks();
   const total = db.links.filter(l => !isPrivLink(l)).length;
-  const mode = db.settings.view;
+  const mode = layoutMode();
   let h = '<div class="head"><div><h1>' + esc(viewTitle()) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query) + '”' : plural(list.length, "link")) + '</div></div><div class="grow"></div>';
   if (query || view.t === "recent" || list.length < 2) reordering = false;
   if (list.length > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder">' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
@@ -396,7 +411,7 @@ function bindList(){
     const item = e.target.closest("[data-id]");
     if (act && act.dataset.act !== "menu") { listAct(act.dataset.act); return; }
     const lay = e.target.closest("[data-layout]");
-    if (lay) { db.settings.view = lay.dataset.layout; persist(); render(); return; }
+    if (lay) { setLayout(lay.dataset.layout); persist(); render(); return; }
     if (!item || reordering) return;
     if (!selecting && e.target.closest(".flags")) return;   // a tap on the badges, or the space between them, doesn't open the link
     if (item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;   // launcher tiles: only a little room around the icon and name counts
@@ -426,7 +441,7 @@ function bindList(){
   { let fT = 0, fId = "", fX = 0, fY = 0, fDone = false; const side = $("side");
     const fCancel = () => { clearTimeout(fT); fId = ""; };
     side.addEventListener("pointerdown", e => {
-      const it = e.target.closest('[data-view="folder"]'); if (!it || e.button > 0 || folderReordering) return;
+      const it = e.target.closest('[data-view="folder"]'); if (!it || e.button > 0 || folderReordering || e.target.closest(".fc-tog")) return;
       fId = it.dataset.id; fX = e.clientX; fY = e.clientY; fDone = false; clearTimeout(fT);
       fT = setTimeout(() => { const f = folderById(fId); fId = ""; if (f) { fDone = true; folderMenu(f); } }, 480);
     });
@@ -436,6 +451,8 @@ function bindList(){
     side.addEventListener("click", e => { if (fDone) { fDone = false; e.stopPropagation(); e.preventDefault(); } }, true);
   }
   $("side").addEventListener("click", e => {
+    const ft = e.target.closest('[data-act="foldTog"]');
+    if (ft) { toggleShut(ft.parentElement.dataset.id); renderSide(); return; }
     const pl = e.target.closest('[data-act="lockPrivate"]');
     if (pl) { lockPriv(); closeDrawer && closeDrawer(); return; }
     const po = e.target.closest('[data-act="openPrivate"]');
@@ -479,9 +496,11 @@ function applyFolderOrder(parent, ids){
 function initFolderReorder(){
   const side = $("side");
   side.addEventListener("pointerdown", e => {
-    const grip = e.target.closest(".fgrip"); if (!grip || !folderReordering) return;
-    const el = grip.parentElement, box = side; e.preventDefault();
-    const depthOf = n => +n.dataset.depth, par = el.dataset.par, dep = depthOf(el);
+    if (!folderReordering || e.button > 0 || e.target.closest(".fc-tog")) return;
+    const el = e.target.closest('[data-view="folder"][data-depth]'); if (!el) return;
+    const box = side; e.preventDefault();
+    // where the folder sits now. Both change as it is carried between levels.
+    const depthOf = n => +n.dataset.depth; let par = el.dataset.par, dep = depthOf(el), moved = false;
     const items = () => [...box.querySelectorAll('[data-view="folder"]')];
     const blockEnd = n => { let last = n, k = n.nextElementSibling; while (k && k.dataset && k.dataset.view === "folder" && depthOf(k) > depthOf(n)) { last = k; k = k.nextElementSibling; } return last; };
     // the folder's own subfolders stay with it, tucked away while it is carried
@@ -489,8 +508,6 @@ function initFolderReorder(){
     const carryBlock = [el, ...carried];
     const r0 = el.getBoundingClientRect(), grab = { x: e.clientX - r0.left, y: e.clientY - r0.top };
     let x = e.clientX, y = e.clientY, raf = 0, lock = 0, into = null, dwellEl = null, dwellSince = 0, denyEl = null;
-    let bar = null;
-    if (par && el.dataset.id !== PRIV) { bar = document.createElement("div"); bar.className = "fdrop"; bar.textContent = "Drop here for top level"; document.body.appendChild(bar); const sr = box.getBoundingClientRect(); bar.style.left = (sr.left + 8) + "px"; bar.style.width = (sr.width - 16) + "px"; }
     carried.forEach(k => { k.style.display = "none"; });
     el.classList.add("dragging"); el.style.transition = "none"; el.style.pointerEvents = "none";
     const place = () => {
@@ -498,11 +515,23 @@ function initFolderReorder(){
       const r = el.getBoundingClientRect();
       el.style.transform = "translate(" + (x - grab.x - r.left) + "px," + (y - grab.y - r.top) + "px) scale(1.03)";
     };
-    const reorder = target => {
+    // it takes the level of the folder it is moved next to
+    const relevel = (np, nd) => {
+      const shift = nd - dep;
+      par = np; dep = nd; el.dataset.par = np; el.dataset.depth = nd; el.style.paddingLeft = (10 + nd * 18) + "px";
+      carried.forEach(k => { k.dataset.depth = depthOf(k) + shift; k.style.paddingLeft = (10 + depthOf(k) * 18) + "px"; });
+    };
+    const reorder = (target, after) => {
       const kids = items().filter(k => k !== el && !carried.includes(k));
       const first = new Map(kids.map(k => [k, k.getBoundingClientRect()]));
-      const before = el.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING;
-      if (before) blockEnd(target).after(el); else target.before(el);
+      let np = target.dataset.par, nd = depthOf(target);
+      if (np !== par) {
+        // just under an open parent is the first place inside it
+        const nx = target.nextElementSibling, open = after && nx && nx.dataset && nx.dataset.view === "folder" && depthOf(nx) > nd;
+        if (open) { np = target.dataset.id; nd += 1; target.after(el); } else if (after) blockEnd(target).after(el); else target.before(el);
+        relevel(np, nd);
+      } else if (after) blockEnd(target).after(el); else target.before(el);
+      moved = true;
       kids.forEach(k => { k.style.transition = "none"; k.style.transform = "none"; });
       const last = new Map(kids.map(k => [k, k.getBoundingClientRect()]));
       kids.forEach(k => { const a = first.get(k), b = last.get(k), dy = a.top - b.top; if (Math.abs(dy) > 1) k.style.transform = "translateY(" + dy + "px)"; });
@@ -522,30 +551,44 @@ function initFolderReorder(){
       if (!edge) lastT = 0;
       place();
       if (performance.now() >= lock) {
-        const under = document.elementFromPoint(x, y), t = under && under.closest('[data-view="folder"]'), hd = under && under.closest(".fdrop");
-        // Holding the finger over the middle of another folder for a moment puts this one inside it. A sibling only swaps places once the finger
-        // has gone past its middle, so the swap doesn't jump out from under the finger before it can be held there. A bar at the bottom of the list (shown for nested folders) makes it top level.
-        let want = null, swapT = null;
-        const sib = t && t !== el && !carried.includes(t) && t.dataset.par === par && depthOf(t) === dep;
-        if (t && t !== el && !carried.includes(t) && t.dataset.id !== PRIV && t.dataset.id !== par && el.dataset.id !== PRIV) {
+        const under = document.elementFromPoint(x, y), t = under && under.closest('[data-view="folder"]');
+        // Holding the finger over the middle of another folder for a moment puts this one inside it. Going past the top or bottom of a folder moves
+        // this one there, at that folder's level. Folders on the same level only swap once the finger has gone past the middle, so there is time to hold.
+        let want = null, swapT = null, after = false;
+        const ok = t && t !== el && !carried.includes(t) && t.dataset.id !== PRIV;
+        const sib = ok && t.dataset.par === par && depthOf(t) === dep;
+        if (ok) {
           const tr = t.getBoundingClientRect(), fr = (y - tr.top) / tr.height, mid = fr > 0.25 && fr < 0.75;
-          if (!sib) want = t;
-          else if (mid) {
-            if (dwellEl !== t) { dwellEl = t; dwellSince = performance.now(); setTimeout(() => { if (!raf) raf = requestAnimationFrame(step); }, 300); }
-            if (performance.now() - dwellSince >= 280) want = t;
-          } else { dwellEl = null; const down = el.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING; if (down ? fr >= 0.75 : fr <= 0.25) swapT = t; }
-        } else if (!t && hd && par && el.dataset.id !== PRIV) want = hd;
-        else if (sib) { const tr = t.getBoundingClientRect(), fr = (y - tr.top) / tr.height, down = el.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING; if (down ? fr >= 0.75 : fr <= 0.25) swapT = t; }
-        if (!t || !sib) dwellEl = null;
+          const down = !!(el.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING);
+          if (mid && t.dataset.id !== par) {
+            if (!sib) want = t;
+            else {
+              if (dwellEl !== t) { dwellEl = t; dwellSince = performance.now(); setTimeout(() => { if (!raf) raf = requestAnimationFrame(step); }, 300); }
+              if (performance.now() - dwellSince >= 280) want = t;
+            }
+          } else if (!mid) {
+            dwellEl = null;
+            if (sib) { if (down ? fr >= 0.75 : fr <= 0.25) { swapT = t; after = down; } }
+            else { swapT = t; after = fr >= 0.75; }
+          }
+        } else if (!t) {
+          // past the last folder: top level, at the end
+          const last = items().filter(k => k !== el && !carried.includes(k) && k.dataset.id !== PRIV).pop();
+          if (par && last && y > last.getBoundingClientRect().bottom + 6 && x < box.getBoundingClientRect().right) { blockEnd(last).after(el); relevel("", 0); moved = true; place(); }
+        }
+        if (!sib) dwellEl = null;
         // the Private folder can't hold folders: say so while the finger is over its middle
         let deny = null;
         const pv = under && under.closest('[data-act="openPrivate"], [data-id="' + PRIV + '"]');
         if (pv && el.dataset.id !== PRIV) { const tr = pv.getBoundingClientRect(), fr = (y - tr.top) / tr.height; if (fr > 0.25 && fr < 0.75) deny = pv; }
         if (deny !== denyEl) { if (denyEl) denyEl.classList.remove("nodrop"); denyEl = deny; if (denyEl) denyEl.classList.add("nodrop"); }
         if (want !== into) { if (into) into.classList.remove("dropin"); into = want; if (into) into.classList.add("dropin"); el.style.opacity = into ? "0.5" : ""; }
-        if (!into && swapT) { reorder(swapT); place(); }
+        // nothing to do when it is already on that side
+        const there = swapT && (after ? swapT.nextElementSibling === el : el.nextElementSibling === swapT) && swapT.dataset.par === par;
+        if (!into && swapT && !there) { reorder(swapT, after); place(); }
       }
-      if (edge) raf = requestAnimationFrame(step);
+      // a finger held still right after a move is looked at again once the list has settled
+      if (!raf && (edge || performance.now() < lock)) raf = requestAnimationFrame(step);
     };
     const move = ev => { x = ev.clientX; y = ev.clientY; if (!raf) raf = requestAnimationFrame(step); };
     const done = () => {
@@ -554,13 +597,12 @@ function initFolderReorder(){
       el.style.transition = "transform .16s ease"; el.style.transform = "none";
       if (into) {
         const f = db.folders.find(q => q.id === el.dataset.id);
-        if (f) { f.parent = into.classList.contains("fdrop") ? null : into.dataset.id; persist(); }
-        into.classList.remove("dropin"); if (bar) bar.remove();
+        if (f) { f.parent = into.dataset.id; toggleShut(into.dataset.id, true); }
+        into.classList.remove("dropin");
         setTimeout(() => renderSide(), 170);
         return;
       }
       const ids = items().filter(k => k.dataset.par === par && depthOf(k) === dep).map(k => k.dataset.id);
-      if (bar) bar.remove();
       if (denyEl) {
         // refused: nothing changes, the folder goes back to where it was picked up
         const d = denyEl; d.classList.remove("nodrop");
@@ -568,6 +610,7 @@ function initFolderReorder(){
         renderSide();
         return;
       }
+      if (moved) { const f = db.folders.find(q => q.id === el.dataset.id); if (f) f.parent = par || null; }
       applyFolderOrder(par, ids.filter(i => i !== PRIV)); persist();
       setTimeout(() => renderSide(), 170);
     };
@@ -608,10 +651,11 @@ function initReorder(){
     el.classList.add("slot");
     // Folders to drop on. With the sidebar showing (tablet, PC) its folders take the card. On a narrow screen the sidebar is tucked away, so a tray of folders slides up from the bottom.
     let dropEl = null, tray = null;
-    if ($("side").getBoundingClientRect().right < 8 && db.folders.some(f => f.id !== PRIV)) {
+    const privRow = db.settings.showPriv !== false && !isPrivLink(l0);
+    if ($("side").getBoundingClientRect().right < 8 && (privRow || db.folders.some(f => f.id !== PRIV))) {
       const cur = new Set(fids(l0)), mk = (view, id, ic, nm) => (view === "folder" ? cur.has(id) : !cur.size) ? "" : '<button class="ftray-i" data-view="' + view + '" data-id="' + esc(id) + '">' + ic + '<span class="nm">' + esc(nm) + '</span></button>';
       tray = document.createElement("div"); tray.className = "ftray";
-      tray.innerHTML = '<div class="ftray-t">Drop on a folder</div><div class="ftray-s">' + mk("inbox", "", IC.inbox, "No folder") + folderTree().filter(x => x.f.id !== PRIV).map(x => mk("folder", x.f.id, IC.folder, x.f.name)).join("") + '</div>';
+      tray.innerHTML = '<div class="ftray-t">Drop on a folder</div><div class="ftray-s">' + mk("inbox", "", IC.inbox, "No folder") + folderTree().filter(x => x.f.id !== PRIV).map(x => mk("folder", x.f.id, IC.folder, x.f.name)).join("") + (privRow ? mk("folder", PRIV, IC.lock, "Private folder") : "") + '</div>';
       document.body.appendChild(tray);
     }
     const place = () => { if (pill) { chip.style.transform = "translate(" + (x - 26) + "px," + (y - 22) + "px)"; return; } chip.style.transform = "translate(" + (x - cw * S / 2) + "px," + (y - chh * S / 2) + "px) scale(" + S + ")"; };
@@ -638,7 +682,7 @@ function initReorder(){
     });
     // over the other section: the slot is replaced by one in that section's shape
     const moveTo = (cont, target) => {
-      const toStrip = cont === strip, mode = db.settings.view;
+      const toStrip = cont === strip, mode = layoutMode();
       const tmp = document.createElement("div");
       tmp.innerHTML = toStrip ? (db.settings.pinCards ? cardHtml : tileHtml)(l0) : (mode === "list" ? rowHtml : mode === "grid" ? tileHtml : cardHtml)(l0);
       const ne = tmp.firstElementChild; if (!ne) return;
@@ -656,12 +700,12 @@ function initReorder(){
     let lastT = 0;
     const step = () => {
       raf = 0;
-      const r = c.getBoundingClientRect(), Z = 90, overTray = tray && y > tray.getBoundingClientRect().top, edge = !overTray && (y < r.top + Z || y > r.bottom - Z);
+      const r = c.getBoundingClientRect(), Z = 90, overTray = tray && y > tray.getBoundingClientRect().top, edge = !overTray && x >= r.left && x <= r.right && (y < r.top + Z || y > r.bottom - Z);
       c.style.scrollBehavior = "auto";   // the page has smooth scrolling, which made every small step of this crawl
       // the closer the finger is to the edge, the faster the page scrolls (gentle at the edge of the zone, about the old speed at the very edge)
       const nowT = performance.now(), dt = Math.min(48, nowT - (lastT || nowT - 16.7)); lastT = nowT;
-      if (y < r.top + Z) c.scrollTop -= (4 + 14 * Math.min(1, (r.top + Z - y) / Z)) * dt / 16.7;
-      else if (y > r.bottom - Z) c.scrollTop += (4 + 14 * Math.min(1, (y - (r.bottom - Z)) / Z)) * dt / 16.7;
+      if (edge && y < r.top + Z) c.scrollTop -= (4 + 14 * Math.min(1, (r.top + Z - y) / Z)) * dt / 16.7;
+      else if (edge) c.scrollTop += (4 + 14 * Math.min(1, (y - (r.bottom - Z)) / Z)) * dt / 16.7;
       // the folder list scrolls too when the card is held near its top or bottom, so lower folders can be reached
       const sd = $("side"), sdr = sd.getBoundingClientRect(), onSide = sdr.width > 0 && x >= sdr.left && x <= sdr.right && y >= sdr.top && y <= sdr.bottom && sd.scrollHeight > sd.clientHeight + 1;
       let sideEdge = false;
@@ -678,9 +722,10 @@ function initReorder(){
         chip.style.visibility = "";
         const t = under && under.closest("[data-id]"), cont = cross && under && under.closest("#pinStrip, #items");
         // over a folder (sidebar or tray): the card waits to be dropped in it, and the list stays as it is
-        let want = under && under.closest('#side [data-view="folder"], #side [data-view="inbox"], .ftray-i');
-        if (want && (want.dataset.id === PRIV || (want.dataset.view === "folder" ? fids(l0).includes(want.dataset.id) : !l0.folder))) want = null;
-        if (want !== dropEl) { if (dropEl) dropEl.classList.remove("dropin"); dropEl = want; if (dropEl) dropEl.classList.add("dropin"); chip.classList.toggle("tofolder", !!dropEl); }
+        let want = under && under.closest('#side [data-view="folder"], #side [data-view="inbox"], #side [data-act="openPrivate"], .ftray-i');
+        const toPriv = !!want && (want.dataset.id === PRIV || want.dataset.act === "openPrivate");
+        if (want && (toPriv ? isPrivLink(l0) : want.dataset.view === "folder" ? fids(l0).includes(want.dataset.id) : !l0.folder)) want = null;
+        if (want !== dropEl) { if (dropEl) dropEl.classList.remove("dropin", "nodrop"); dropEl = want; if (dropEl) dropEl.classList.add(toPriv && !privOpen ? "nodrop" : "dropin"); chip.classList.toggle("tofolder", !!dropEl); }
         if (dropEl) {}
         else if (cont && cont !== box) moveTo(cont, t && t.parentElement === cont ? t : null);
         else if (t && t !== el && t.parentElement === box) reorder(t);
@@ -698,6 +743,12 @@ function initReorder(){
       cancelAnimationFrame(raf); c.style.scrollBehavior = ""; $("side").style.scrollBehavior = "";
       try { c.releasePointerCapture(e.pointerId); } catch (x) {}
       const idsOf = b => b ? [...b.children].filter(k => k.dataset && k.dataset.id).map(k => k.dataset.id) : [];
+      // the private folder only takes links while it is unlocked
+      if (dropEl && !privOpen && (dropEl.dataset.id === PRIV || dropEl.dataset.act === "openPrivate")) {
+        dropEl.classList.remove("nodrop"); chip.remove(); if (tray) tray.remove();
+        render(); toast("Unlock the Private folder first");
+        return;
+      }
       // dropped on a folder: the link is only being filed, so it keeps the pin it had even if the finger crossed the other section on the way
       if (dropEl) {}
       else if (cross) {
@@ -709,7 +760,7 @@ function initReorder(){
       if (tray) { tray.remove(); }
       if (dropEl) {
         // dropped on a folder: the card shrinks into it and the link is filed there
-        const d = dropEl, fid = d.dataset.view === "inbox" ? null : d.dataset.id, dr = d.getBoundingClientRect();
+        const d = dropEl, fid = d.dataset.view === "inbox" ? null : d.dataset.act === "openPrivate" ? PRIV : d.dataset.id, dr = d.getBoundingClientRect();
         d.classList.remove("dropin");
         chip.style.transition = "transform .2s cubic-bezier(.3,.7,.2,1), opacity .2s ease";
         chip.style.opacity = "0";
@@ -717,7 +768,7 @@ function initReorder(){
         setTimeout(() => chip.remove(), 230);
         el.classList.remove("slot");
         // a link that is in no folder yet is simply filed. One that is already in folders asks whether to move it or add the folder.
-        if (!fid || !l0.folder) withUndo(fid ? "Moved to " + folderName(fid) : "Moved to No folder", () => { setFolders(l0, [fid]); });
+        if (!fid || !l0.folder || fid === PRIV || isPrivLink(l0)) withUndo(fid ? "Moved to " + folderName(fid) : "Moved to No folder", () => { setFolders(l0, [fid]); });
         else dropChoice(l0, fid);
         return;
       }

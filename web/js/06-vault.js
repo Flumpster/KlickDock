@@ -595,7 +595,7 @@ function homeHtml(){
   return h;
 }
 function catHtml(){
-  const D = VAULT.data, q = (typeof query === "string" ? query : "").trim(), tab = q ? "all" : VAULT.tab, rows = vfilter(tab), mode = db.settings.view === "list" ? "list" : "cards";
+  const D = VAULT.data, q = (typeof query === "string" ? query : "").trim(), tab = q ? "all" : VAULT.tab, rows = vfilter(tab), mode = layoutMode() === "list" ? "list" : "cards";
   let h = '<div class="head vhd">' + (q ? "" : vBack) + '<div><h1>' + (q ? "Search" : esc(vCatName(tab, D))) + '</h1><div class="sub">' + (q ? plural(rows.length, "result") + ' for “' + esc(q) + '”' : plural(rows.length, "item")) + '</div></div><span class="vgrow"></span>' +
     '<div class="seg" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + (mode === k ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div></div>';
   if (!rows.length) h += '<div class="empty">' + vBig(VIC.key) + '<h2>' + (q ? "Nothing matches" : "Nothing here yet") + '</h2><p>' + (q ? "Try a different word." : "Tap the plus button to add one.") + '</p></div>';

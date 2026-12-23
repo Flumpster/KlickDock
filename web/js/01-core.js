@@ -368,6 +368,8 @@ function modal(o){
   wrap.querySelector("[data-x]").onclick = () => m.close(o.cancelValue);
   wrap.addEventListener("pointerdown", e => { if (e.target === wrap && !o.sticky) { m._down = true; } else m._down = false; });
   wrap.addEventListener("click", e => { if (e.target === wrap && m._down && !o.sticky) m.close(o.cancelValue); });
+  // "over": it takes the place of the window underneath, which comes back when this one closes, so the two never show through each other
+  if (o.over && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }
   try { const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur(); } catch (e) {}
   $("layer").appendChild(wrap);
   modals.push(m);
@@ -388,12 +390,21 @@ function promptBox(title, label, value, okLabel, hint){
   });
 }
 // A list of actions in a sheet: items are { icon, label, fn, danger, small } or "-" for a divider.
-function menuSheet(title, items, sub){
+// With "at" (a button) it drops down from that button like the browser's menu, with lines between the sections and no title.
+function menuSheet(title, items, sub, at){
   const m = modal({ title, body: (sub ? '<div class="lnk-head">' + esc(sub) + '</div>' : "") + '<div class="menu-list"></div>' });
+  if (at) {
+    const r = at.getBoundingClientRect();
+    m.el.classList.add("km-wrap");
+    m.el.style.setProperty("--km-top", Math.round(r.bottom + 2) + "px");
+    m.el.style.setProperty("--km-right", Math.max(6, Math.round(innerWidth - r.right)) + "px");
+    m.el.querySelector(".sheet").setAttribute("aria-label", title);
+  }
   const list = m.body.querySelector(".menu-list");
   items.forEach(it => {
     if (it === "-") { const d = document.createElement("div"); d.className = "mi-sep"; list.appendChild(d); return; }
     if (!it) return;
+    if (at && typeof it === "string" && it.charAt(0) === "#") { if (list.children.length) { const d = document.createElement("div"); d.className = "mi-sep"; list.appendChild(d); } return; }
     if (typeof it === "string" && it.charAt(0) === "#") { const h = document.createElement("div"); h.className = "mi-h"; h.textContent = it.slice(1).trim(); list.appendChild(h); return; }
     const b = document.createElement("button");
     b.className = "mi" + (it.danger ? " danger" : "");

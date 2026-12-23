@@ -16,6 +16,7 @@ class AdEngine {
         const val T_OTHER = 256
         const val T_PING = 512
         const val T_WS = 1024
+        private val REGEX_OPTS = Regex("/\\$(?=~?[a-z0-9])")
         const val T_ALL = 2047
         const val R_HIT = 1
         const val R_ALLOW = 2
@@ -191,8 +192,11 @@ class AdEngine {
         var allow = false
         if (line.startsWith("@@")) { allow = true; line = line.substring(2) }
         var opts: String? = null
-        val d = line.lastIndexOf('$')
-        if (d >= 0 && !(line.startsWith("/") && line.endsWith("/"))) {
+        // A regex rule's options start after its closing slash. They can end in a slash or hold a $ of their own (ipaddress=/...$/),
+        // and reading the whole line as one regex turns every | in the options into "or", which blocks almost anything.
+        val re0 = if (line.startsWith("/")) REGEX_OPTS.find(line) else null
+        val d = if (re0 != null) re0.range.first + 1 else line.lastIndexOf('$')
+        if (d >= 0 && (re0 != null || !(line.startsWith("/") && line.endsWith("/")))) {
             opts = line.substring(d + 1)
             line = line.substring(0, d)
         }

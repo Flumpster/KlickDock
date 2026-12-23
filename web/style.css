@@ -693,8 +693,6 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 }
 
 .side-item.dropin { outline: 3px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); border-radius: 10px; position: relative; z-index: 2; }
-.fdrop { position: fixed; bottom: 14px; box-sizing: border-box; margin: 0; padding: 14px 10px; text-align: center; font-size: 13.5px; font-weight: 600; color: var(--ink); background: var(--surface2); border: 2px dashed var(--accent); border-radius: 12px; z-index: 45; }
-.fdrop.dropin { background: var(--accent-soft); border-style: solid; }
 .side-item.nodrop { outline: 3px solid var(--bad); outline-offset: 1px; background: rgba(255,107,107,.14); border-radius: 10px; position: relative; z-index: 2; }
 .side-item.fixedrow { opacity: .55; cursor: default; }
 .side-item .fixed { flex: none; width: 30px; height: 30px; display: grid; place-items: center; margin-left: 6px; }
@@ -1256,3 +1254,26 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .fchip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 18px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 14px; }
 .fchip svg { width: 16px; height: 16px; }
 .fchoose { padding: 8px 12px; border-radius: 12px; background: var(--surface2); color: var(--accent); font-weight: 600; }
+
+/* ---------- library menu (drop-down like the browser's) ---------- */
+#layer .modal.km-wrap { display: block; padding: 0; background: transparent; }
+#layer .modal.km-wrap .sheet { position: absolute; top: var(--km-top); right: var(--km-right); width: 266px; max-width: calc(100vw - 12px); max-height: calc(100vh - var(--km-top) - 8px); max-height: calc(100dvh - var(--km-top) - 8px); border: 1px solid var(--line); border-radius: 18px; animation: kmIn .14s ease-out; transform-origin: top right; }
+.km-wrap .sh-head { display: none; }
+.km-wrap .sh-body { padding: 6px 6px; }
+.km-wrap .menu-list { margin: 0; }
+.km-wrap .mi { min-height: 42px; gap: 14px; }
+.km-wrap .mi svg { width: 22px; height: 22px; flex: none; color: var(--ink); }
+.km-wrap .mi-sep { margin: 5px 14px; }
+@keyframes kmIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+
+/* ---------- folder list ---------- */
+.side-item .fc-tog { flex: none; width: 30px; height: 30px; margin: -4px -6px -4px 0; border-radius: 9px; display: grid; place-items: center; color: var(--muted); }
+.side-item .fc-tog svg { width: 18px; height: 18px; color: inherit; transition: transform .15s ease; }
+.side-item .fc-tog.shut svg { transform: rotate(-90deg); }
+body.freordering .side-item[data-depth] { touch-action: none; cursor: grab; }
+.fchecks + .hint { margin-top: 10px; }
+
+/* a window opened over another one replaces it */
+#layer .modal.m-under { visibility: hidden; }
+#layer .modal.m-over, #layer .modal.m-over .sheet { animation: none; }
+.ftray-i.nodrop { outline: 3px solid var(--bad); outline-offset: 1px; border-color: var(--bad); }
