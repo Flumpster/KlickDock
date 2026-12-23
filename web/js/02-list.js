@@ -18,8 +18,37 @@ const sortFns = {
   recent: (a, b) => (b.opened - a.opened) || (b.added - a.added),
   mine: () => 0
 };
-const isDead = l => !!(l.st && !l.st.ok);
-const isMoved = l => !!(l.st && l.st.ok && l.st.to);
+// an address on your own network only answers while you are on it, so no answer there says nothing about the link
+const isDead = l => !!(l.st && !l.st.ok && !homeOnly(l.url));
+function homeOnly(url){
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return h === "localhost" || h === "[::1]" || !h.includes(".") && !h.includes(":") || /\.(local|lan|home|internal)$/.test(h) || /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d+)+$/.test(h);
+  } catch (e) { return false; }
+}
+const isMoved = l => !!(l.st && l.st.ok && l.st.to && !sameDoor(l.url, l.st.to));
+// A sign-in, consent or error page is somewhere you get sent on the way, not a new address.
+const DETOUR = /(^|[\/._?=&-])(log-?in|sign-?in|sign-?up|auth|oauth|authorize|consent|captcha|challenge|error|404|not-?found|unavailable|expired)([\/._?=&-]|$)/i;
+// Some redirects are just how a site works and the saved address is still the one to keep: a phone version or plain view of the same file,
+// a country or language added, a short youtu.be link, a download, a "latest" link that is meant to send you on, or a bounce to the front page.
+function sameDoor(from, to){
+  try {
+    const a = new URL(from), b = new URL(to);
+    if (/(^|\/)(latest|current)(\/|$)/i.test(a.pathname)) return true;
+    const host = u => u.hostname.toLowerCase().replace(/^((www|m|mobile|amp)\.)+/, "");
+    const path = u => u.pathname.replace(/\/+$/, "").replace(/\/index\.(html?|php)$/i, "").replace(/^\/(intl\/)?(en|[a-z]{2}[-_][a-z]{2})(?=\/|$)/i, "")
+      .replace(/\/(mobile|u\/\d+)(?=\/|$)/gi, "").replace(/\/(htmlview|edit|view)$/i, "").replace(/\/home$/i, "");
+    const signInSite = u => /^(log-?in|sign-?in|auth|accounts?|id|sso)\./i.test(u.hostname);
+    if (signInSite(b) && !signInSite(a) || DETOUR.test(b.pathname) && !DETOUR.test(a.pathname)) return true;
+    if (a.search && path(b) === path(a) + "/about") return true;   // what a signed out visitor is shown instead
+    if (/\.(exe|msi|zip|7z|apk|dmg|pkg|iso|deb|appimage)$/i.test(b.pathname) && !/\.\w{2,8}$/.test(a.pathname)) return true;
+    if (host(a) === "youtu.be" && host(b) === "youtube.com") return true;
+    // a page of its own that now lands on the front page has not moved there
+    if (path(b) === "" && (path(a) !== "" || a.search) && !/[?&](p|id|page)=/i.test(b.search)) return true;
+    if (host(a) !== host(b)) return false;
+    return path(a) === path(b) || b.search.startsWith("?p=" + a.pathname);
+  } catch (e) { return false; }
+}
 
 function inView(l){
   if (isPrivLink(l) && !(view.t === "folder" && view.id === PRIV)) return false;

@@ -388,6 +388,8 @@ function applyCheck(l, r){
   try { walled = WALLED.test(new URL(l.url).hostname); } catch (e) {}
   const alive = !!r.cert || (walled && code > 0 && code !== 404 && code !== 410) || (code >= 200 && code < 400) || code === 401 || code === 403 || code === 429 || code === 405 || code === 999;
   const st = { ok: alive, c: code, t: now(), to: "", e: alive ? "" : (r.err || (code ? "Answered " + code : "No answer")) };
+  // a server error is often over by tomorrow, so a saved link is only Dead once it is still erroring on a later day
+  if (!alive && l.id && code >= 500 && code < 600) { st.down = (l.st && l.st.down) || st.t; if (st.t - st.down < 20 * 3600000) { st.ok = true; st.e = ""; } }
   if (alive && !walled && r.final && normKey(r.final) !== normKey(l.url) && /^https?:/i.test(r.final)) {
     const a = new URL(l.url), b = new URL(r.final);
     // sign-in pages and the like count as a move only when the site itself stays the same
@@ -420,7 +422,7 @@ const steadyCheck = (l, stopped) => unbroken(() => askCheck(l.url), r => applyCh
 const steadyLook = (l, first, stopped) => unbroken(() => secondLook(l, first, stopped), r => applyCheck({ url: l.url }, r).ok, stopped);
 const steadyOnline = stopped => unbroken(online, ok => ok, stopped);
 // A page you have to sign in for often says it isn't there to anyone signed out, so it counts as working while its site does.
-const SIGNED_IN = /(^|\/)(dashboard|account|accounts|my-?account|settings|admin|wp-admin|portal|log-?in|sign-?in)(\.\w+)?(\/|$)/i;
+const SIGNED_IN = /(^|\/)(dashboard|account|accounts|my-?account|settings|admin|wp-admin|portal|secure|log-?in|sign-?in)(\.\w+)?(\/|$)/i;
 async function secondLook(l, r, stopped){
   const seen = await realLook(l, r, stopped);
   if (applyCheck({ url: l.url }, seen).ok) return seen;
@@ -441,22 +443,13 @@ window.KD.pageOk = urls => {
 };
 // another saved link already at this address (private links only match private ones)
 function sameAs(l, url){ const k = normKey(url); return db.links.find(x => x.id !== l.id && isPrivLink(x) === isPrivLink(l) && normKey(x.url) === k); }
-// An address that isn't really where the page went: a sign-in, consent or error page, or the site's front page instead of the page you saved.
-const DETOUR = /(^|[\/._?=&-])(log-?in|sign-?in|sign-?up|auth|consent|captcha|challenge|error|404|not-?found|unavailable|expired)([\/._?=&-]|$)/i;
-function detour(from, to){
-  try {
-    const a = new URL(from), b = new URL(to);
-    if (b.pathname === "/" && !b.search && (a.pathname !== "/" || a.search)) return true;
-    return DETOUR.test(b.pathname + b.search) && !DETOUR.test(a.pathname + a.search);
-  } catch (e) { return true; }
-}
-// every link in the list takes its new address in one go, apart from the doubtful ones: a detour, or several links all sent to one place.
+// every link in the list takes its new address in one go, apart from the doubtful ones: a new page that refused the check, or several links all sent to one place.
 // One that is already saved there is merged with that copy, and one Undo puts it all back.
 async function updateAllMoved(list){
   const times = new Map();
   list.forEach(l => { const k = normKey(l.st.to); times.set(k, (times.get(k) || 0) + 1); });
-  const sure = list.filter(l => !detour(l.url, l.st.to) && times.get(normKey(l.st.to)) === 1), left = list.length - sure.length;
-  const kept = left ? plural(left, "link") + " will be left for you to look at, as " + (left === 1 ? "it goes" : "they go") + " to a sign-in page, a front page or the same place as another." : "";
+  const sure = list.filter(l => l.st.c < 400 && times.get(normKey(l.st.to)) === 1), left = list.length - sure.length;
+  const kept = left ? plural(left, "link") + " will be left for you to look at, as " + (left === 1 ? "it goes" : "they go") + " to a page that could not be opened to check, or to the same place as another." : "";
   if (!sure.length) { if (left) toast("None are safe to change in one go. Open each one to check it"); return; }
   if (!(await confirmBox("Update " + plural(sure.length, "link") + "?", "Each one is changed to the address the site now sends you to. Copies of the same page are merged. " + (kept ? kept + " " : "") + "You can undo right after.", "Update all"))) return;
   withUndo("Updated " + plural(sure.length, "link"), () => sure.forEach(x => {
@@ -480,7 +473,7 @@ async function checkOne(l){
   if (noAnswer(r) && !(await steadyOnline())) { toast("No connection, try again"); return; }
   r = await steadyLook(l, r);
   const st = applyCheck(l, r); persist(); render();
-  toast(st.ok ? (st.to ? "It now goes to " + domain(st.to) : "The link works") : "Dead: " + (st.e || "no answer"));
+  toast(st.ok && st.down ? "Its server is erroring. It’s marked Dead if it still is on a later day" : st.ok ? (isMoved(l) ? "It now goes to " + domain(st.to) : "The link works") : "Dead: " + (st.e || "no answer"));
 }
 function checkDialog(list){
   list = list || db.links;
