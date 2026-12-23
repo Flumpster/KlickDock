@@ -64,20 +64,6 @@ class MainActivity : Activity() {
     private val bgLight = 0xFFE8E4DA.toInt()
     private val appUrl = "https://appassets.androidplatform.net/app/index.html"
 
-    // ---------- local network access (Android 17 and later ask for it) ----------
-    private val localNetPerm = "android.permission.ACCESS_LOCAL_NETWORK"
-    private val localNetReq = 4344
-
-    private fun localNetOk(): Boolean =
-        Build.VERSION.SDK_INT < 37 || checkSelfPermission(localNetPerm) == PackageManager.PERMISSION_GRANTED
-
-    /** Asks for home network access the first time a link points at a device on it. */
-    fun ensureLocalNet(url: String) {
-        val host = try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" }
-        if (host.isEmpty() || !Net.isPrivateHost(host) || localNetOk()) return
-        runOnUiThread { requestPermissions(arrayOf(localNetPerm), localNetReq) }
-    }
-
     // ---------- start-up ----------
 
     private val assetLoader: WebViewAssetLoader by lazy {
@@ -261,7 +247,6 @@ class MainActivity : Activity() {
                 toast("No browser found")
             }
         }
-        ensureLocalNet(url)
     }
 
     /** Lists the browsers on the device ourselves. Android 12 and later only show the default browser in its own "Open with" list. */
@@ -809,7 +794,6 @@ class MainActivity : Activity() {
         fun openInternal(url: String, title: String) {
             val u = Uri.parse(url)
             if (u.scheme != "http" && u.scheme != "https") return
-            ensureLocalNet(url)
             runOnUiThread { browser.open(url) }
         }
 
@@ -884,7 +868,6 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun fetchMeta(id: String, url: String) {
-            ensureLocalNet(url)
             pool.execute { reply(id, Net.meta(url)) }
         }
 
@@ -897,7 +880,6 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun fetchImage(id: String, url: String) {
-            ensureLocalNet(url)
             pool.execute { reply(id, Net.image(url)) }
         }
 
@@ -992,7 +974,6 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun checkLink(id: String, url: String) {
-            ensureLocalNet(url)
             pool.execute { reply(id, Net.check(url)) }
         }
 

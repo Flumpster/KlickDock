@@ -2328,7 +2328,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         t.loaded = true
         t.retries = 0
         t.web.loadUrl(c, privacyHeaders())
-        act.ensureLocalNet(u)
         showAddress()
         updateNav()
     }
@@ -3029,7 +3028,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
                     if (c != u.toString() || t.googleId != idBefore) { view.post { view.loadUrl(c) }; return true }
                 }
                 if (request.isForMainFrame && request.isRedirect) t.trace = (if (t.trace.isEmpty()) t.firstUrl else t.trace) + "  ->  " + u
-                act.ensureLocalNet(u.toString())
                 return false
             }
             if (scheme == "kd") {

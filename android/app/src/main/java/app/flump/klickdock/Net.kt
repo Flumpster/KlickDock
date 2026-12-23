@@ -74,10 +74,12 @@ object Net {
         val t0 = System.currentTimeMillis()
         val o = JSONObject()
         try {
-            var r = open(url, "HEAD", 9000)
-            // some servers refuse HEAD, so a refusal gets a second look with GET
-            if (r.code >= 400 || r.code == 0) {
-                r.conn.disconnect()
+            // some servers refuse or drop HEAD, so either gets a second look with GET
+            var head: Reply? = null
+            try { head = open(url, "HEAD", 9000) } catch (e: UnknownHostException) { throw e } catch (e: IOException) { }
+            var r = head
+            if (r == null || r.code >= 400 || r.code <= 0) {
+                r?.conn?.disconnect()
                 r = open(url, "GET", 9000)
             }
             o.put("code", r.code).put("final", r.url).put("ms", System.currentTimeMillis() - t0)

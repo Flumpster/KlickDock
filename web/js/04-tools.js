@@ -392,6 +392,11 @@ function applyCheck(l, r){
   l.st = st;
   return st;
 }
+// Asks the app about one address. The wait is longer than the app can take, so a slow site isn't called dead while it is still being tried.
+const askCheck = url => ask("checkLink", [url], () => webCheck(url), 90000);
+const noAnswer = r => !+r.code && !r.cert;
+// False when even a site that is always up can't be reached, so the trouble is the connection and not the links.
+async function online(){ return !noAnswer(await askCheck("https://www.google.com/generate_204")); }
 // another saved link already at this address (private links only match private ones)
 function sameAs(l, url){ const k = normKey(url); return db.links.find(x => x.id !== l.id && isPrivLink(x) === isPrivLink(l) && normKey(x.url) === k); }
 // Gives a link its new address. When that address is already saved the two become one, with Undo.
@@ -403,7 +408,9 @@ function moveLink(l, to){
 }
 async function checkOne(l){
   toast("Checking…", { ms: 1500 });
-  const r = await ask("checkLink", [l.url], () => webCheck(l.url), 30000);
+  let r = await askCheck(l.url);
+  if (noAnswer(r)) r = await askCheck(l.url);
+  if (noAnswer(r) && !(await online())) { toast("No connection, try again"); return; }
   const st = applyCheck(l, r); persist(); render();
   toast(st.ok ? (st.to ? "It moved to " + domain(st.to) : "The link works") : "Dead: " + (st.e || "no answer"));
 }
@@ -418,23 +425,32 @@ function checkDialog(list){
   startBtn();
   let cancelled = false;
   async function run(){
-    cancelled = false; resBox.innerHTML = ""; let done = 0; const total = list.length; const queue = [...list];
+    cancelled = false; resBox.innerHTML = ""; let done = 0, lost = false; const total = list.length; const queue = [...list], again = [];
     m.setActions([{ label: "Stop", keep: true, fn: () => { cancelled = true; } }]);
+    const step = () => { done++; bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " / " + total; if (done % 8 === 0) persist(); };
     const worker = async () => {
       while (queue.length && !cancelled && !m.closed) {
         const l = queue.shift();
-        const r = await ask("checkLink", [l.url], () => webCheck(l.url), 30000);
+        const r = await askCheck(l.url);
         if (!byId(l.id)) continue;
-        applyCheck(l, r); done++;
-        bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " / " + total;
-        if (done % 8 === 0) persist();
+        if (noAnswer(r)) again.push(l); else { applyCheck(l, r); step(); }
       }
     };
     await Promise.all(Array.from({ length: NATIVE ? 5 : 2 }, worker));
+    // no answer is not proof: each of those gets a second try on its own before it is marked
+    for (let i = 0; i < again.length && !cancelled && !m.closed; i++) {
+      const l = again[i];
+      info.textContent = "Trying " + plural(again.length - i, "link") + " again…";
+      if (i % 10 === 0 && !(await online())) { lost = true; break; }
+      const r = await askCheck(l.url);
+      if (!byId(l.id)) continue;
+      if (noAnswer(r) && !(await online())) { lost = true; break; }
+      applyCheck(l, r); step();
+    }
     persist(); render();
     if (m.closed) return;
     const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
-    info.textContent = cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " moved." : ".");
+    info.textContent = lost ? "The connection dropped, so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " moved." : ".");
     resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => {
       const twin = isMoved(l) ? sameAs(l, l.st.to) : null;
       const why = twin ? "Already saved as “" + (twin.title || domain(twin.url)) + "”" : isMoved(l) ? "Now at " + l.st.to : (l.st.e || domain(l.url));
