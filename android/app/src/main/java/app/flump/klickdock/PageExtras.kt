@@ -32,5 +32,15 @@ if(!src&&!href)return;e.preventDefault();kdctx.menu(href,src)});})();"""
         "for(var i=0;i<l.length&&a<0.99;i++){var s=getComputedStyle(l[i]),m=s.backgroundColor.match(/[0-9.]+/g);if(!m)continue;" +
         "var x=(m.length>3?+m[3]:1)*+s.opacity;if(!x)continue;var w=x*(1-a);r+=m[0]*w;g+=m[1]*w;b+=m[2]*w;a+=w}" +
         "if(!a)return '';var f=255*(1-a);return 'rgb('+Math.round(r+f)+', '+Math.round(g+f)+', '+Math.round(b+f)+')'})()"
+
+    /** Video banners: a silent, looping video with no controls that links to another site or a new tab. Hidden while Shield is on for the site. */
+    const val VIDEO_AD_JS = "(function(){if(window.__kdVid||!location.hostname)return;window.__kdVid=1;var on;" +
+        "function allowed(){if(on===undefined)on=!!(window.kdab&&kdab.wall(location.hostname));return on}" +
+        "function ad(v){if(v.controls||!(v.muted||v.hasAttribute('muted'))||!(v.loop||v.hasAttribute('loop')))return null;" +
+        "var a=v.closest('a[href]');if(!a)return null;return a.target==='_blank'||(a.hostname&&a.hostname!==location.hostname)?a:null}" +
+        "function scan(){var l=document.getElementsByTagName('video');for(var i=0;i<l.length;i++){var a=ad(l[i]);if(!a||!allowed())continue;" +
+        "var t=a.textContent.trim()?l[i]:a;t.style.setProperty('display','none','important')}}" +
+        "var due=0;function soon(){if(!due)due=setTimeout(function(){due=0;scan()},200)}" +
+        "new MutationObserver(soon).observe(document,{childList:true,subtree:true});document.addEventListener('loadstart',soon,true);soon()})();"
 }
 

@@ -1005,6 +1005,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, "try{delete window.kdab;delete window.kdpw;delete window.kdctx}catch(e){}", setOf("https://challenges.cloudflare.com", "https://*.hcaptcha.com")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, AF_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, AD_JS, setOf("*")) } catch (e: Exception) { }
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.VIDEO_AD_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PATH_JS, setOf("*")) } catch (e: Exception) { }
         // uBlock Origin style scriptlets run before the page's own scripts
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ScriptletJs.JS, setOf("*")) } catch (e: Exception) { }
@@ -1573,7 +1574,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         }
     }
 
-    private var chipShown: Pair<View, Int>? = null   // the tab the bar was last scrolled to, and where it was
+    private var chipShown: View? = null   // the tab the bar was last scrolled to
     private var holdChip: View? = null   // the first tab in view on the top strip, and where it was
     private var holdLeft = 0
 
@@ -1587,8 +1588,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         // a closing tab is meant to be seen sliding shut, so nothing is held while one is
         if (h != null && h.parent === row && h.left != holdLeft && tabs.none { it.closing }) {
             strip.scrollBy(h.left - holdLeft, 0)
-            val c = current?.chip
-            if (c != null && chipShown?.first === c) chipShown = c to c.left
         }
         val first = tabs.firstOrNull { t -> t.chip?.let { it.parent === row && it.left >= strip.scrollX } == true }?.chip
         holdChip = first
@@ -1626,13 +1625,14 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (addBtn.parent === row) row.removeView(addBtn)
             row.addView(addBtn, LinearLayout.LayoutParams(size, size).also { if (side) it.bottomMargin = dp(10) })
         }
-        // the bar only scrolls when a different tab is picked or its place changes, not each time a title arrives
+        // the bar only scrolls when a different tab is picked. A title arriving moves tabs about, and following that
+        // dragged you back while you were looking at other tabs
         current?.chip?.let { c ->
             val holder: View = if (side) rail else strip
             holder.post {
-                val at = c to (if (side) c.top else c.left)
-                if (at != chipShown) {
-                    chipShown = at
+                // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
+                if (c !== chipShown && holder.isShown && c.width > 0) {
+                    chipShown = c
                     if (side) rail.smoothScrollTo(0, maxOf(0, c.top - dp(60))) else strip.smoothScrollTo(maxOf(0, c.left - dp(40)), 0)
                 }
             }
@@ -1650,6 +1650,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     /** Puts the tabs and the buttons where the chosen layout wants them: along the top, or in a slim list down the side. */
     private fun applyTabLayout() {
         val side = sideMode()
+        chipShown = null   // a new layout starts with the current tab in view
         syncNavBar()
         (row.parent as? ViewGroup)?.removeView(row)
         listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv).forEach { (it.parent as? ViewGroup)?.removeView(it) }
