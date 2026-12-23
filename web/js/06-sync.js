@@ -208,8 +208,11 @@ let syRunning = null, syTimer = 0, syNote = () => {};
 function syncSoon(ms){ if (!syOn()) return; clearTimeout(syTimer); syTimer = setTimeout(() => syncNow(false), ms); }
 function syncNow(manual){
   if (syRunning) { if (!manual) syncSoon(10000); return syRunning; }
+  const mark = awayMark();
   syRunning = syRun(manual).catch(e => {
     const st = syState(); if (!st.on) return;
+    // cut off by leaving the app, not a real fault: run it again on the way back
+    if (awayMark() !== mark) { awake(() => false).then(() => syncSoon(500)); return; }
     const msg = String((e && e.message) || e);
     st.err = msg === "signin" ? "Google needs you to sign in again." : msg === "pass" ? "The sync password no longer opens the cloud copy." : /fetch|network/i.test(msg) ? "No connection. It will try again." : msg;
     st.need = msg === "signin" || msg === "pass" ? msg : "";

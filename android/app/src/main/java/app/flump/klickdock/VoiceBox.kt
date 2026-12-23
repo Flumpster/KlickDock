@@ -115,7 +115,7 @@ class VoiceBox(private val act: Activity, private val light: Boolean, private va
         cancel.background = GradientDrawable().also { it.setColor(Color.TRANSPARENT); it.cornerRadius = dp(14).toFloat(); it.setStroke(dp(1), line) }
         cancel.setOnClickListener { close() }
         col.addView(status, LinearLayout.LayoutParams(-1, -2))
-        col.addView(mic, LinearLayout.LayoutParams(-1, dp(170)))
+        col.addView(mic, LinearLayout.LayoutParams(-1, dp(170)).also { it.topMargin = dp(12) })   // keeps the widest ring clear of the heading
         col.addView(words, LinearLayout.LayoutParams(-1, -2))
         col.addView(lang, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(6); it.bottomMargin = dp(14) })
         col.addView(cancel, LinearLayout.LayoutParams(-1, dp(42)))

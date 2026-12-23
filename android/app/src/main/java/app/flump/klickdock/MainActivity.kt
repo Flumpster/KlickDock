@@ -413,6 +413,16 @@ class MainActivity : Activity() {
         if (pageReady) web.postDelayed({ js("window.__resumed&&window.__resumed()") }, 300)
     }
 
+    override fun onStop() {
+        Away.left()
+        super.onStop()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Away.back()
+    }
+
     override fun onDestroy() {
         updater.destroy()
         probe.destroy()
@@ -727,10 +737,28 @@ class MainActivity : Activity() {
         val cookies = jar ?: android.webkit.CookieManager.getInstance()
         askSave(SaveJob(name, if (mime.isNullOrEmpty()) "application/octet-stream" else mime,
             write = { out ->
-                val r = Net.open(url, "GET", 30000, ua ?: Net.UA) { u -> try { cookies.getCookie(u) } catch (e: Exception) { null } }
-                if (r.code != 200) throw java.io.IOException("Answered ${r.code}")
-                r.conn.inputStream.use { it.copyTo(out) }
-                r.conn.disconnect()
+                var got = 0L
+                var tries = 0
+                while (true) {
+                    val mark = Away.mark()
+                    try {
+                        val r = Net.open(url, "GET", 30000, ua ?: Net.UA, from = got) { u -> try { cookies.getCookie(u) } catch (e: Exception) { null } }
+                        // once part of the file is written, only the rest of it will do
+                        if (r.code != (if (got > 0) 206 else 200)) throw java.io.IOException("Answered ${r.code}")
+                        val whole = r.conn.contentLengthLong
+                        var now = 0L
+                        r.conn.inputStream.use { input ->
+                            val buf = ByteArray(65536)
+                            while (true) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n); got += n; now += n }
+                        }
+                        r.conn.disconnect()
+                        if (whole > 0 && now < whole) throw java.io.IOException("Cut off")
+                        break
+                    } catch (e: java.io.IOException) {
+                        if (!Away.cutSince(mark) || ++tries > 5) throw e
+                        Away.waitBack()
+                    }
+                }
             },
             start = { toast("Downloading…") },
             done = { saved, cancelled -> if (saved != null) toast("Saved $saved") else if (!cancelled) toast("The download failed") }))
@@ -979,6 +1007,10 @@ class MainActivity : Activity() {
         fun checkLink(id: String, url: String) {
             checkPool.execute { reply(id, Net.check(url)) }
         }
+
+        /** -1 while the app is out of sight, otherwise how many times it has been left, so a link check can tell it was interrupted. */
+        @JavascriptInterface
+        fun awayMark(): Int = Away.mark()
 
         @JavascriptInterface
         fun lookLimit(): Int = probe.atOnce

@@ -72,7 +72,8 @@ class Updater(private val act: Activity) {
         throw IOException("The download address sent us in a circle.")
     }
 
-    private fun download(url: String, sumsUrl: String, name: String) {
+    private fun download(url: String, sumsUrl: String, name: String, tries: Int = 0) {
+        val mark = Away.mark()
         try {
             val dir = File(act.cacheDir, "update")
             dir.mkdirs()
@@ -122,6 +123,14 @@ class Updater(private val act: Activity) {
         } catch (e: InterruptedException) {
             phase = "idle"
         } catch (e: Exception) {
+            // leaving the app cuts the network, so that download starts again once you are back
+            if (tries < 5 && Away.cutSince(mark)) {
+                Away.waitBack { cancel }
+                if (cancel) { phase = "idle"; return }
+                received = 0L
+                download(url, sumsUrl, name, tries + 1)
+                return
+            }
             error = e.message ?: "The download didn’t work."
             phase = "error"
         }

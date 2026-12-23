@@ -276,6 +276,21 @@ const pending = {};
 let nid = 0;
 window.__kdReply = (id, json) => { const f = pending[id]; if (!f) return; delete pending[id]; let v; try { v = JSON.parse(json); } catch (e) { v = {}; } f(v); };
 // Asks the app to do something that needs the network or the file system and waits for its answer.
+// Android cuts the network to an app that is out of sight, so checking waits until you are back, and a failure it cut across is tried again.
+const awayMark = () => NATIVE && typeof Android.awayMark === "function" ? Android.awayMark() : 0;
+const pause = ms => new Promise(go => setTimeout(go, ms));
+async function awake(stopped){
+  if (awayMark() >= 0) return;
+  while (awayMark() < 0 && !stopped()) await pause(500);
+  await pause(1500);   // the network takes a moment to come back
+}
+async function unbroken(job, good, stopped = () => false){
+  for (;;) {
+    await awake(stopped);
+    const mark = awayMark(), r = await job();
+    if (stopped() || good(r) || awayMark() === mark) return r;
+  }
+}
 function ask(method, args, fallback, timeout){
   return new Promise(res => {
     if (!NATIVE || typeof Android[method] !== "function") { Promise.resolve(fallback ? fallback() : {}).then(res, () => res({})); return; }

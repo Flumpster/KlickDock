@@ -17,7 +17,7 @@ object Net {
     class Reply(val conn: HttpURLConnection, val url: String, val code: Int)
 
     /** Opens the address and follows redirects by hand (up to 6), so every hop stays http or https. */
-    fun open(url: String, method: String, timeoutMs: Int, ua: String = UA, cookieFor: ((String) -> String?)? = null): Reply {
+    fun open(url: String, method: String, timeoutMs: Int, ua: String = UA, from: Long = 0, cookieFor: ((String) -> String?)? = null): Reply {
         var u = url
         for (i in 0 until 6) {
             val scheme = URI(u).scheme?.lowercase()
@@ -30,6 +30,7 @@ object Net {
             c.setRequestProperty("User-Agent", ua)
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
             c.setRequestProperty("Accept-Language", "en")
+            if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
             cookieFor?.invoke(u)?.let { c.setRequestProperty("Cookie", it) }   // only this address's own cookies
             val code = c.responseCode
             if (code in 301..308 && code != 304) {

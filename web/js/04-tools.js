@@ -413,6 +413,9 @@ async function secondLook(l, r, stopped){
     return b.ok ? { code: 200, final: b.final } : r;
   } finally { looks--; const go = lookQueue.shift(); if (go) go(); }
 }
+const steadyCheck = (l, stopped) => unbroken(() => askCheck(l.url), r => applyCheck({ url: l.url }, r).ok, stopped);
+const steadyLook = (l, first, stopped) => unbroken(() => secondLook(l, first, stopped), r => applyCheck({ url: l.url }, r).ok, stopped);
+const steadyOnline = stopped => unbroken(online, ok => ok, stopped);
 // False when even a site that is always up can't be reached, so the trouble is the connection and not the links.
 let netErr = "";   // why that last failed, shown when a check gives up
 async function online(){ const r = await askCheck("https://www.google.com/generate_204"); netErr = r.err || ""; return !noAnswer(r); }
@@ -435,33 +438,35 @@ function moveLink(l, to){
 }
 async function checkOne(l){
   toast("Checking…", { ms: 1500 });
-  let r = await askCheck(l.url);
-  if (noAnswer(r)) r = await askCheck(l.url);
-  if (noAnswer(r) && !(await online())) { toast("No connection, try again"); return; }
-  r = await secondLook(l, r);
+  let r = await steadyCheck(l);
+  if (noAnswer(r)) r = await steadyCheck(l);
+  if (noAnswer(r) && !(await steadyOnline())) { toast("No connection, try again"); return; }
+  r = await steadyLook(l, r);
   const st = applyCheck(l, r); persist(); render();
   toast(st.ok ? (st.to ? "It moved to " + domain(st.to) : "The link works") : "Dead: " + (st.e || "no answer"));
 }
 function checkDialog(list){
   list = list || db.links;
-  const m = modal({ title: "Check links", sticky: true, body: '<p class="muted" style="margin:6px 0 4px" id="ckInfo"></p><div class="pgrow"><div class="bar"><i id="ckBar"></i></div><span id="ckN" class="muted" style="font-size:13px;min-width:62px;text-align:right"></span></div><div id="ckRes"></div>',
+  const m = modal({ title: "Check links", sticky: true, body: '<p class="muted" style="margin:6px 0 4px" id="ckInfo"></p><div class="pgrow"><div class="bar"><i id="ckBar"></i></div><span id="ckN" class="muted" style="font-size:13px;min-width:62px;text-align:right"></span></div><p class="muted" style="margin:8px 0 0;font-size:13px" id="ckFound"></p><div id="ckRes"></div>',
     actions: [{ label: "Close" }] });
-  const info = m.body.querySelector("#ckInfo"), bar = m.body.querySelector("#ckBar"), nTxt = m.body.querySelector("#ckN"), resBox = m.body.querySelector("#ckRes");
+  const info = m.body.querySelector("#ckInfo"), bar = m.body.querySelector("#ckBar"), nTxt = m.body.querySelector("#ckN"), foundTxt = m.body.querySelector("#ckFound"), resBox = m.body.querySelector("#ckRes");
   const startBtn = () => m.setActions([{ label: "Close" }, { label: "Start", cls: "pri", keep: true, fn: run }]);
   info.textContent = "Looks at " + plural(list.length, "link") + (query ? " in this search" : view.t !== "all" ? " in “" + viewTitle() + "”" : "") + " and marks the ones that no longer answer." + (NATIVE ? "" : " (In the browser a check only sees whether a site answers at all.)");
   if (!list.length) { info.textContent = "There are no links to check here."; return; }
   startBtn();
   let cancelled = false;
   async function run(){
-    cancelled = false; resBox.innerHTML = ""; let done = 0, lost = false; const total = list.length; const queue = [...list], again = [];
+    cancelled = false; resBox.innerHTML = ""; let done = 0, lost = false, found = 0; foundTxt.textContent = "0 found"; const total = list.length; const queue = [...list], again = [];
     m.setActions([{ label: "Stop", keep: true, fn: () => { cancelled = true; } }]);
-    const step = () => { done++; bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " / " + total; if (done % 8 === 0) persist(); };
+    const stopped = () => cancelled || m.closed;
+    const step = l => { if (isDead(l)) foundTxt.textContent = ++found + " found"; done++; bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " / " + total; if (done % 8 === 0) persist(); };
     const worker = async () => {
       while (queue.length && !cancelled && !m.closed) {
         const l = queue.shift();
-        const r = await askCheck(l.url);
+        const r = await steadyCheck(l, stopped);
+        if (stopped()) break;
         if (!byId(l.id)) continue;
-        if (noAnswer(r)) again.push(l); else { const f = await secondLook(l, r, () => cancelled || m.closed); if (cancelled || m.closed || !byId(l.id)) continue; applyCheck(l, f); step(); }
+        if (noAnswer(r)) again.push(l); else { const f = await steadyLook(l, r, stopped); if (cancelled || m.closed || !byId(l.id)) continue; applyCheck(l, f); step(l); }
       }
     };
     const many = NATIVE ? 10 : 2;
@@ -471,20 +476,22 @@ function checkDialog(list){
     const retry = async () => {
       while (next < again.length && !lost && !cancelled && !m.closed) {
         const i = next++, l = again[i];
-        if (i % 25 === 0 && !(await online())) { lost = true; return; }
-        const r = await askCheck(l.url);
+        if (i % 25 === 0 && !(await steadyOnline(stopped))) { lost = true; return; }
+        const r = await steadyCheck(l, stopped);
+        if (stopped()) return;
         if (!byId(l.id)) continue;
-        if (noAnswer(r) && !(await online())) { lost = true; return; }
+        if (noAnswer(r) && !(await steadyOnline(stopped))) { lost = true; return; }
         if (lost || cancelled || m.closed) return;
-        const f = await secondLook(l, r, () => cancelled || m.closed);
+        const f = await steadyLook(l, r, stopped);
         if (cancelled || m.closed || !byId(l.id)) return;
-        applyCheck(l, f); step();
+        applyCheck(l, f); step(l);
         info.textContent = "Trying " + plural(--left, "link") + " again…";
       }
     };
     if (left && !cancelled && !m.closed) { info.textContent = "Trying " + plural(left, "link") + " again…"; await Promise.all(Array.from({ length: many }, retry)); }
     persist(); render();
     if (m.closed) return;
+    foundTxt.textContent = "";
     const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
     info.textContent = lost ? "The connection dropped" + (netErr ? " (" + netErr + ")" : "") + ", so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " moved." : ".");
     resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => {

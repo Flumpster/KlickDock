@@ -613,6 +613,14 @@ object AdBlock {
     }
 
     private fun download(url: String, dest: File): Boolean {
+        val mark = Away.mark()
+        if (fetch(url, dest)) return true
+        if (!Away.cutSince(mark)) return false
+        Away.waitBack()   // leaving the app cut it off, so it gets one more go
+        return fetch(url, dest)
+    }
+
+    private fun fetch(url: String, dest: File): Boolean {
         if (url.startsWith("app:")) return dest.exists()   // the KlickDock list lives in the app, there is nothing to fetch
         return try {
             val c = URL(url).openConnection() as HttpURLConnection

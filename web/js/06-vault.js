@@ -996,7 +996,7 @@ const vRangeCache = new Map();
 async function vRange(prefix){
   if (vRangeCache.has(prefix)) return vRangeCache.get(prefix);
   let txt = null;
-  if (NATIVE && typeof Android.pwnedRange === "function") { const r = await ask("pwnedRange", [prefix], null, 20000); if (r && typeof r.t === "string") txt = r.t; }
+  if (NATIVE && typeof Android.pwnedRange === "function") { const r = await unbroken(() => ask("pwnedRange", [prefix], null, 20000), r => r && typeof r.t === "string"); if (r && typeof r.t === "string") txt = r.t; }
   else { try { const r = await fetch("https://api.pwnedpasswords.com/range/" + prefix, { headers: { "Add-Padding": "true" } }); if (r.ok) txt = await r.text(); } catch (e) {} }
   if (txt != null) vRangeCache.set(prefix, txt);
   return txt;

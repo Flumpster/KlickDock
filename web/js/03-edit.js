@@ -7,7 +7,7 @@ function newLink(url, extra){
 async function enrich(l, force, added){
   if (!NATIVE) return;
   if (!force && l.title && l.icon && (l.img || l.noimg)) return;
-  const r = await ask("fetchMeta", [l.url], null, 30000);
+  const r = await unbroken(() => ask("fetchMeta", [l.url], null, 30000), r => r && !r.err);
   if (!r || r.err || !byId(l.id)) return;
   if (r.title && (force || !l.title)) l.title = String(r.title).slice(0, 300);
   if (r.desc && (force || !l.desc)) l.desc = String(r.desc).slice(0, 600);
@@ -249,7 +249,7 @@ function openEditor(link, pre){
     const u = cleanUrl(urlIn.value); err.hidden = true;
     if (!u || u === fetched || titleIn.value.trim() || !NATIVE) return;
     fetched = u; titleIn.placeholder = "Fetching the title…";
-    const r = await ask("fetchMeta", [u], null, 15000);
+    const r = await unbroken(() => ask("fetchMeta", [u], null, 15000), r => r && !r.err, () => !m || m.closed);
     titleIn.placeholder = "Filled in from the page when left empty";
     if (r && r.title && !titleIn.value.trim() && m && !m.closed) titleIn.value = String(r.title).slice(0, 300);
   });
