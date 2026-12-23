@@ -469,23 +469,34 @@ function checkDialog(list){
   nTxt.style.minWidth = (String(list.length).length * 2 + 3) + "ch";
   nTxt.textContent = "0 / " + list.length; foundTxt.textContent = "0 found";
   startBtn();
-  let cancelled = false;
   async function run(){
-    cancelled = false; resBox.innerHTML = ""; let done = 0, lost = false, found = 0; bar.style.width = "0"; foundTxt.textContent = "0 found"; const total = list.length; nTxt.textContent = "0 / " + total; const queue = [...list], again = [];
-    m.setActions([{ label: "Stop", keep: true, fn: () => { cancelled = true; } }]);
+    let cancelled = false, halt; const halted = new Promise(go => halt = go);   // each run has its own, so pages still loading from a stopped one change nothing
+    resBox.innerHTML = ""; let done = 0, lost = false, found = 0; bar.style.width = "0"; foundTxt.textContent = "0 found"; const total = list.length; nTxt.textContent = "0 / " + total; const queue = [...list], again = [];
+    m.setActions([{ label: "Stop", keep: true, fn: () => { cancelled = true; halt(); } }]);   // the box answers at once, without waiting for those pages
     const stopped = () => cancelled || m.closed;
     const step = l => { if (isDead(l)) foundTxt.textContent = ++found + " found"; done++; bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " / " + total; if (done % 8 === 0) persist(); };
+    // the closer look at a failed link runs on the side (it has its own limit), so a slow page holds nothing else up
+    const looking = new Set(); let closing = false;
+    const lookAt = (l, r, then) => {
+      const p = steadyLook(l, r, stopped).then(f => {
+        looking.delete(p);
+        if (cancelled || m.closed || lost || !byId(l.id)) return;
+        applyCheck(l, f); step(l); if (then) then();
+        if (closing && looking.size) info.textContent = "Taking a closer look at " + plural(looking.size, "link") + "…";
+      });
+      looking.add(p);
+    };
     const worker = async () => {
       while (queue.length && !cancelled && !m.closed) {
         const l = queue.shift();
         const r = await steadyCheck(l, stopped);
         if (stopped()) break;
         if (!byId(l.id)) continue;
-        if (noAnswer(r)) again.push(l); else { const f = await steadyLook(l, r, stopped); if (cancelled || m.closed || !byId(l.id)) continue; applyCheck(l, f); step(l); }
+        if (noAnswer(r)) again.push(l); else if (applyCheck({ url: l.url }, r).ok && !r.doubt && +r.code < 400) { applyCheck(l, r); step(l); } else lookAt(l, r);
       }
     };
     const many = NATIVE ? 10 : 2;
-    await Promise.all(Array.from({ length: many }, worker));
+    await Promise.race([Promise.all(Array.from({ length: many }, worker)), halted]);
     // no answer is not proof: each of those gets a second try before it is marked
     let next = 0, left = again.length;
     const retry = async () => {
@@ -497,13 +508,14 @@ function checkDialog(list){
         if (!byId(l.id)) continue;
         if (noAnswer(r) && !(await steadyOnline(stopped))) { lost = true; return; }
         if (lost || cancelled || m.closed) return;
-        const f = await steadyLook(l, r, stopped);
-        if (cancelled || m.closed || !byId(l.id)) return;
-        applyCheck(l, f); step(l);
-        info.textContent = "Trying " + plural(--left, "link") + " again…";
+        lookAt(l, r, () => { if (!closing) info.textContent = "Trying " + plural(--left, "link") + " again…"; });
       }
     };
-    if (left && !cancelled && !m.closed) { info.textContent = "Trying " + plural(left, "link") + " again…"; await Promise.all(Array.from({ length: many }, retry)); }
+    if (left && !cancelled && !m.closed) { info.textContent = "Trying " + plural(left, "link") + " again…"; await Promise.race([Promise.all(Array.from({ length: many }, retry)), halted]); }
+    if (looking.size && !lost && !cancelled && !m.closed) {
+      closing = true; info.textContent = "Taking a closer look at " + plural(looking.size, "link") + "…";
+      await Promise.race([Promise.all(looking), halted]);
+    }
     persist(); render();
     if (m.closed) return;
     const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
