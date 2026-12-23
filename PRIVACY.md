@@ -1,0 +1,34 @@
+# KlickDock privacy policy
+
+Last updated 23 December 2026
+
+KlickDock is a link manager and browser for Android made by Flump. It has no accounts of its own, no servers, no ads and no analytics. Flump does not receive your data.
+
+## What stays on your device
+
+Your links, folders, notes, settings, private folder, browsing history and saved passwords are stored on your device. Android's own backup may include app data, depending on your device settings. Backup files are made only when you ask for one.
+
+## When the app connects to the internet
+
+- Websites you open or save, which see your visit as they would from any browser
+- The page title, picture and icon of links you save, and the link checker
+- Ad and tracker block lists, downloaded from their publishers
+- GitHub, to check for and download app updates
+- Your chosen search engine, when you search
+- Google Translate, when you choose to translate a page
+- Your device's speech service, when you use voice search
+- Have I Been Pwned, when you check for exposed passwords. Only the first five characters of a scrambled fingerprint are sent, never the password
+
+Camera, microphone and location are used only for features you or a website ask to use, after you allow it.
+
+## Google Drive sync
+
+Sync is optional and is not available yet. When it is, and you sign in, KlickDock will store your synced data in its own hidden folder in your Google Drive. It cannot see your other files. The data is encrypted on your device with your sync password before it is uploaded. KlickDock's use of information from Google APIs follows the Google API Services User Data Policy, including the Limited Use requirements.
+
+## Removing your data
+
+Uninstalling the app removes its data from your device. Synced data can be removed from Google Drive's settings under Manage apps.
+
+## Contact
+
+Open an issue at https://github.com/Flumpster/KlickDock/issues

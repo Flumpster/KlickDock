@@ -122,13 +122,25 @@ function renderSide(){
 }
 
 // ---- cards, rows and tiles ----
-// A drawn cover for a link with no picture of its own. Picked from the address, so a link keeps the same one.
-const COVERS = ["city", "globe", "bridge", "chip", "device", "net", "planet", "rocket", "aurora", "pad", "mountain", "sunset"];
+// A drawn cover for a link with no picture of its own. Each link keeps the one it is given (cv),
+// and the next one handed out is always among the least used, so none repeats until all have been used.
+const COVERS = ["city", "globe", "bridge", "chip", "device", "net", "planet", "rocket", "aurora", "pad", "mountain", "sunset",
+  "forest", "desert", "lighthouse", "balloon", "moon", "boat", "books", "music", "camera", "terminal", "cloud", "coffee", "volcano", "train"];
 const coverCache = {};
-function coverFor(url){
-  const s = String(url || ""); let n = 0;
-  for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) >>> 0;
-  const k = COVERS[n % COVERS.length];
+function coverFor(l, url){
+  let k = l && COVERS.includes(l.cv) ? l.cv : "";
+  if (!k) {
+    const used = {};
+    db.links.forEach(x => { if (x.cv) used[x.cv] = (used[x.cv] || 0) + 1; });
+    const s = String((l && l.url) || url || ""); let n = 0;
+    for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) >>> 0;
+    // the address picks where to start looking, so the order isn't the same in every library
+    for (let i = 0; i < COVERS.length; i++) {
+      const c = COVERS[(n + i) % COVERS.length];
+      if (!k || (used[c] || 0) < (used[k] || 0)) k = c;
+    }
+    if (l) { l.cv = k; persist(); }
+  }
   return coverCache[k] || (coverCache[k] = demoScene(k));
 }
 // Fetches the page pictures quietly after start-up, so opening a folder doesn't wait for them.
@@ -171,7 +183,7 @@ function cardHtml(l, i){
   const st = isDead(l) || isMoved(l) ? "" : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<article class="card' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '">' +
     '<div class="prev" style="--h:' + h + '"><div class="ph"><span>' + esc(letter(l)) + '</span></div>' +
-    '<img class="pv fb"' + (i < 12 ? '' : ' loading="lazy"') + ' decoding="async" src="' + esc(l.pic || l.img || coverFor(l.url)) + '" alt="" referrerpolicy="no-referrer">' +
+    '<img class="pv fb"' + (i < 12 ? '' : ' loading="lazy"') + ' decoding="async" src="' + esc(l.pic || l.img || coverFor(l)) + '" alt="" referrerpolicy="no-referrer">' +
     '<div class="flags">' + flagsHtml(l) + '</div>' +
     (st ? '<span class="cst">' + st + '</span>' : "") +
     '<div class="fav"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:#fff;width:100%;height:100%;padding:5px">' : "") + '</div>' +

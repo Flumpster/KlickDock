@@ -123,6 +123,7 @@ function fixLink(l){
     tags: [...new Set((Array.isArray(l.tags) ? l.tags : []).map(t => String(t).trim()).filter(Boolean))].slice(0, 30),
     pin: !!l.pin, later: !!l.later, read: !!l.read, note: String(l.note || "").slice(0, 4000),
     noimg: !!l.noimg,
+    cv: typeof l.cv === "string" && /^[a-z]{1,12}$/.test(l.cv) ? l.cv : "",
     ico: typeof l.ico === "string" && l.ico.startsWith("data:image/") && l.ico.length < 100000 ? l.ico : "",
     pic: typeof l.pic === "string" && l.pic.startsWith("data:image/") && l.pic.length < 400000 ? l.pic : "",
     hue: l.hue != null && l.hue !== "" && isFinite(+l.hue) ? ((+l.hue % 360) + 360) % 360 : null,
@@ -458,5 +459,5 @@ if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change"
 document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && t.classList.contains("fb")) {
   // a card picture that won't load gets a drawn cover instead
   const card = t.classList.contains("pv") && t.closest(".card[data-id]"), cl = card && byId(card.dataset.id);
-  if (cl && t.src.slice(0, 5) !== "data:") { t.src = coverFor(cl.url); return; }
+  if (cl && t.src.slice(0, 5) !== "data:") { t.src = coverFor(cl); return; }
   const ic = t.parentNode; t.remove(); if (ic && ic.classList && !ic.querySelector("img")) ic.classList.remove("hasimg"); } }, true);

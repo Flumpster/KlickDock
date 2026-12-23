@@ -121,7 +121,7 @@ function openEditor(link, pre){
   }
   // With no picture of your own the box shows what the card shows now: the page's picture, or the letter on the colour.
   function paintCover(){
-    const cur = q("#ePicCur"), u = cleanUrl(urlIn.value) || d.url, src = pageImg() || (u ? coverFor(u) : "");
+    const cur = q("#ePicCur"), u = cleanUrl(urlIn.value) || d.url, src = pageImg() || (u ? coverFor(link, u) : "");
     picPrev.querySelector(".ph span").textContent = letter({ title: titleIn.value.trim(), url: cleanUrl(urlIn.value) || d.url || "" });
     if (src) { cur.hidden = false; if (cur.getAttribute("src") !== src) cur.src = src; } else { cur.hidden = true; cur.removeAttribute("src"); }
   }
