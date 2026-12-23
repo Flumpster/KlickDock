@@ -55,7 +55,7 @@ function pwEyes(root){ root.querySelectorAll(".pw-eye").forEach(b => b.onclick =
 // A mistake under a password box. When the two don't match it is also said in a toast, since the line can sit below the keyboard.
 function pwError(el, msg){ el.textContent = msg; el.hidden = false; if (/match/.test(msg)) toast(msg); }
 // A box asking for the passphrase. With again = true it asks twice and wants at least 8 characters.
-function askPass(title, text, again){
+function askPass(title, text, again, okLabel){
   return new Promise(res => {
     let val = null;
     const m = modal({ title, cancelValue: null, onClose: () => res(val), body:
@@ -63,7 +63,7 @@ function askPass(title, text, again){
       '<div class="fld"><label for="pwA">Passphrase</label>' + pwField("pwA") + '</div>' +
       (again ? '<div class="fld"><label for="pwB">Type it again</label>' + pwField("pwB") + '</div>' : "") +
       '<span class="err" id="pwErr" hidden></span>',
-      actions: [{ label: "Cancel", value: null }, { label: again ? "Save backup" : "Open backup", cls: "pri", fn: mm => {
+      actions: [{ label: "Cancel", value: null }, { label: okLabel || (again ? "Save backup" : "Open backup"), cls: "pri", fn: mm => {
         const a = mm.body.querySelector("#pwA").value, b = again ? mm.body.querySelector("#pwB").value : a, er = mm.body.querySelector("#pwErr");
         const bad = !a ? "Type a passphrase." : again && a.length < 8 ? "Use at least 8 characters." : a !== b ? "The two don’t match." : "";
         if (bad) { pwError(er, bad); return false; }
@@ -348,6 +348,7 @@ function backupDialog(){
   const m = modal({ title: "Backup and restore", body:
     '<p class="muted" style="margin:6px 0 0">' + plural(db.links.length, "link") + ' and ' + plural(db.folders.length, "folder") + '. ' + (last ? "Last backup " + ago(last) + "." : "You haven’t made a backup yet.") + '</p>' +
     '<div class="menu-list" style="margin-top:10px">' +
+    (SHOW_NAT ? '<button class="mi tall" data-b="sync">' + IC.refresh + '<span class="mt"><b>Google Drive sync</b><i>Keeps your devices the same, locked with your own password.</i></span></button>' : "") +
     '<button class="mi tall" data-b="save">' + IC.download + '<span class="mt"><b>Save a backup</b><i>Keep a file on this device. You choose encrypted (with your private folder) or normal on the next screen.</i></span></button>' +
     ((NATIVE || window.__DEMO) ? '<button class="mi tall" data-b="cloud">' + IC.upload + '<span class="mt"><b>Send a backup to the cloud</b><i>Google Drive, Dropbox, OneDrive or any other app on your device. Encrypted or normal, you choose next.</i></span></button>' : "") +
     '<button class="mi tall" data-b="html">' + IC.download + '<span class="mt"><b>Export as browser bookmarks</b><i>Links and folders only, as an .html file for Chrome, Firefox or Edge. No notes, pictures or private folder.</i></span></button>' +
@@ -355,7 +356,8 @@ function backupDialog(){
     actions: [{ label: "Close" }] });
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-b]"); if (!b) return;
-    if (b.dataset.b === "save") { m.close(); backupChoice(false); }
+    if (b.dataset.b === "sync") { m.close(); syncDialog(); }
+    else if (b.dataset.b === "save") { m.close(); backupChoice(false); }
     else if (b.dataset.b === "cloud") { m.close(); backupChoice(true); }
     else if (b.dataset.b === "html") { const n = await saveTextFile("KlickDock-bookmarks-" + stamp() + ".html", "text/html", exportHtml()); if (n) { toast("Bookmarks exported"); m.close(); } }
     else { m.close(); importDialog(); }

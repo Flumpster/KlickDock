@@ -23,7 +23,7 @@ Camera, microphone and location are used only for features you or a website ask 
 
 ## Google Drive sync
 
-Sync is optional and is not available yet. When it is, and you sign in, KlickDock will store your synced data in its own hidden folder in your Google Drive. It cannot see your other files. The data is encrypted on your device with your sync password before it is uploaded. KlickDock's use of information from Google APIs follows the Google API Services User Data Policy, including the Limited Use requirements.
+Sync is optional and off until you turn it on. When you sign in, KlickDock stores your synced data in its own hidden folder in your Google Drive. It cannot see your other files. The data is encrypted on your device with your sync password before it is uploaded. KlickDock's use of information from Google APIs follows the Google API Services User Data Policy, including the Limited Use requirements.
 
 ## Removing your data
 

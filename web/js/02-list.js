@@ -265,7 +265,7 @@ function renderMain(){
   h += '<div class="seg" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"], ["grid", IC.grid, "Launcher"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + (mode === k ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div></div>';
   h += '<div id="clipHost"></div>';
   if (!total) {
-    h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button></div></div>';
+    h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button>' + (SHOW_NAT && window.syncDialog && !syOn() ? '<button class="btn" data-act="gsRestore">' + IC.refresh + 'Restore from Google Drive</button>' : '') + '</div></div>';
   } else if (!list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : view.t === "dead" ? "No dead links" : view.t === "moved" ? "No moved links" : "Nothing here yet") + '</h2><p>' +
       (query ? "Try a different word, or search by tag, folder or domain." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? "Add links to your reading list from the ⋯ menu on any link." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : "Links you add or move here will show up in this list.") + '</p></div>';
@@ -821,6 +821,7 @@ function initReorder(){
   });
 }
 function listAct(a){
+  if (a === "gsRestore") return syncDialog();
   if (a === "add") openEditor(null);
   else if (a === "import") importDialog();
   else if (a === "newFolder") newFolderFlow();

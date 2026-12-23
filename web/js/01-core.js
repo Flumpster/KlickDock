@@ -128,11 +128,11 @@ function fixLink(l){
     pic: typeof l.pic === "string" && l.pic.startsWith("data:image/") && l.pic.length < 400000 ? l.pic : "",
     hue: l.hue != null && l.hue !== "" && isFinite(+l.hue) ? ((+l.hue % 360) + 360) % 360 : null,
     openIn: ["internal", "external", "ask"].includes(l.openIn) ? l.openIn : "default",
-    added: +l.added || now(), opened: +l.opened || 0, n: +l.n || 0, st
+    added: +l.added || now(), mt: +l.mt || 0, opened: +l.opened || 0, n: +l.n || 0, st
   };
 }
 function fixData(j){
-  const folders = (Array.isArray(j.folders) ? j.folders : []).filter(f => f && f.id && f.name).map(f => ({ id: String(f.id), name: String(f.name).slice(0, 80), parent: f.parent ? String(f.parent) : null }));
+  const folders = (Array.isArray(j.folders) ? j.folders : []).filter(f => f && f.id && f.name).map(f => ({ id: String(f.id), name: String(f.name).slice(0, 80), parent: f.parent ? String(f.parent) : null, mt: +f.mt || 0 }));
   const ids = new Set(folders.map(f => f.id));
   folders.forEach(f => { if (f.parent && (!ids.has(f.parent) || f.parent === f.id)) f.parent = null; });
   const links = (Array.isArray(j.links) ? j.links : []).map(fixLink).filter(Boolean);
@@ -212,11 +212,13 @@ function flush(){
     if (allowEmpty) lsSet(BAK, "");
     else { const prev = rawGet(KEY); if (prev && prev.length < 1500000) { try { const p = JSON.parse(prev); if (p && Array.isArray(p.links) && p.links.length) lsSet(BAK, prev); } catch (e) {} } }
   } else allowEmpty = false;
+  if (window.syStamp) syStamp();
   if (privOpen) privWrite(db.links.filter(isPrivLink));
   const out = JSON.stringify(Object.assign({}, db, { links: db.links.filter(l => !isPrivLink(l)), folders: db.folders.filter(f => f.id !== PRIV) }));
   lsSet(KEY, out);
   nat("saveMirror", out, allowEmpty);   // plain file copy outside the WebView storage
   pushHues();
+  if (window.syncDirty) syncDirty();
 }
 // The built-in browser colours each tab letter the same as that link in the library.
 let lastHues = "";

@@ -31,7 +31,7 @@ function settingsDialog(){
     (SHOW_NAT ? '<div class="sect">Browser</div>' + toggleHtml("sAdblock", "Shield", "Blocks ads and trackers in the built-in browser. Lists and rules are in Shield, from a tab’s menu.", (typeof nat("adblockOn") === "boolean" ? nat("adblockOn") : s.adblock !== false)) + toggleHtml("sDesktop", "Desktop sites by default", "The built-in browser asks every new tab for the desktop version of a site. A tab’s menu can still switch it back.", s.desktop) : "") +
     (SHOW_NAT ? '<div class="sect">Saving links</div>' + toggleHtml("sClip", "Offer to save copied links", "Shows a suggestion when you copy a web address and open KlickDock", s.clip) : "") +
     (SHOW_NAT ? '<div class="sect">Private</div>' + toggleHtml("sPriv", "Show the private folder", "Shows a locked Private folder at the bottom of Folders. Hiding it locks it first.", s.showPriv !== false) + toggleHtml("sPrivPins", "Private folder pins", "Shows the private folder’s pinned links on the new tab page in private mode. Off by default.", !!s.privPins) + '<div class="fld"><label for="sLock">Ask for your fingerprint or PIN</label><select class="field" id="sLock"><option value="always"' + (s.lockWhen === "always" ? " selected" : "") + '>Every time</option><option value="away"' + (s.lockWhen === "away" ? " selected" : "") + '>After a few minutes away</option><option value="restart"' + (s.lockWhen === "restart" ? " selected" : "") + '>Only when the app restarts</option></select><div class="hint muted" style="font-size:12.5px;margin-top:6px">Applies to private browsing and the private folder. Private tabs are closed and cleared when the lock comes due.</div></div>' : "") +
-    '<div class="sect">Your data</div><div class="menu-list"><button class="mi" data-s="backup">' + IC.download + '<span>Backup and restore</span></button><button class="mi danger" data-s="wipe">' + IC.trash + '<span>Reset everything</span></button></div>';
+    '<div class="sect">Your data</div><div class="menu-list">' + (SHOW_NAT ? '<button class="mi" data-s="sync">' + IC.refresh + '<span>Google Drive sync</span></button>' : "") + '<button class="mi" data-s="backup">' + IC.download + '<span>Backup and restore</span></button><button class="mi danger" data-s="wipe">' + IC.trash + '<span>Reset everything</span></button></div>';
   const m = modal({ title: "Settings", body: html, wide: true, actions: [{ label: "Done", cls: "pri" }] });
   bindSeg(m.body, "sTheme", v => { s.theme = v; persist(); applyTheme(); });
   bindSeg(m.body, "sOpen", v => { s.openMode = v; persist(); });
@@ -50,6 +50,7 @@ function settingsDialog(){
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-s]"); if (!b) return;
     else if (b.dataset.s === "backup") backupDialog();
+    else if (b.dataset.s === "sync") syncDialog();
     else if (b.dataset.s === "wipe") {
       const pn = KD.privateCount();
       if (!(await confirmBox("Reset KlickDock?", "This puts the app back to how it was when you installed it: all " + plural(db.links.filter(l => !isPrivLink(l)).length, "link") + " and " + plural(db.folders.filter(f => f.id !== PRIV).length, "folder") + (pn ? ", the " + plural(pn, "private link") : "") + (vaultExists() ? ", the password vault" : "") + ", the browser tabs, Shield rules and every setting. The app will close. Make a backup first if you might want anything back.", "Reset everything", true))) return;
@@ -57,6 +58,7 @@ function settingsDialog(){
       // no app around (a web page), so reset what the page holds
       if (pn) { lockPriv(); lsSet(PKEY, ""); }
       vaultDelete();
+      lsSet(SKEY, "");
       allowEmpty = true;
       withUndo("Everything deleted", () => { db.links = []; db.folders = []; db.trash = []; db.settings = { ...DEFAULTS, introDone: false }; view = { t: "all", id: "" }; query = ""; });
       m.close();

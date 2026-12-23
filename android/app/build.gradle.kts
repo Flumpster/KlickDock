@@ -52,4 +52,6 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.13.0")
+    // Google sign-in for Drive sync
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 }

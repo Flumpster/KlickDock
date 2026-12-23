@@ -17,7 +17,7 @@ Android &nbsp;|&nbsp; Dark and light themes &nbsp;|&nbsp; Phone and tablet layou
 
 ## What is it?
 
-**KlickDock** is a link manager. Save the links you care about, sort them into folders, tag them, keep notes on them, and open any of them in the app's own tabbed browser or in whatever browser you like. There is also a built-in **password manager**, so your logins live next to your links. Everything stays on your device. There is no account, no ads and no tracking.
+**KlickDock** is a link manager. Save the links you care about, sort them into folders, tag them, keep notes on them, and open any of them in the app's own tabbed browser or in whatever browser you like. There is also a built-in **password manager**, so your logins live next to your links. Everything stays on your device unless you turn on Google Drive sync, which locks it with your own password before it leaves. There are no ads and no tracking.
 
 Tap the **+** button (or share a link to KlickDock from any app), and the link is saved with its title, a preview and an icon fetched from the page.
 

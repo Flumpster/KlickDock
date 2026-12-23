@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var browser: BrowserView
     private lateinit var updater: Updater
+    private val drive by lazy { DriveAuth(this) { id, json -> reply(id, json) } }
     private val pool = Executors.newFixedThreadPool(6)
     private var dark = true
     private var pageReady = false
@@ -688,6 +689,10 @@ class MainActivity : Activity() {
             if (resultCode == RESULT_OK) { unlockedAt = System.currentTimeMillis(); ok?.invoke() } else no?.invoke()
             return
         }
+        if (requestCode == DriveAuth.REQUEST) {
+            drive.result(resultCode, data)
+            return
+        }
         if (requestCode == reqVoice) {
             if (resultCode == RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { browser.voiceResult(it) }
             return
@@ -950,6 +955,13 @@ class MainActivity : Activity() {
         fun vaultQuickClear() { Vault.dropKey() }
 
         /** The Private folder's saved links, locked with a key the phone keeps. An empty answer means "couldn't", and the page keeps working with plain text. */
+        /** Google Drive sync: a token for the app's own hidden Drive folder. Answers {"t":"..."} or {"err":"..."}. */
+        @JavascriptInterface
+        fun driveToken(id: String, interactive: Boolean) { runOnUiThread { drive.token(id, interactive) } }
+
+        @JavascriptInterface
+        fun driveClearToken(token: String) { pool.execute { drive.clear(token) } }
+
         @JavascriptInterface
         fun privSeal(plain: String): String = PrivBox.seal(plain)
 

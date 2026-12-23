@@ -86,6 +86,7 @@ function vaultWrite(env){
   VAULT.env = env;
   const t = JSON.stringify(env);
   lsSet(VKEY, t); nat("vaultMirror", t);
+  if (window.syncDirty) syncDirty();
 }
 // Saves the items. Writes are queued so two quick edits can't cross.
 function vaultSave(){
@@ -203,6 +204,7 @@ document.addEventListener("click", e => {
 }, true);
 
 function vaultDelete(){
+  if (window.syncVaultGone) syncVaultGone();
   VAULT.open = false; VAULT.key = null; VAULT.raw = null; VAULT.data = null; VAULT.env = null;
   nat("vaultQuickClear"); nat("vaultClear"); nat("vaultMirror", "");
   try { localStorage.removeItem(VKEY); } catch (e) {}

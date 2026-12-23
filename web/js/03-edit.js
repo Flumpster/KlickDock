@@ -394,6 +394,7 @@ async function openPrivate(){
 function unlockPriv(){
   if (!privOpen) {
     privOpen = true;
+    if (window.syStamp) setTimeout(syStamp);
     if (!folderById(PRIV)) db.folders.push({ id: PRIV, name: "Private", parent: null });
     const have = new Set(db.links.map(l => l.id));
     loadPriv().forEach(l => { if (!have.has(l.id)) db.links.push(l); });

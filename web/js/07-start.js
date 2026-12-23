@@ -40,7 +40,7 @@ window.__tabs = n => {
   const b = $("tabsBtn"), t = n > 99 ? "99+" : n;
   b.hidden = !SHOW_NAT; b.innerHTML = IC.tabs + '<span>' + t + '</span>';
 };
-window.__resumed = () => { setTimeout(checkClipboard, 250); };
+window.__resumed = () => { setTimeout(checkClipboard, 250); syncSoon(1500); };
 window.__shared = () => {
   let s = null;
   try { if (NATIVE && typeof Android.pendingShare === "function") s = JSON.parse(String(Android.pendingShare() || "null")); } catch (e) {}
@@ -60,6 +60,7 @@ window.addEventListener("keydown", e => {
 function boot(){
   loadDb();
   lockPrivStore();
+  sySeed();
   if (window.__DEMO && !db.links.length) seedDemo();
   $("brand").innerHTML = LOGO + '<span>Klick<b>Dock</b></span>';
   $("menuBtn").innerHTML = IC.menu;
@@ -77,6 +78,7 @@ function boot(){
   document.documentElement.classList.remove("pre");   // a first run goes straight to the welcome slides, with no flash of the empty library
   render();
   setTimeout(warmPictures, 600);
+  syncStart();
   getAppVersion().then(v => { appVersion = v; setTimeout(atStart, 1000); });
   setTimeout(() => { window.__shared(); checkClipboard(); }, 400);
   nat("pageReady");

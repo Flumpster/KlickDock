@@ -1,12 +1,18 @@
 # Third-party notices
 
-KlickDock includes the following third-party component.
+KlickDock includes the following third-party components.
 
 ## AndroidX WebKit (androidx.webkit)
 
 Copyright The Android Open Source Project.
 Licensed under the Apache License, Version 2.0.
 You may obtain a copy of the licence at https://www.apache.org/licenses/LICENSE-2.0
+
+## Google Play services auth (com.google.android.gms:play-services-auth)
+
+Copyright Google LLC.
+Used for Google sign-in when Drive sync is turned on, under the Android Software Development Kit License.
+https://developer.android.com/studio/terms
 
 ## Filter lists
 
