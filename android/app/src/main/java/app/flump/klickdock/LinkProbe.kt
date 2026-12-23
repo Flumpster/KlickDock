@@ -1,6 +1,8 @@
 package app.flump.klickdock
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.content.Context
 import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
@@ -28,9 +30,8 @@ class LinkProbe(private val act: MainActivity) {
   if (b.length > 2000) return false;
   return /(domain (name )?(is|may be) for sale|buy this domain|this domain (has expired|is parked)|parked (free|domain)|account (has been )?suspended|page (can(no|’|')t|could not) be found|page not found|site not found|there isn't a github pages site here)/i.test(t + ' ' + b);
 })()"""
-        private const val AT_ONCE = 2
-        private const val LIMIT_MS = 20000L
-        private const val SETTLE_MS = 2500L
+        private const val LIMIT_MS = 10000L
+        private const val SETTLE_MS = 1500L
     }
 
     private class Job(val url: String, val done: (String) -> Unit)
@@ -39,6 +40,13 @@ class LinkProbe(private val act: MainActivity) {
     private val waiting = ArrayDeque<Job>()
     private val open = HashSet<WebView>()
     private var closed = false
+
+    /** How many pages are opened at once: ten with 8 GB of memory or more, four on anything smaller. */
+    val atOnce: Int by lazy {
+        val am = act.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        if (!am.isLowRamDevice && mem.totalMem >= 7_000_000_000L) 10 else 4   // an 8 GB device reports a bit under 8
+    }
 
     /** done gets {"ok":true,"final":"https://..."} or {"ok":false}. */
     fun add(url: String, done: (String) -> Unit) {
@@ -58,7 +66,7 @@ class LinkProbe(private val act: MainActivity) {
     }
 
     private fun next() {
-        while (!closed && open.size < AT_ONCE) {
+        while (!closed && open.size < atOnce) {
             val job = waiting.removeFirstOrNull() ?: return
             look(job)
         }
@@ -85,7 +93,19 @@ class LinkProbe(private val act: MainActivity) {
             next()
         }
         fun yes(url: String) = JSONObject().put("ok", true).put("final", url).toString()
-        limit = Runnable { finish(no) }
+        // Out of time. A page that has put real words on screen works even if it is still loading, anything else gets no more waiting.
+        limit = Runnable {
+            val url = w.url ?: ""
+            if (failed.get() || !url.startsWith("http")) finish(no)
+            else {
+                main.postDelayed({ finish(no) }, 1000)   // in case the page is too stuck to be read
+                w.evaluateJavascript(JUNK_JS) { junk ->
+                    w.evaluateJavascript("(document.body?document.body.innerText.trim().length:0)") { n ->
+                        finish(if (junk != "true" && (n.toIntOrNull() ?: 0) > 200) yes(url) else no)
+                    }
+                }
+            }
+        }
         judge = Runnable {
             val url = w.url ?: ""
             if (failed.get() || !url.startsWith("http")) finish(no)

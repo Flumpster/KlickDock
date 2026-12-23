@@ -400,11 +400,12 @@ function applyCheck(l, r){
 const askCheck = url => ask("checkLink", [url], () => webCheck(url), 90000);
 const noAnswer = r => !+r.code && !r.cert;
 // A link that fails the quick check gets opened out of sight in a real page before it is called dead. Private links stay out of it.
-// Only two pages are opened at once. The rest wait here, so Stop can drop them.
+// Only so many pages are opened at once, fewer on a device with less memory. The rest wait here, so Stop can drop them.
 let looks = 0; const lookQueue = [];
 async function secondLook(l, r, stopped){
   if (!NATIVE || isPrivLink(l) || r.err === "No such site" || applyCheck({ url: l.url }, r).ok) return r;
-  while (looks >= 2) await new Promise(go => lookQueue.push(go));
+  const most = typeof Android.lookLimit === "function" ? Android.lookLimit() : 4;
+  while (looks >= most) await new Promise(go => lookQueue.push(go));
   looks++;
   try {
     if (stopped && stopped()) return r;

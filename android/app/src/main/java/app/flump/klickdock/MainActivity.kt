@@ -981,6 +981,9 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun lookLimit(): Int = probe.atOnce
+
+        @JavascriptInterface
         fun openCheck(id: String, url: String) {
             probe.add(url) { reply(id, it) }
         }
