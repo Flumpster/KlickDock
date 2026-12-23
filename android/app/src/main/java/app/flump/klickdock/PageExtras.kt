@@ -32,17 +32,5 @@ if(!src&&!href)return;e.preventDefault();kdctx.menu(href,src)});})();"""
         "for(var i=0;i<l.length&&a<0.99;i++){var s=getComputedStyle(l[i]),m=s.backgroundColor.match(/[0-9.]+/g);if(!m)continue;" +
         "var x=(m.length>3?+m[3]:1)*+s.opacity;if(!x)continue;var w=x*(1-a);r+=m[0]*w;g+=m[1]*w;b+=m[2]*w;a+=w}" +
         "if(!a)return '';var f=255*(1-a);return 'rgb('+Math.round(r+f)+', '+Math.round(g+f)+', '+Math.round(b+f)+')'})()"
-
-    /** Google's translated pages refuse every form, which breaks cookie buttons. The click still reaches the site's own code, but the form itself is not sent, so Google's "can't support this form" box never opens. */
-    val TRANSLATE_JS = "(function(){if(window.__kdTr)return;window.__kdTr=1;var dom=function(){" +
-        "var st=document.createElement('style');st.textContent='#gt-nvframe,iframe[id^=gt-nvframe],.goog-te-banner-frame,#goog-gt-tt{display:none!important;visibility:hidden!important;height:0!important}html,body{top:0!important;margin-top:0!important}';(document.head||document.documentElement).appendChild(st);" +
-        "var rm=function(){var f=document.getElementById('gt-nvframe');if(f)f.remove();var h=document.documentElement;if(h.style.marginTop&&h.style.marginTop!=='0px')h.style.setProperty('margin-top','0','important');var b=document.body;if(b&&b.style.top&&b.style.top!=='0px')b.style.setProperty('top','0','important');};rm();" +
-        "new MutationObserver(rm).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});};" +
-        // the listeners below go on first, the page tidying waits for the page to exist
-        "window.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('button,input[type=submit],input[type=button],input[type=image]');" +
-        "if(!b||!b.form)return;var ty=(b.getAttribute('type')||'submit').toLowerCase();if(ty!=='submit')return;e.preventDefault();},true);" +
-        // whatever way a form is sent (Enter, an image button, a script), it is stopped before Google's own handler can see it and open its box
-        "var nop=function(e){e.preventDefault();e.stopImmediatePropagation()};window.addEventListener('submit',nop,true);document.addEventListener('submit',nop,true);" +
-        "var nil=function(){};['submit','requestSubmit'].forEach(function(n){try{Object.defineProperty(HTMLFormElement.prototype,n,{get:function(){return nil},set:nil,configurable:false})}catch(x){}});" +
-        "if(document.documentElement)dom();else{var w=new MutationObserver(function(){if(document.documentElement){w.disconnect();dom()}});w.observe(document,{childList:true})}})();"
 }
+

@@ -4,7 +4,7 @@ function newLink(url, extra){
   return fixLink(Object.assign({ id: uid(), url, added: now(), hue: randomHue() }, extra || {}));
 }
 // Fills in the title, description, preview picture and icon from the page itself (the app does this, the page can't).
-async function enrich(l, force){
+async function enrich(l, force, added){
   if (!NATIVE) return;
   if (!force && l.title && l.icon && (l.img || l.noimg)) return;
   const r = await ask("fetchMeta", [l.url], null, 30000);
@@ -14,6 +14,13 @@ async function enrich(l, force){
   if (r.img && !l.noimg && (force || !l.img)) l.img = String(r.img);
   if (r.icon && (force || !l.icon)) l.icon = String(r.icon);
   persist(); render();
+  if (added) noteTwin(l, r.final);
+}
+// a link just added under an old address that forwards to one already saved (a renamed repo, say)
+function noteTwin(l, final){
+  if (!/^https?:/i.test(final || "") || normKey(final) === normKey(l.url)) return;
+  const twin = sameAs(l, final); if (!twin) return;
+  toast("Same page as “" + (twin.title || domain(twin.url)) + "”", { action: "Merge", ms: 10000, fn: () => { const x = byId(l.id); if (x) moveLink(x, final); } });
 }
 function quickSave(url, title, folder, later){
   const u = cleanUrl(url); if (!u) { toast("That isn’t a web address"); return null; }
@@ -24,7 +31,7 @@ function quickSave(url, title, folder, later){
   clipOffer = ""; if (view.t === "tag" || view.t === "folder") { /* stay where we are */ }
   render();
   toast((later ? "Added to the reading list: " : "Saved ") + domain(u), { action: "Edit", fn: () => openEditor(l) });
-  enrich(l);
+  enrich(l, false, true);
   return l;
 }
 // Called by the built-in browser's "Save to KlickDock" button.
@@ -54,7 +61,7 @@ window.KD = {
     const k = normKey(u);
     if (privOpen) {
       if (db.links.some(l => isPrivLink(l) && normKey(l.url) === k)) return "exists";
-      const l = newLink(u, { title: title || "", folder: PRIV }); db.links.unshift(l); persist(); render(); enrich(l); return "added";
+      const l = newLink(u, { title: title || "", folder: PRIV }); db.links.unshift(l); persist(); render(); enrich(l, false, true); return "added";
     }
     const arr = loadPriv();
     if (privBad) return "bad";
@@ -266,7 +273,7 @@ function openEditor(link, pre){
       const l = newLink(u, fields);
       db.settings.lastFolder = fid;
       db.links.unshift(l); persist(); render(); toast("Link added");
-      enrich(l);
+      enrich(l, false, true);
     }
   }
   return m;

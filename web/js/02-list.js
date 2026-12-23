@@ -400,7 +400,7 @@ function linkMenu(l){
     { icon: IC.copy, label: "Copy link", fn: () => copyText(l.url, "Link copied") },
     { icon: IC.share, label: "Share", fn: () => shareLink(l) },
     { icon: IC.refresh, label: "Check this link", fn: () => checkOne(l) },
-    isMoved(l) ? { icon: IC.link, label: "Use the new address", fn: () => { l.url = l.st.to; l.st = null; persist(); render(); toast("Address updated"); } } : null,
+    isMoved(l) ? { icon: IC.link, label: sameAs(l, l.st.to) ? "Merge with the saved copy" : "Use the new address", fn: () => { if (!moveLink(l, l.st.to)) toast("Address updated"); } } : null,
     "-",
     { icon: IC.select, label: "Select", fn: () => startSel(l.id) },
     (!query && view.t !== "recent" && visibleLinks().length > 1) ? { icon: GRIP, label: "Reorder", fn: () => { if (!reordering) toggleReorder(); } } : null,

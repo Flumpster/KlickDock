@@ -82,6 +82,7 @@ private val engines = listOf(
 class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private class Tab(val web: WebView) {
+        var trLang: String? = null; var trHost = ""; var trFrom = ""; var trRun = 0; var trFails = 0   // in-page translation: the language asked for, on which site, and which run of it is current
         var chipLook = ""   // how the chip was last painted, so a page loading doesn't repaint every tab
         var pageLang: String? = null; var langUrl = ""   // the page's own language (from the page itself) and the address it was read for
         var url: String = ""
@@ -370,7 +371,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         // the star at the end of the address bar: outline saves the page, solid opens its edit window. It gives way to Clear and the mic while typing.
         starBtn = icon(R.drawable.ic_star, "Save to KlickDock") { starTap() }
         starBtn.visibility = View.GONE
-        // Translate sits beside the star. It opens the page through Google Translate in the same tab, so nothing is added to the app.
+        // Translate sits beside the star. The page stays where it is and its text is swapped (PageTranslate.kt).
         translateBtn = icon(R.drawable.ic_translate, "Translate this page") { translateTap() }
         translateBtn.visibility = View.GONE
         closeBtn.setPadding(dp(7), dp(7), dp(7), dp(7))
@@ -472,6 +473,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(dp(6), 0, dp(6), 0)
         strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        strip.viewTreeObserver.addOnPreDrawListener { holdTabs(); true }
         addBtn = icon(R.drawable.ic_plus, "New tab") { newTab() }
         topRow.orientation = LinearLayout.HORIZONTAL
         topRow.gravity = Gravity.CENTER_VERTICAL
@@ -1013,8 +1015,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PRIVACY_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, DESK_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ProcJs.JS, setOf("*")) } catch (e: Exception) { }
-        // on translated pages this has to be in place before Google's own script, or Google's form message gets there first
-        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.TRANSLATE_JS, setOf("https://*.translate.goog")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.JS, setOf("*")) } catch (e: Exception) { }
         var wanted = ""   // the token of the one file that was asked for
         w.addJavascriptInterface(object {
@@ -1559,6 +1559,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
                                 val tab = tabs.removeAt(moveFrom)
                                 tabs.add(moveTo.coerceIn(0, tabs.size), tab)
                                 saveTabs()
+                                holdChip = null   // the order changed on purpose
                                 if (addBtn.parent === row) row.removeView(addBtn)
                                 tabs.forEach { x -> x.chip?.let { cv -> row.removeView(cv); row.addView(cv, chipParams(sideMode())) } }
                                 redrawChips()
@@ -1573,6 +1574,26 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     private var chipShown: Pair<View, Int>? = null   // the tab the bar was last scrolled to, and where it was
+    private var holdChip: View? = null   // the first tab in view on the top strip, and where it was
+    private var holdLeft = 0
+
+    /**
+     * A tab off to the left gets wider when its page title arrives, which pushed every tab on screen along and then
+     * scrolled them back. The strip is moved by the same amount before it is drawn, so the tabs in view stay still.
+     */
+    private fun holdTabs() {
+        if (sideMode()) { holdChip = null; return }
+        val h = holdChip
+        // a closing tab is meant to be seen sliding shut, so nothing is held while one is
+        if (h != null && h.parent === row && h.left != holdLeft && tabs.none { it.closing }) {
+            strip.scrollBy(h.left - holdLeft, 0)
+            val c = current?.chip
+            if (c != null && chipShown?.first === c) chipShown = c to c.left
+        }
+        val first = tabs.firstOrNull { t -> t.chip?.let { it.parent === row && it.left >= strip.scrollX } == true }?.chip
+        holdChip = first
+        holdLeft = first?.left ?: 0
+    }
 
     private fun redrawChips() {
         val side = sideMode()
@@ -2072,9 +2093,42 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         return "https://" + orig + (uri.encodedPath ?: "/") + (if (q.isNotEmpty()) "?$q" else "")
     }
 
-    private fun translateTo(url: String, lang: String) {
+    private fun startTranslate(t: Tab, lang: String) {
+        t.trLang = lang; t.trHost = hostOf(t.web.url ?: t.url); t.trFrom = ""; t.trFails = 0
         act.toast("Translating with Google Translate")
-        go("https://translate.google.com/translate?sl=auto&tl=" + lang + "&u=" + Uri.encode(url))
+        updateNav()
+        translateStep(t, ++t.trRun)
+    }
+
+    private fun stopTranslate(t: Tab) {
+        t.trLang = null; t.trRun++
+        t.web.evaluateJavascript("window.__kdT&&__kdT.restore()", null)
+        updateNav()
+    }
+
+    /** One batch: take text from the page, translate it off the main thread, put it back, then look for more. Text a page adds later is picked up too. */
+    private fun translateStep(t: Tab, run: Int) {
+        val lang = t.trLang ?: return
+        if (run != t.trRun || !(normalTabs.contains(t) || privateTabs.contains(t))) return
+        val again = { wait: Long -> postDelayed({ translateStep(t, run) }, wait); Unit }
+        if (t !== current || !isOpen) { again(1500L); return }   // nothing is sent for a tab that isn't being looked at
+        t.web.evaluateJavascript(PageTranslate.JS + ";__kdT.collect()") { r ->
+            val texts = try { val a = org.json.JSONArray(r); (0 until a.length()).map { a.getString(it) } } catch (e: Exception) { emptyList<String>() }
+            if (run != t.trRun) return@evaluateJavascript
+            if (texts.isEmpty()) { again(1500L); return@evaluateJavascript }
+            Thread {
+                val res = PageTranslate.translate(texts, lang)
+                post {
+                    if (run != t.trRun) return@post
+                    if (res != null) {
+                        t.trFails = 0
+                        if (t.trFrom.isEmpty()) t.trFrom = res.from
+                        t.web.evaluateJavascript("window.__kdT&&__kdT.apply(" + org.json.JSONArray(res.texts).toString() + ")") { translateStep(t, run) }
+                    } else if (++t.trFails < 3) again(3000L)
+                    else { t.trLang = null; act.toast("Couldn’t translate this page"); updateNav() }
+                }
+            }.start()
+        }
     }
 
     /** True only when the page says it is in another language than the phone. No language given, or the same base language (en-GB and en-US match), keeps the button hidden. */
@@ -2097,19 +2151,24 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private fun translateTap() {
         val t = current ?: return
         val url = starFor.ifEmpty { return }
-        val lang = java.util.Locale.getDefault().language.ifEmpty { "en" }
-        val orig = untranslated(url)
-        if (orig == null) { translateTo(url, lang); return }
+        val phone = java.util.Locale.getDefault().language.ifEmpty { "en" }
+        val lang = if (phone == "zh") "zh-CN" else phone
+        val cur = t.trLang
+        if (cur == null) {
+            // a page still open through Google's old translated copy goes back to the real site and is translated there
+            val orig = untranslated(url)
+            if (orig == null) { startTranslate(t, lang); return }
+            t.trLang = lang; t.trHost = hostOf(orig); t.trFrom = ""; t.trFails = 0
+            go(orig)
+            return
+        }
         // already translated: the same options as Chrome's translate bar
-        val cur = try { Uri.parse(url).getQueryParameter("_x_tr_tl") } catch (e: Exception) { null } ?: lang
-        val name = java.util.Locale(cur).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { cur }
-        val sl = try { Uri.parse(url).getQueryParameter("_x_tr_sl") } catch (e: Exception) { null }
-        val from = if (sl.isNullOrEmpty() || sl == "auto") "Detected language" else java.util.Locale(sl).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { sl }
-        translatePopup(from + " to " + name, orig, cur)
+        fun nameOf(c: String) = java.util.Locale.forLanguageTag(c).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { c }
+        translatePopup((if (t.trFrom.isEmpty()) "Detected language" else nameOf(t.trFrom)) + " to " + nameOf(cur), t, cur)
     }
 
     /** Like Chrome's translate bar: an icon, "Page translated" with the languages, an Undo button, and the options with icons. */
-    private fun translatePopup(sub: String, orig: String, cur: String) {
+    private fun translatePopup(sub: String, t: Tab, cur: String) {
         var pw: android.widget.PopupWindow? = null
         val soft = (accent and 0x00FFFFFF) or 0x33000000
         val col = LinearLayout(context)
@@ -2127,7 +2186,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val undo = tv("Undo", 14f, accentInk, true)
         undo.gravity = Gravity.CENTER; undo.setPadding(dp(14), dp(8), dp(14), dp(8))
         undo.background = GradientDrawable().also { it.cornerRadius = dp(14).toFloat(); it.setColor(soft) }
-        undo.setOnClickListener { pw?.dismiss(); go(orig) }
+        undo.setOnClickListener { pw?.dismiss(); stopTranslate(t) }
         head.addView(undo)
         col.addView(head)
         fun option(ic: Int, label: String, run: () -> Unit) {
@@ -2141,8 +2200,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             r.setOnClickListener { pw?.dismiss(); run() }
             col.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         }
-        option(R.drawable.ic_eye, "Show original") { go(orig) }
-        option(R.drawable.ic_globe, "Translate to another language") { translateLanguages(orig, cur) }
+        option(R.drawable.ic_eye, "Show original") { stopTranslate(t) }
+        option(R.drawable.ic_globe, "Translate to another language") { translateLanguages(t, cur) }
         val frame = FrameLayout(context)
         frame.background = GradientDrawable().also { it.cornerRadius = dp(18).toFloat(); it.setColor(sheetC); it.setStroke(dp(1), lineC) }
         frame.clipToOutline = true; frame.elevation = dp(10).toFloat()
@@ -2158,11 +2217,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         p.showAtLocation(act.window.decorView, Gravity.NO_GRAVITY, x, loc[1] + translateBtn.height + dp(6))
     }
 
-    private fun translateLanguages(orig: String, cur: String) {
+    private fun translateLanguages(t: Tab, cur: String) {
         val codes = listOf("en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "zh-CN", "ja", "ko")
         showThemedMenu(translateBtn, true, codes.map { c ->
             val n = java.util.Locale.forLanguageTag(c).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { c }
-            MItem(n, c == cur) { translateTo(orig, c) }
+            MItem(n, c == cur) { stopTranslate(t); startTranslate(t, c) }
         }, "Translate to")
     }
 
@@ -2315,8 +2374,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         moreBtn.visibility = if (typing) View.GONE else View.VISIBLE   // the menu button steps aside so the address bar gets the room
         val pageUrl = current?.let { t -> listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } } ?: ""
         starBtn.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
-        translateBtn.visibility = if (!typing && pageUrl.isNotEmpty() && !hostOf(pageUrl).startsWith("translate.google") && (hostOf(pageUrl).endsWith(".translate.goog") || pageNeedsTranslate(current, pageUrl))) View.VISIBLE else View.GONE
-        translateBtn.setColorFilter(if (hostOf(pageUrl).endsWith(".translate.goog")) accent else inkC)
+        translateBtn.visibility = if (!typing && pageUrl.isNotEmpty() && !hostOf(pageUrl).startsWith("translate.google") && (current?.trLang != null || hostOf(pageUrl).endsWith(".translate.goog") || pageNeedsTranslate(current, pageUrl))) View.VISIBLE else View.GONE
+        translateBtn.setColorFilter(if (current?.trLang != null) accent else inkC)
         if (pageUrl != starFor) { starFor = pageUrl; starSaved = false; starId = ""; paintStar(); refreshStar() }
         siteIcon.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
         val ic = current?.let { t -> t.icon?.takeIf { t.iconHost == hostOf(pageUrl) } }
@@ -2975,6 +3034,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             t.painted = false; view.tag = bgC; view.setBackgroundColor(bgC)
             if (t === current) { hideAf(); closeFind() }
             t.lastGood = System.currentTimeMillis()
+            // a translation carries on to the next page of the same site and ends on any other
+            t.trRun++
+            if (url.startsWith("http") && hostOf(url) != t.trHost) t.trLang = null
             if (!url.startsWith("data:") && !url.startsWith("about:")) {
                 // the tab keeps its name while a page on the same site loads, so the chip doesn't flick to the address and back
                 if (hostOf(url) != hostOf(t.url)) t.title = ""
@@ -2995,7 +3057,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
             if (adsOn) view.evaluateJavascript(AD_JS, null)
-            if (url.contains(".translate.goog/")) view.evaluateJavascript(PageExtras.TRANSLATE_JS, null)
+            if (t.trLang != null && url.startsWith("http") && hostOf(url) == t.trHost) translateStep(t, ++t.trRun)
             if (url.startsWith("http")) readPageLang(t, view, url)
             if (url.startsWith("http")) view.postDelayed({ if (t.pageLang == null && t.url.isNotEmpty()) readPageLang(t, view, url) }, 2500)   // pages that fill in their text late
             if (!url.startsWith("data:") && !url.startsWith("about:")) { t.url = url; t.retries = 0 }

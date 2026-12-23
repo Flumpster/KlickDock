@@ -392,6 +392,15 @@ function applyCheck(l, r){
   l.st = st;
   return st;
 }
+// another saved link already at this address (private links only match private ones)
+function sameAs(l, url){ const k = normKey(url); return db.links.find(x => x.id !== l.id && isPrivLink(x) === isPrivLink(l) && normKey(x.url) === k); }
+// Gives a link its new address. When that address is already saved the two become one, with Undo.
+function moveLink(l, to){
+  const other = sameAs(l, to);
+  const set = () => { l.url = to; l.st = null; if (other) mergeGroup([l, other]); };
+  if (other) withUndo("Merged 2 copies", set); else { set(); persist(); render(); }
+  return !!other;
+}
 async function checkOne(l){
   toast("Checking…", { ms: 1500 });
   const r = await ask("checkLink", [l.url], () => webCheck(l.url), 30000);
@@ -426,12 +435,16 @@ function checkDialog(list){
     if (m.closed) return;
     const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
     info.textContent = cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " moved." : ".");
-    resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => '<div class="res" data-id="' + l.id + '"><div class="rb"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(isMoved(l) ? "Now at " + l.st.to : (l.st.e || domain(l.url))) + '</span></div>' + (isMoved(l) ? '<span class="pill moved">Moved</span><button class="btn sm" data-fix="' + l.id + '">Update</button>' : '<span class="pill bad">' + (l.st.c || "Dead") + '</span><button class="btn sm danger" data-del="' + l.id + '">Delete</button>') + '</div>').join("");
+    resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => {
+      const twin = isMoved(l) ? sameAs(l, l.st.to) : null;
+      const why = twin ? "Already saved as “" + (twin.title || domain(twin.url)) + "”" : isMoved(l) ? "Now at " + l.st.to : (l.st.e || domain(l.url));
+      return '<div class="res" data-id="' + l.id + '"><div class="rb"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(why) + '</span></div>' + (isMoved(l) ? '<span class="pill moved">Moved</span><button class="btn sm" data-fix="' + l.id + '">' + (twin ? "Merge" : "Update") + '</button>' : '<span class="pill bad">' + (l.st.c || "Dead") + '</span><button class="btn sm danger" data-del="' + l.id + '">Delete</button>') + '</div>';
+    }).join("");
     m.setActions([{ label: "Close" }, bad.length ? { label: "Show dead links", cls: "pri", fn: () => { query = ""; setView("dead"); } } : { label: "Check again", cls: "pri", keep: true, fn: run }]);
   }
   m.body.addEventListener("click", e => {
     const f = e.target.closest("[data-fix]"), d = e.target.closest("[data-del]");
-    if (f) { const l = byId(f.dataset.fix); if (l) { l.url = l.st.to; l.st = null; persist(); render(); f.closest(".res").remove(); } }
+    if (f) { const l = byId(f.dataset.fix); if (l && l.st) { moveLink(l, l.st.to); f.closest(".res").remove(); } }
     if (d) { const l = byId(d.dataset.del); if (l) { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); persist(); render(); d.closest(".res").remove(); toast("Deleted"); } }
   });
 }
