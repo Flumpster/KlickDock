@@ -441,6 +441,31 @@ window.KD.pageOk = urls => {
 };
 // another saved link already at this address (private links only match private ones)
 function sameAs(l, url){ const k = normKey(url); return db.links.find(x => x.id !== l.id && isPrivLink(x) === isPrivLink(l) && normKey(x.url) === k); }
+// An address that isn't really where the page went: a sign-in, consent or error page, or the site's front page instead of the page you saved.
+const DETOUR = /(^|[\/._?=&-])(log-?in|sign-?in|sign-?up|auth|consent|captcha|challenge|error|404|not-?found|unavailable|expired)([\/._?=&-]|$)/i;
+function detour(from, to){
+  try {
+    const a = new URL(from), b = new URL(to);
+    if (b.pathname === "/" && !b.search && (a.pathname !== "/" || a.search)) return true;
+    return DETOUR.test(b.pathname + b.search) && !DETOUR.test(a.pathname + a.search);
+  } catch (e) { return true; }
+}
+// every link in the list takes its new address in one go, apart from the doubtful ones: a detour, or several links all sent to one place.
+// One that is already saved there is merged with that copy, and one Undo puts it all back.
+async function updateAllMoved(list){
+  const times = new Map();
+  list.forEach(l => { const k = normKey(l.st.to); times.set(k, (times.get(k) || 0) + 1); });
+  const sure = list.filter(l => !detour(l.url, l.st.to) && times.get(normKey(l.st.to)) === 1), left = list.length - sure.length;
+  const kept = left ? plural(left, "link") + " will be left for you to look at, as " + (left === 1 ? "it goes" : "they go") + " to a sign-in page, a front page or the same place as another." : "";
+  if (!sure.length) { if (left) toast("None are safe to change in one go. Open each one to check it"); return; }
+  if (!(await confirmBox("Update " + plural(sure.length, "link") + "?", "Each one is changed to the address the site now sends you to. Copies of the same page are merged. " + (kept ? kept + " " : "") + "You can undo right after.", "Update all"))) return;
+  withUndo("Updated " + plural(sure.length, "link"), () => sure.forEach(x => {
+    const l = byId(x.id); if (!l || !isMoved(l)) return;   // merged away a moment ago
+    const to = l.st.to, other = sameAs(l, to);
+    l.url = to; l.st = null;
+    if (other) mergeGroup([l, other]);
+  }));
+}
 // Gives a link its new address. When that address is already saved the two become one, with Undo.
 function moveLink(l, to){
   const other = sameAs(l, to);
@@ -455,7 +480,7 @@ async function checkOne(l){
   if (noAnswer(r) && !(await steadyOnline())) { toast("No connection, try again"); return; }
   r = await steadyLook(l, r);
   const st = applyCheck(l, r); persist(); render();
-  toast(st.ok ? (st.to ? "It moved to " + domain(st.to) : "The link works") : "Dead: " + (st.e || "no answer"));
+  toast(st.ok ? (st.to ? "It now goes to " + domain(st.to) : "The link works") : "Dead: " + (st.e || "no answer"));
 }
 function checkDialog(list){
   list = list || db.links;
@@ -519,11 +544,11 @@ function checkDialog(list){
     persist(); render();
     if (m.closed) return;
     const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
-    info.textContent = lost ? "The connection dropped" + (netErr ? " (" + netErr + ")" : "") + ", so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " moved." : ".");
+    info.textContent = lost ? "The connection dropped" + (netErr ? " (" + netErr + ")" : "") + ", so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " with a new address." : ".");
     resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => {
       const twin = isMoved(l) ? sameAs(l, l.st.to) : null;
       const why = twin ? "Already saved as “" + (twin.title || domain(twin.url)) + "”" : isMoved(l) ? "Now at " + l.st.to : (l.st.e || domain(l.url));
-      return '<div class="res" data-id="' + l.id + '"><div class="rb"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(why) + '</span></div>' + (isMoved(l) ? '<span class="pill moved">Moved</span><button class="btn sm" data-fix="' + l.id + '">' + (twin ? "Merge" : "Update") + '</button>' : '<span class="pill bad">' + (l.st.c || "Dead") + '</span><button class="btn sm danger" data-del="' + l.id + '">Delete</button>') + '</div>';
+      return '<div class="res" data-id="' + l.id + '"><div class="rb"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(why) + '</span></div>' + (isMoved(l) ? '<span class="pill moved">New address</span><button class="btn sm" data-fix="' + l.id + '">' + (twin ? "Merge" : "Update") + '</button>' : '<span class="pill bad">' + (l.st.c || "Dead") + '</span><button class="btn sm danger" data-del="' + l.id + '">Delete</button>') + '</div>';
     }).join("");
     m.setActions([{ label: "Close" }, bad.length ? { label: "Show dead links", cls: "pri", fn: () => { query = ""; setView("dead"); } } : { label: "Check again", cls: "pri", keep: true, fn: run }]);
   }

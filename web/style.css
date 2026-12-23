@@ -311,7 +311,7 @@ textarea.field { min-height: 84px; resize: vertical; }
   .head .btn.reorderbtn:not(.on) { width: 32px; padding: 0; justify-content: center; }
   .head .btn.reorderbtn:not(.on) .rlbl { display: none; }
   .head .btn.reorderbtn + .btn[data-act="select"] { margin-left: 0; }
-  .head .btn.openall[data-act="openAll"] { order: 2; }
+  .head .btn.openall[data-act="openAll"], .head .btn.openall[data-act="updateAll"] { order: 2; }
   .head .sortsel { order: 3; flex: 1 1 0; min-width: 120px; width: auto; font-size: 14px; padding: 0 24px 0 10px; text-overflow: ellipsis; }
   .head .seg { order: 4; margin-left: auto; }
   .head .btn.openall { padding: 0 10px; font-size: 14px; gap: 6px; }
@@ -649,7 +649,7 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 .head.two { row-gap: 0; }
 .head.two .btn.reorderbtn { order: 3; align-self: auto; margin: 0; }
 .head.two .btn.openall[data-act="select"] { order: 4; align-self: auto; margin: 0; }
-.head.two .btn.openall[data-act="openAll"] { order: 5; align-self: auto; margin: 0; }
+.head.two .btn.openall[data-act="openAll"], .head.two .btn.openall[data-act="updateAll"] { order: 5; align-self: auto; margin: 0; }
 .head.two .sortsel { order: 6; flex: 1 1 0; width: auto; min-width: 80px; margin: 0; }
 .head.two .btn.openall[data-act="select"] { font-size: 0; gap: 0; width: 40px; padding: 0; justify-content: center; }
 .head.two .btn.reorderbtn, .head.two .btn.openall, .head.two .sortsel { margin-top: 10px; }
@@ -661,14 +661,14 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
   .head.two .btn.reorderbtn { order: 1; margin: 0; }
   .head.two .btn.openall[data-act="select"] { order: 2; margin: 0; font-size: 14px; gap: 6px; width: auto; padding: 0 12px; }
   .head.two .btn.openall[data-act="select"] svg { width: 16px; height: 16px; }
-  .head.two .btn.openall[data-act="openAll"] { order: 3; margin: 0; }
+  .head.two .btn.openall[data-act="openAll"], .head.two .btn.openall[data-act="updateAll"] { order: 3; margin: 0; }
   .head.two .seg { order: 4; }
   .head.two .sortsel { order: 5; flex: 1 1 100%; width: 100%; min-width: 0; margin: 0; }
   .head.two { row-gap: 10px; }
 }
 @media (max-width: 560px) {
   #content .head.two .sortsel { font-size: 13px; padding: 0 20px 0 9px; }
-  #content .head.two .btn.openall[data-act="openAll"] { font-size: 13px; padding: 0 9px; gap: 5px; }
+  #content .head.two .btn.openall[data-act="openAll"], #content .head.two .btn.openall[data-act="updateAll"] { font-size: 13px; padding: 0 9px; gap: 5px; }
 }
 /* when there is room, Select shows its label */
 @media (max-width: 560px) {

@@ -6,7 +6,7 @@ let shown = 120;
 const sel = new Set();
 let selecting = false, selManual = false;
 
-const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Recently opened", dead: "Dead links", moved: "Moved links", trash: "Trash", inbox: "No folder" };
+const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Recently opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder" };
 const SORTS = { new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Recently opened", mine: "My order" };
 let reordering = false, folderReordering = false;
 const GRIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>';
@@ -86,7 +86,7 @@ function renderSide(){
   h += sideItem("recent", "", IC.clock, "Recently opened", L.filter(l => l.opened).length);
   if (db.folders.length) h += sideItem("inbox", "", IC.inbox, "No folder", L.filter(l => !l.folder).length);
   if (dead) h += sideItem("dead", "", IC.alert, "Dead links", dead, " bad");
-  if (moved) h += sideItem("moved", "", IC.link, "Moved links", moved);
+  if (moved) h += sideItem("moved", "", IC.link, "Address changed", moved);
   h += sideItem("trash", "", IC.trash, "Trash", (db.trash || []).length);
   h += sideItem("vault", "", VIC.key, "Passwords", VAULT.open ? VAULT.data.items.length : vaultExists() ? "Locked" : "New");
   h += '<div class="side-h"><span>Folders</span><span class="side-btns">' + (folderReordering ? "" : '<button class="addbtn" data-act="newFolder" aria-label="New folder">' + IC.folderPlus + '<span>New folder</span></button>') + '<button class="fre' + (folderReordering ? ' on' : '') + '" data-act="reorderFolders" aria-label="' + (folderReordering ? 'Done' : 'Reorder folders') + '">' + GRIP + (folderReordering ? '<span>Done</span>' : '') + '</button></span></div>';
@@ -168,7 +168,7 @@ function flagsHtml(l){
   if (l.later && !l.read) f += '<span class="flag unread">' + IC.later + 'Unread</span>';
   else if (l.later) f += '<span class="flag" title="In the reading list">' + IC.later + 'Read</span>';
   if (isDead(l)) f += '<span class="flag dead">' + IC.linkoff + 'Dead</span>';
-  else if (isMoved(l)) f += '<span class="flag moved">' + IC.link + 'Moved</span>';
+  else if (isMoved(l)) f += '<span class="flag moved">' + IC.link + 'New address</span>';
   return f;
 }
 // the main folder, and a +n button for the others
@@ -195,7 +195,7 @@ function cardHtml(l, i){
 }
 function rowHtml(l){
   const d = domain(l.url), h = linkHue(l);
-  const st = isDead(l) ? '<span class="dotst bad" title="Offline"></span>' : isMoved(l) ? '<span class="dotst moved" title="Moved"></span>' : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
+  const st = isDead(l) ? '<span class="dotst bad" title="Offline"></span>' : isMoved(l) ? '<span class="dotst moved" title="New address"></span>' : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<div class="row' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '" style="--h:' + h + '">' +
     '<div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
     '<div class="rb"><div class="ttl">' + (st || '<span class="dotst none" title="Not checked yet"></span>') + esc(l.title || d) + '</div><div class="meta"><span class="dm">' + esc(d) + '</span>' +
@@ -276,6 +276,7 @@ function renderMain(){
   if (query || view.t === "recent" || list.length < 2) reordering = false;
   if (list.length > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder">' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
   if (list.length) h += '<button class="btn openall" data-act="select"' + (reordering ? ' disabled' : '') + '>' + IC.select + 'Select</button>';
+  if (view.t === "moved" && list.length && !query) h += '<button class="btn openall" data-act="updateAll"' + (reordering ? ' disabled' : '') + '>' + IC.refresh + 'Update all</button>';
   if (view.t === "folder" && list.length) h += '<button class="btn openall" data-act="openAll"' + (reordering ? ' disabled' : '') + '>' + IC.tabs + 'Open all</button>';
   if (list.length > 1) { const rv = view.t === "recent", cur = rv ? (db.settings.recentSort || "recent") : db.settings.sort; h += '<select class="sortsel" id="sortSel" aria-label="Sort"' + (reordering ? ' disabled' : '') + '>' + Object.keys(SORTS).filter(k => !rv || k !== "mine").map(k => '<option value="' + k + '"' + (cur === k ? " selected" : "") + '>' + SORTS[k] + '</option>').join("") + '</select>'; }
   h += '<div class="seg" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"], ["grid", IC.grid, "Launcher"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + (mode === k ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div></div>';
@@ -283,7 +284,7 @@ function renderMain(){
   if (!total) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button>' + (SHOW_NAT && window.syncDialog && !syOn() ? '<button class="btn" data-act="gsRestore">' + IC.refresh + 'Restore from Google Drive</button>' : '') + '</div></div>';
   } else if (!list.length) {
-    h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : view.t === "dead" ? "No dead links" : view.t === "moved" ? "No moved links" : "Nothing here yet") + '</h2><p>' +
+    h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : view.t === "dead" ? "No dead links" : view.t === "moved" ? "No changed addresses" : "Nothing here yet") + '</h2><p>' +
       (query ? "Try a different word, or search by tag, folder or domain." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? "Add links to your reading list from the ⋯ menu on any link." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : "Links you add or move here will show up in this list.") + '</p></div>';
   } else {
     const canPin = !query && (view.t === "all" || view.t === "folder" || view.t === "inbox");
@@ -849,6 +850,7 @@ function listAct(a){
   if (a === "add") openEditor(null);
   else if (a === "import") importDialog();
   else if (a === "newFolder") newFolderFlow();
+  else if (a === "updateAll") updateAllMoved(visibleLinks().filter(isMoved));
   else if (a === "reorder") toggleReorder();
   else if (a === "reorderFolders") toggleFolderReorder();
   else if (a === "select") { if (selecting) { clearSel(); render(); } else { startSel(""); } }
@@ -958,7 +960,7 @@ function fitHead(){
     hd.classList.add("two");
     // only Select besides the switch: keep it on the title line
     hd.classList.toggle("nosort", !hd.querySelector(".sortsel"));
-    hd.classList.toggle("solo", !hd.querySelector(".sortsel, .reorderbtn, [data-act=openAll]"));
+    hd.classList.toggle("solo", !hd.querySelector(".sortsel, .reorderbtn, [data-act=openAll], [data-act=updateAll]"));
     // show the Select and Reorder labels when the sort box still has room beside the buttons
     const sel = hd.querySelector('[data-act="select"]'), srt = hd.querySelector(".sortsel");
     const roomy = () => !srt || (srt.offsetTop <= sel.offsetTop + 4 && srt.getBoundingClientRect().width >= 150);
