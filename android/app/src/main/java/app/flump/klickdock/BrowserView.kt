@@ -84,6 +84,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private class Tab(val web: WebView) {
         var trLang: String? = null; var trHost = ""; var trFrom = ""; var trRun = 0; var trFails = 0   // in-page translation: the language asked for, on which site, and which run of it is current
         var chipLook = ""   // how the chip was last painted, so a page loading doesn't repaint every tab
+        var markKey = ""   // the same for the small icon on a top tab
         var pageLang: String? = null; var langUrl = ""   // the page's own language (from the page itself) and the address it was read for
         var url: String = ""
         var title: String = ""
@@ -139,6 +140,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private var customView: View? = null
     private var customCb: WebChromeClient.CustomViewCallback? = null
     private val maxTabs = 40
+    private val TOP_H = 54   // height of the tab row
 
     private val column = LinearLayout(act)
     private val shell = LinearLayout(act)
@@ -153,6 +155,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val railBox = LinearLayout(act)
     private val railDiv = View(act)
     private val railLine = View(act)
+    private val tabLine = View(act)   // the accent line that closes off the top bars
     private lateinit var closeBtn: ImageButton
     private lateinit var micBtn: ImageButton
     private lateinit var starBtn: ImageButton
@@ -338,7 +341,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.setPadding(dp(4), dp(4), dp(4), dp(4))
-        downBtn = icon(R.drawable.ic_down, "Back to the library") { hide() }
+        downBtn = icon(R.drawable.ic_home, "Home") { hide() }
         backBtn = icon(R.drawable.ic_back, "Back") { current?.web?.let { if (it.canGoBack()) it.goBack() } }
         fwdBtn = icon(R.drawable.ic_forward, "Forward") { current?.web?.let { if (it.canGoForward()) it.goForward() } }
         reloadBtn = icon(R.drawable.ic_reload, "Reload") { reloadOrStop() }
@@ -478,7 +481,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         topRow.orientation = LinearLayout.HORIZONTAL
         topRow.gravity = Gravity.CENTER_VERTICAL
         topRow.addView(strip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        column.addView(topRow, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)))   // tabs on top, the address bar under them
+        column.addView(topRow, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TOP_H)))   // tabs on top, the address bar under them
 
         buildFindBar()
         progress.max = 100
@@ -553,6 +556,17 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             it.setColorFilter(if (it === starBtn && starSaved) starC else inkC)
             it.background = ripple(0)
         }
+        // the house is the only button in a circle, so the way back to the library stands out (white, or ink in the light theme)
+        run {
+            val ring = GradientDrawable()
+            ring.shape = GradientDrawable.OVAL
+            ring.setColor(0)
+            ring.setStroke(dp(2), if (light) inkC else Color.WHITE)
+            val press = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(Color.BLACK) }
+            downBtn.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
+            downBtn.setPadding(0, 0, 0, 0)
+        }
+        tabLine.setBackgroundColor(accent)
         // on phones Share and the private button live in the menu (the mask stays while private mode is on, as the way out and the reminder)
         val narrow = resources.configuration.screenWidthDp < 600
         shareBtn.visibility = if (narrow) View.GONE else View.VISIBLE
@@ -594,7 +608,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (sideMode() && railBox.paddingTop != g) railBox.setPadding(0, g, 0, dp(12))
         if (topRow.paddingTop == g) return
         topRow.setPadding(0, g, 0, 0)
-        (topRow.layoutParams as? LinearLayout.LayoutParams)?.let { it.height = dp(42) + g; topRow.layoutParams = it }
+        (topRow.layoutParams as? LinearLayout.LayoutParams)?.let { it.height = dp(TOP_H) + g; topRow.layoutParams = it }
     }
 
     fun setLight(on: Boolean) {
@@ -1327,23 +1341,23 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val chip = LinearLayout(act)
         chip.orientation = LinearLayout.HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
-        chip.setPadding(dp(12), 0, dp(4), 0)
+        chip.setPadding(dp(14), 0, dp(6), 0)
         val label = TextView(act)
         label.maxLines = 1
         label.ellipsize = TextUtils.TruncateAt.END
         label.textSize = 13.5f
-        label.maxWidth = dp(150)
+        label.maxWidth = dp(190)
         chip.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val x = ImageButton(act)
         x.setImageResource(R.drawable.ic_close)
         x.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
         x.setPadding(dp(9), dp(9), dp(9), dp(9))
         x.contentDescription = "Close tab"
-        fx(x, 15)
+        fx(x, 17)
         x.setOnClickListener { closeTab(t) }
         forgivingTap(x)
         x.background = null
-        chip.addView(x, LinearLayout.LayoutParams(dp(30), dp(30)))
+        chip.addView(x, LinearLayout.LayoutParams(dp(34), dp(34)))
         chip.setOnClickListener { select(t) }
         attachTabDrag(chip, t)
         t.chip = chip
@@ -1602,9 +1616,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (t.chipLook != look || t.chip?.background == null) {
                 t.chipLook = look
                 val d = GradientDrawable()
-                d.cornerRadius = dp(16).toFloat()
+                d.cornerRadius = dp(if (side) 16 else 22).toFloat()
                 d.setColor(if (on) chipOnC else chipC)
-                if (on) d.setStroke(dp(if (side) 2 else 1), accent) else d.setStroke(dp(1), lineC)
+                if (on) d.setStroke(dp(2), accent) else d.setStroke(dp(1), lineC)
                 t.chip?.background = d
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
@@ -1616,11 +1630,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
                 if (t.label?.text?.toString() != title) t.label?.text = title
                 t.label?.setTextColor(if (on) inkC else mutedC)
             }
+            tabMark(t, side)
             t.chip?.contentDescription = title
             (t.chip?.getChildAt(1) as? ImageButton)?.setColorFilter(if (on) inkC else mutedC)
         }
         // the plus button always sits last. It is only moved when it has to be, moving it every time made the bar blink
-        val size = dp(if (side) 48 else 36)
+        val size = dp(if (side) 52 else 44)
         if (addBtn.parent !== row || row.indexOfChild(addBtn) != row.childCount - 1 || addBtn.layoutParams?.width != size) {
             if (addBtn.parent === row) row.removeView(addBtn)
             row.addView(addBtn, LinearLayout.LayoutParams(size, size).also { if (side) it.bottomMargin = dp(10) })
@@ -1639,6 +1654,29 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         }
     }
 
+    /** The site's icon at the start of a top tab, or its first letter while there is none. Always the same size, so a tab doesn't change width when the icon arrives. */
+    private fun tabMark(t: Tab, side: Boolean) {
+        val label = t.label ?: return
+        if (side) { t.markKey = ""; label.setCompoundDrawables(null, null, null, null); return }
+        val host = hostOf(t.url)
+        val icon = t.icon?.takeIf { t.iconHost == host }
+        val letter = host.ifEmpty { "+" }.take(1).uppercase()
+        val tint = tabColor(t)
+        val key = "${icon?.generationId} $letter $tint"
+        if (t.markKey == key && label.compoundDrawables[0] != null) return
+        t.markKey = key
+        val d: android.graphics.drawable.Drawable = if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon) else object : android.graphics.drawable.Drawable() {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(15).toFloat() }
+            override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
+            override fun setAlpha(a: Int) { paint.alpha = a }
+            override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
+            @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+        }
+        d.setBounds(0, 0, dp(20), dp(20))
+        label.compoundDrawablePadding = dp(9)
+        label.setCompoundDrawables(d, null, null, null)
+    }
+
     private fun ringBg(): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
@@ -1653,7 +1691,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         chipShown = null   // a new layout starts with the current tab in view
         syncNavBar()
         (row.parent as? ViewGroup)?.removeView(row)
-        listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv).forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, tabLine).forEach { (it.parent as? ViewGroup)?.removeView(it) }
         bar.removeAllViews()
         railBox.removeAllViews()
         // phones: Share and Private move into the menu (see applyColors and openMenu) and under 400dp the buttons are slimmer, so the address gets room
@@ -1670,32 +1708,35 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         railBox.visibility = if (side) View.VISIBLE else View.GONE
         railLine.visibility = View.GONE
         if (side) {
-            bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn()); bar.addView(reloadBtn, btn())
+            bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn())   // refresh and the menu live on the rail
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
-            bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn()); bar.addView(moreBtn, btn())
+            bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
             val gap = if (act.libFull) dp(3) else 0
-            railBox.setPadding(0, gap, 0, dp(12))   // the minimise button starts where it does with the tabs on top
+            railBox.setPadding(0, gap, 0, dp(12))   // the house button starts where it does with the tabs on top
             row.orientation = LinearLayout.VERTICAL
             row.gravity = Gravity.CENTER_HORIZONTAL
             row.setPadding(0, 0, 0, 0)
             rail.isVerticalScrollBarEnabled = false
             rail.isVerticalFadingEdgeEnabled = true
             rail.setFadingEdgeLength(dp(32))
-            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(48), dp(42)).also { it.bottomMargin = dp(8) })
+            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.topMargin = dp(2); it.bottomMargin = dp(6) })
+            railBox.addView(railDiv, LinearLayout.LayoutParams(dp(30), dp(1)).also { it.bottomMargin = dp(10) })
             rail.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             railBox.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(44), dp(44)).also { it.topMargin = dp(8); it.gravity = Gravity.CENTER_HORIZONTAL })
-            val appIcon = android.widget.ImageView(act)
-            appIcon.setImageResource(brandRes); brandIcons.add(appIcon)
-            appIcon.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            appIcon.isClickable = false
-            railBox.addView(appIcon, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.topMargin = dp(8) })
+            // refresh, close and the menu at the bottom, spaced out so close isn't hit by mistake
+            railBox.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(8) })
+            railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(12); it.bottomMargin = dp(12) })
+            railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)))
+            column.addView(tabLine, column.indexOfChild(bar) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
         } else {
             railBox.setPadding(0, 0, 0, 0)
             bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn()); bar.addView(reloadBtn, btn())
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
-            bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn()); bar.addView(moreBtn, btn())
-            topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(44), dp(42)).also { it.setMargins(dp(2), 0, dp(2), 0) })
+            bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
+            topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.setMargins(dp(6), 0, 0, 0) })
+            // on a tablet the menu sits at the far end of the tabs, a phone has no room to spare there
+            if (wide) topRow.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.setMargins(0, 0, dp(6), 0) }) else bar.addView(moreBtn, btn())
+            column.addView(tabLine, column.indexOfChild(topRow) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
             row.setPadding(dp(6), 0, dp(6), 0)
@@ -1722,12 +1763,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             t.chip?.setPadding(0, 0, 0, 0)
             x?.visibility = View.GONE
         } else {
-            label.maxWidth = dp(150)
+            label.maxWidth = dp(190)   // the icon and title together
             label.gravity = Gravity.START
-            label.textSize = 13.5f
+            label.textSize = 15.5f
             label.setTypeface(null, android.graphics.Typeface.NORMAL)
             (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.WRAP_CONTENT; it.weight = 0f }
-            t.chip?.setPadding(dp(12), 0, dp(4), 0)
+            t.chip?.setPadding(dp(14), 0, dp(6), 0)
             x?.visibility = View.VISIBLE
         }
     }
@@ -2038,7 +2079,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     private fun chipParams(side: Boolean): LinearLayout.LayoutParams {
-        val lp = if (side) LinearLayout.LayoutParams(dp(48), dp(48)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32))
+        val lp = if (side) LinearLayout.LayoutParams(dp(52), dp(52)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44))
         if (side) lp.setMargins(0, 0, 0, dp(10)) else lp.setMargins(dp(3), 0, dp(3), 0)
         return lp
     }
@@ -2372,7 +2413,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         syncAddrBtns()
         val phone = resources.configuration.screenWidthDp < 600
         maskBtn.visibility = if (phone && (typing || !priv)) View.GONE else View.VISIBLE   // on a phone only the search engine button stays beside the address while typing
-        moreBtn.visibility = if (typing) View.GONE else View.VISIBLE   // the menu button steps aside so the address bar gets the room
+        moreBtn.visibility = if (typing && moreBtn.parent === bar) View.GONE else View.VISIBLE   // in the address bar the menu button steps aside so the box gets the room
         val pageUrl = current?.let { t -> listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } } ?: ""
         starBtn.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
         translateBtn.visibility = if (!typing && pageUrl.isNotEmpty() && !hostOf(pageUrl).startsWith("translate.google") && (current?.trLang != null || hostOf(pageUrl).endsWith(".translate.goog") || pageNeedsTranslate(current, pageUrl))) View.VISIBLE else View.GONE
@@ -2383,7 +2424,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(ic) }
         else { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(if (pageUrl.startsWith("https")) mutedC else 0xFFE5484D.toInt()) }
         val nav = if (blank || typing) View.GONE else View.VISIBLE
-        backBtn.visibility = nav; fwdBtn.visibility = nav; reloadBtn.visibility = nav
+        backBtn.visibility = nav; fwdBtn.visibility = nav
+        val railReload = reloadBtn.parent === railBox   // on the rail it only greys out, so the buttons under the tabs don't jump
+        reloadBtn.visibility = if (railReload) View.VISIBLE else nav
+        reloadBtn.isEnabled = !(railReload && blank)
+        reloadBtn.alpha = if (railReload && blank) 0.35f else 1f
         engBtn.visibility = if (blank || typing) View.VISIBLE else View.GONE
         startView?.let { sv -> if (blank) { sv.visibility = View.VISIBLE; if (content.indexOfChild(sv) != content.childCount - 1) sv.bringToFront() }   // a new tab's page view can be added after it and hide it, so it is brought up again
             if (blank) { Shield.flush(); val n = Shield.week(); sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + (if (n == 0L) "Shield is on" else "$n blocked this week") + "'", null) }
@@ -3397,6 +3442,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (icon == null) return
             t.icon = icon; t.iconHost = hostOf(view.url ?: t.url)
             if (t === current) updateNav()
+            tabMark(t, sideMode())
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
