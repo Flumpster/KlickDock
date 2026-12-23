@@ -26,12 +26,18 @@ object AdBlock {
         Def("ubo-annoyances", "https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt", "uBlock Origin annoyances", true),
         Def("ubo-cookies", "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt", "uBlock Origin cookie notices", true),
         Def("antiadblock", "https://easylist-downloads.adblockplus.org/antiadblockfilters.txt", "Anti-adblock filters", true),
-        Def("hagezi-light", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt", "HaGeZi Light", true),
+        Def("hagezi-pro", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt", "HaGeZi Pro", true),
         Def("hagezi-xiaomi", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.xiaomi.txt", "HaGeZi Xiaomi trackers", true),
         Def("hagezi-apple", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.apple.txt", "HaGeZi Apple trackers", true),
         Def("hagezi-oppo", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.oppo-realme.txt", "HaGeZi Oppo and Realme trackers", true),
         Def("hagezi-amazon", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.amazon.txt", "HaGeZi Amazon trackers", true),
         Def("hagezi-tiktok", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.tiktok.txt", "HaGeZi TikTok trackers", true),
+        Def("hagezi-samsung", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.samsung.txt", "HaGeZi Samsung trackers", true),
+        Def("hagezi-huawei", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.huawei.txt", "HaGeZi Huawei trackers", true),
+        Def("hagezi-vivo", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.vivo.txt", "HaGeZi Vivo trackers", true),
+        Def("hagezi-roku", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.roku.txt", "HaGeZi Roku trackers", true),
+        Def("hagezi-lg", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.lgwebos.txt", "HaGeZi LG TV trackers", true),
+        Def("hagezi-windows", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.winoffice.txt", "HaGeZi Windows and Office trackers", true),
         Def("peterlowe", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext", "Peter Lowe's ad servers", true),
         Def("klickdock-lists", "app:klickdock-lists", "KlickDock", true)
     )
@@ -108,7 +114,37 @@ object AdBlock {
 
     fun shouldBlock(url: String, pageHost: String, type: Int): Boolean {
         val e = engine ?: return false
+        if (picked.isNotEmpty()) pickedFor(AdEngine.hostOf(url))?.let { return it }
         return try { e.shouldBlock(url, pageHost, type) } catch (x: Throwable) { false }
+    }
+
+    /** Hosts blocked or allowed by a tap, so the choice counts straight away instead of after the lists are rebuilt. */
+    private val picked = ConcurrentHashMap<String, Boolean>()
+    private fun pickedFor(host: String): Boolean? {
+        var x = host.lowercase()
+        while (x.contains('.')) { picked[x]?.let { return it }; x = x.substringAfter('.') }
+        return null
+    }
+
+    /** Called after the person changes a list or a rule. */
+    @Volatile var onChanged: (() -> Unit)? = null
+
+    /** Connections already open to a host stay open however the rules change, so the ones now blocked are closed here. */
+    private fun changed() {
+        AdProxy.clearMarks()
+        AdProxy.dropWhere { shouldBlock("https://$it/", "kd-check.invalid", AdEngine.T_ALL) }
+        onChanged?.invoke()
+    }
+
+    /** True for a KlickDock path rule, which is also blocked when its address is opened as a page. */
+    fun pagePathBlocked(ctx: Context, host: String, path: String): Boolean {
+        if (OWN_ID in offSet(ctx.applicationContext) || pickedFor(host) == false) return false
+        val h = host.lowercase()
+        return OWN_PATHS.any {
+            val ph = it.substringBefore('/')
+            val pp = "/" + it.substringAfter('/')
+            (h == ph || h.endsWith(".$ph")) && (path == pp || path.startsWith("$pp/"))
+        }
     }
 
     fun js(host: String): String {
@@ -249,6 +285,7 @@ object AdBlock {
             try {
                 if (on) { val d = allDefs(app).firstOrNull { it.id == id }; if (d != null && !fileOf(app, d).exists()) { if (download(d.url, fileOf(app, d))) failedIds.remove(id) else failedIds.add(id) } }
                 build(app)
+                changed()
             } catch (e: Throwable) { }
             done()
         }
@@ -268,6 +305,7 @@ object AdBlock {
                 if (!download(u, fileOf(app, d))) { done("Couldn’t download that list"); return@execute }
                 saveCustom(app, customDefs(app) + d)
                 build(app)
+                changed()
                 done(null)
             } catch (e: Throwable) { done("Couldn’t add that list") }
         }
@@ -290,6 +328,7 @@ object AdBlock {
                 saveCustom(app, cur)
                 saveOff(app, off)
                 build(app)
+                changed()
             } catch (e: Throwable) { }
             done(bad)
         }
@@ -300,7 +339,7 @@ object AdBlock {
         saveCustom(app, customDefs(app).filter { it.id != id })
         val s = HashSet(offSet(app)); if (s.remove(id)) saveOff(app, s)
         worker.execute {
-            try { File(dirOf(app), "$id.txt").delete(); failedIds.remove(id); build(app) } catch (e: Throwable) { }
+            try { File(dirOf(app), "$id.txt").delete(); failedIds.remove(id); build(app); changed() } catch (e: Throwable) { }
             done()
         }
     }
@@ -315,7 +354,7 @@ object AdBlock {
     private fun rebuildLater(app: Context) {
         if (rebuildWaiting.compareAndSet(false, true)) worker.execute {
             rebuildWaiting.set(false)
-            try { build(app); AdProxy.clearMarks() } catch (e: Throwable) { }
+            try { build(app); changed() } catch (e: Throwable) { }
         }
     }
 
@@ -329,7 +368,7 @@ object AdBlock {
     fun setUserRules(ctx: Context, text: String, done: () -> Unit) {
         val app = ctx.applicationContext
         worker.execute {
-            try { writeUserFile(app, text); build(app); AdProxy.clearMarks() } catch (e: Throwable) { }
+            try { writeUserFile(app, text); picked.clear(); build(app); changed() } catch (e: Throwable) { }
             done()
         }
     }
@@ -341,7 +380,9 @@ object AdBlock {
     fun userHost(ctx: Context, host: String, block: Boolean, done: () -> Unit) {
         val app = ctx.applicationContext
         val h = host.trim().lowercase()
+        picked[h] = block
         if (block) AdProxy.markHard(h) else AdProxy.unmark(h)
+        onChanged?.invoke()
         ruleWorker.execute {
             try {
                 val rule = (if (block) "" else "@@") + "||" + h + "^\$important"
@@ -380,12 +421,15 @@ object AdBlock {
     /** Tells which lists block a host name, like "Check the filtering" in AdGuard Home. [done] gets the answer in plain words. */
     fun check(ctx: Context, input: String, done: (String) -> Unit) {
         val app = ctx.applicationContext
-        val h = input.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':')
+        val typed = input.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore('#')
+        val h = typed.substringBefore('/').substringBefore('?').substringBefore(':')
+        // the path is kept, some rules block one address on a site and not the whole site
+        val rest = if (typed.indexOf('/') >= 0) typed.substring(typed.indexOf('/')) else "/"
         if (h.isEmpty() || !h.contains('.')) { done("Type a host name, like ads.example.com"); return }
         worker.execute {
             val e = engine
             if (e == null) { done("The filter lists are not loaded yet"); return@execute }
-            val url = "https://$h/"
+            val url = "https://$h$rest"
             // asked as a request from some other site, which is how ads and trackers are loaded
             val page = "kd-check.invalid"
             val r = try { e.inspect(url, page, AdEngine.T_ALL) } catch (x: Throwable) { 0 }

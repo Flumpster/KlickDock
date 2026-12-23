@@ -215,6 +215,14 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The saved links by folder, as JSON, for the browser's Bookmarks list. */
+    fun bookmarks(cb: (String) -> Unit) {
+        web.evaluateJavascript("(function(){try{return KD.bookmarks()}catch(e){return '[]'}})()") { r ->
+            val v = try { org.json.JSONTokener(r ?: "").nextValue() as? String } catch (e: Exception) { null }
+            cb(v ?: "[]")
+        }
+    }
+
     fun removeLater(url: String) {
         web.evaluateJavascript("(function(){try{return KD.removeLater(" + JSONObject.quote(url) + ")}catch(e){return 'bad'}})()") { r ->
             toast(if (r?.trim('"') == "ok") "Removed from your reading list" else "Couldn’t change that link")

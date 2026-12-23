@@ -25,6 +25,11 @@ object AdProxy {
     @Volatile private var installed = false
     private const val HOLD = 5L * 60 * 1000
 
+    /** The open connections for each host, so they can be closed when the host gets blocked. */
+    private val live = ConcurrentHashMap<String, MutableSet<Socket>>()
+    private fun drop(host: String) { live.remove(host)?.forEach { try { it.close() } catch (e: Throwable) { } } }
+    fun dropWhere(blocked: (String) -> Boolean) { live.keys.toList().forEach { if (blocked(it)) drop(it) } }
+
     fun active() = installed
     fun port(): Int = server?.localPort ?: 0
 
@@ -47,9 +52,9 @@ object AdProxy {
     fun page(host: String) { val h = host.lowercase(); pages[h] = System.currentTimeMillis() + PAGE_HOLD; marks.remove(h) }
 
     /** Returns false when the host is being opened as a page, so the caller blocks the request another way. */
-    fun mark(host: String): Boolean { val h = host.lowercase(); if (isPage(h)) return false; marks[h] = System.currentTimeMillis() + HOLD; return true }
+    fun mark(host: String): Boolean { val h = host.lowercase(); if (isPage(h)) return false; marks[h] = System.currentTimeMillis() + HOLD; drop(h); return true }
     /** For a host the person blocked on purpose. */
-    fun markHard(host: String) { marks[host.lowercase()] = System.currentTimeMillis() + HOLD; pages.remove(host.lowercase()) }
+    fun markHard(host: String) { val h = host.lowercase(); marks[h] = System.currentTimeMillis() + HOLD; pages.remove(h); drop(h) }
     fun unmark(host: String) { marks.remove(host.lowercase()) }
     fun clearMarks() { marks.clear() }
 
@@ -97,6 +102,7 @@ object AdProxy {
         try { server?.close() } catch (e: Throwable) { }
         server = null
         marks.clear()
+        live.clear()
     }
 
     /** Tries every address a site has, IPv4 first, a few seconds each. A VPN often has no IPv6 route or drops one address of a busy site, and a single try would fail the whole page. */
@@ -164,6 +170,7 @@ object AdProxy {
                 c.close()
                 return
             }
+            live.getOrPut(host.lowercase()) { ConcurrentHashMap.newKeySet() }.add(c)
             val s = openUpstream(host, port)
             up = s
             val uin = s.getInputStream()
@@ -189,7 +196,7 @@ object AdProxy {
             pool.execute {
                 try { pipe(cin, uout) } catch (e: Throwable) { } finally { try { upSock.close() } catch (e: Throwable) { }; try { c.close() } catch (e: Throwable) { } }
             }
-            try { pipe(uin, cout) } catch (e: Throwable) { } finally { try { s.close() } catch (e: Throwable) { }; try { c.close() } catch (e: Throwable) { } }
+            try { pipe(uin, cout) } catch (e: Throwable) { } finally { try { s.close() } catch (e: Throwable) { }; try { c.close() } catch (e: Throwable) { }; live[host.lowercase()]?.remove(c) }
         } catch (e: Throwable) {
             try { up?.close() } catch (x: Throwable) { }
             try { c.close() } catch (x: Throwable) { }

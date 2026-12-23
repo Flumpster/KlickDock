@@ -39,6 +39,13 @@ window.KD = {
   },
   isSaved(url){ return !!findByUrl(url); },
   saveInfo(url){ const l = findByUrl(url); return !l ? "none:" : (l.later ? "later:" : "saved:") + l.id; },
+  // The browser's Bookmarks list: the saved links by folder, private folder left out.
+  bookmarks(){
+    const mine = db.links.filter(l => !isPrivLink(l)), row = l => [l.url, (l.title || domain(l.url) || l.url).slice(0, 160)];
+    const out = folderTree().filter(x => x.f.id !== PRIV).map(x => ({ n: x.f.name, l: mine.filter(l => fids(l).includes(x.f.id)).map(row) }));
+    out.push({ n: "No folder", l: mine.filter(l => !fids(l).some(folderById)).map(row) });
+    return JSON.stringify(out.filter(g => g.l.length));
+  },
   saveState(url){ const l = findByUrl(url); return !l ? "none" : l.later ? "later" : "saved"; },
   removeLater(url){ const l = findByUrl(url); if (!l) return "bad"; l.later = false; persist(); render(); return "ok"; },
   // A link saved from a private tab goes into the private folder, even while that folder is locked.

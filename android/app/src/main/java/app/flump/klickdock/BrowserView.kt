@@ -160,6 +160,13 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private var starFor = ""
     private lateinit var closeTabBtn: ImageButton
     private var sideTabs = false
+    private var railTall = 0
+    private val closedUrls = ArrayList<String>()
+    private val findBar = LinearLayout(act)
+    private val findBox = EditText(act)
+    private val findCount = TextView(act)
+    private val findBtns = ArrayList<ImageButton>()
+    private var findWeb: WebView? = null
     /** A selection handle shaped like a drop, in the accent colour. [hot] is where along its width the point sits, which is where Android puts it under the text. */
     private inner class DropHandle(private val hot: Float) : android.graphics.drawable.Drawable() {
         private val r = dp(9).toFloat()
@@ -281,19 +288,18 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         wipePrivateProfile(0)   // anything a private session left behind when the app was closed
     }
 
-    /** When the on-screen keyboard shrinks the window, the side buttons keep the place they had instead of riding up above the keyboard. */
+    /** The side rail has a fixed height, so the on-screen keyboard shrinking the window can't move its buttons, not even for one frame. */
     private fun keepRailWhenKeyboardOpens() {
-        var tallest = 0
         var lastW = 0
         shell.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
             val w = right - left
             val h = bottom - top
-            val lp = railBox.layoutParams
-            val locked = lp.height != ViewGroup.LayoutParams.MATCH_PARENT
-            if (w != lastW) { lastW = w; tallest = 0 }   // turned the screen or changed the layout: start again
-            if (h > tallest) tallest = h
-            if (!locked && tallest - h > dp(120)) { lp.height = tallest; railBox.post { railBox.layoutParams = lp } }
-            else if (locked && tallest - h <= dp(40)) { lp.height = ViewGroup.LayoutParams.MATCH_PARENT; railBox.post { railBox.layoutParams = lp } }
+            if (w != lastW) { lastW = w; railTall = 0 }   // turned the screen or changed the layout: start again
+            // it grows with the window and follows small changes (system bars). A big drop is the keyboard and is ignored
+            if (h > railTall || railTall - h <= dp(120)) railTall = h
+            val lp = railBox.layoutParams as? LinearLayout.LayoutParams ?: return@addOnLayoutChangeListener
+            val want = railTall - lp.bottomMargin
+            if (want > 0 && lp.height != want) { lp.height = want; railBox.post { railBox.layoutParams = lp } }
         }
     }
 
@@ -307,6 +313,23 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         b.setPadding(dp(10), dp(10), dp(10), dp(10))
         b.setOnClickListener { onClick() }
         return b
+    }
+
+    /** A close button still works when the finger slides a little. The tab strip would otherwise take the touch over and drop the tap. A real swipe away hands it back. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun forgivingTap(b: View) {
+        var away = false
+        b.setOnTouchListener { v, e ->
+            val room = dp(28).toFloat()
+            val inside = e.x > -room && e.y > -room && e.x < v.width + room && e.y < v.height + room
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { away = false; v.parent?.requestDisallowInterceptTouchEvent(true); v.drawableHotspotChanged(e.x, e.y); v.isPressed = true }
+                MotionEvent.ACTION_MOVE -> if (!away && !inside) { away = true; v.isPressed = false; v.parent?.requestDisallowInterceptTouchEvent(false) }
+                MotionEvent.ACTION_UP -> { val hit = !away && inside; v.isPressed = false; if (hit) v.performClick() }
+                MotionEvent.ACTION_CANCEL -> v.isPressed = false
+            }
+            true
+        }
     }
 
     private fun buildUi() {
@@ -340,6 +363,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         closeBtn.visibility = View.GONE
         // side layout: closes the current tab, sits at the bottom of the rail above the app icon
         closeTabBtn = icon(R.drawable.ic_close, "Close this tab") { current?.let { closeTab(it) } }
+        forgivingTap(closeTabBtn)
         // voice search, shown while the address bar is active, like Firefox
         micBtn = icon(R.drawable.ic_mic, "Search by voice") { act.listen() }
         micBtn.visibility = View.GONE
@@ -452,6 +476,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         topRow.addView(strip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         column.addView(topRow, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)))   // tabs on top, the address bar under them
 
+        buildFindBar()
         progress.max = 100
         progress.visibility = View.INVISIBLE
         progress.isIndeterminate = false
@@ -537,6 +562,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             maskBtn.background = lit
             maskBtn.setColorFilter(if (light) 0xFFFFFFFF.toInt() else 0xFF1D1630.toInt())
         }
+        styleFind()
         address.setTextColor(inkC)
         address.setHintTextColor(mutedC)
         val box = GradientDrawable()
@@ -561,6 +587,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     /** In full screen there is no status bar above the tabs, so they get a little room of their own. */
     fun updateTopGap() {
         val g = if (act.libFull) dp(3) else 0
+        if (sideMode() && railBox.paddingTop != g) railBox.setPadding(0, g, 0, dp(12))
         if (topRow.paddingTop == g) return
         topRow.setPadding(0, g, 0, 0)
         (topRow.layoutParams as? LinearLayout.LayoutParams)?.let { it.height = dp(42) + g; topRow.layoutParams = it }
@@ -610,6 +637,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     fun hide() {
+        closeFind()
         hideAf()
         hideSuggest()
         address.clearFocus()
@@ -642,7 +670,40 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             last = ex ?: addTab(u, false)
         }
         show()
-        last?.let { select(it) }
+        last?.let { sel ->
+            select(sel)
+            // the tab on screen loads first, the others follow behind it one at a time
+            bgQueue.clear()
+            urls.forEach { u -> tabs.firstOrNull { it.url == u && it !== sel && !it.loaded }?.let { if (!bgQueue.contains(it)) bgQueue.add(it) } }
+            bgWait = sel
+            removeCallbacks(bgTimeout); postDelayed(bgTimeout, 20000)
+        }
+    }
+
+    private val bgQueue = ArrayList<Tab>()
+    private var bgWait: Tab? = null
+    private val bgTimeout = Runnable { bgNext() }
+
+    private fun bgNext() {
+        removeCallbacks(bgTimeout)
+        bgWait = null
+        while (bgQueue.isNotEmpty()) {
+            val t = bgQueue.removeAt(0)
+            if (t.loaded || !(normalTabs.contains(t) || privateTabs.contains(t))) continue
+            bgWait = t
+            // invisible rather than gone, so the page is laid out at its real size while it loads
+            if (t !== current && tabs.contains(t)) t.web.visibility = View.INVISIBLE
+            loadIfNeeded(t)
+            postDelayed(bgTimeout, 20000)
+            return
+        }
+    }
+
+    private fun bgDone(t: Tab) {
+        if (t !== bgWait) return
+        bgWait = null
+        removeCallbacks(bgTimeout)
+        postDelayed(bgTimeout, 300)
     }
 
     private fun newTab() {
@@ -659,6 +720,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     @Volatile private var adsOn = prefs.getBoolean("adblock", true)
     @Volatile private var adsOff: Set<String> = prefs.getStringSet("adoff", emptySet()) ?: emptySet()
     init { QueryLog.init(act); if (adsOn) { AdBlock.start(act); AdProxy.start(act) } }
+    // pages and scripts already saved are shown without asking the blocker again, so the cache is emptied when the rules change
+    init { AdBlock.onChanged = { android.os.Handler(android.os.Looper.getMainLooper()).post { try { tabs.firstOrNull()?.web?.clearCache(true) } catch (e: Exception) { } } } }
     fun adblockOn(): Boolean = adsOn
     fun setAdblock(on: Boolean) { adsOn = on; prefs.edit().putBoolean("adblock", on).apply(); if (on) { AdBlock.start(act); AdProxy.start(act) } else AdProxy.stop() }
     // sites the person turned blocking off for in private tabs. Kept in memory only and gone when private mode ends.
@@ -769,6 +832,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     /** Desktop mode: the page is laid out 1280 wide, the way a desktop browser would. Only the top page of a tab in desktop mode, never the frames inside it. */
     private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var fix=function(){var h=document.head||document.documentElement;if(!h)return;var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';h.appendChild(m)}if(m.content!=='width=1280')m.content='width=1280'};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});setTimeout(function(){o.disconnect()},8000)}catch(e){}})();"
     private val CHROME_JS = "try{if(!window.chrome)window.chrome={app:{isInstalled:false},runtime:{}}}catch(e){}"
+    // A blocked address on a site that is otherwise allowed can't go through the proxy, and the empty reply counts as loaded to a fetch, so the fetch itself is failed here
+    private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop)return;function bad(u){try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
     private val AD_JS = "(function(){try{if(!location.hostname)return;function go(){if(document.getElementById('kd-ab'))return;var c=window.kdab?kdab.css(location.hostname):'';if(!c)return;var s=document.createElement('style');s.id='kd-ab';s.textContent=c;document.documentElement.appendChild(s)}if(document.documentElement)go();else{var o=new MutationObserver(function(){if(document.documentElement){o.disconnect();go()}});o.observe(document,{childList:true})}}catch(e){}})();"
 
     /** The page sees the same user agent Chrome sends: no "wv", no Version/4.0, the frozen device part and a Chrome/NNN.0.0.0 version. */
@@ -878,6 +943,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             @JavascriptInterface
             fun fp(host: String): Boolean = Shield.fpOn && !humanCheckHost(host)
             @JavascriptInterface
+            fun stop(page: String, host: String, path: String): Boolean = adsOn && !humanCheckHost(page) && !siteOff(page, t.priv) && AdBlock.pagePathBlocked(act, host, path)
+            @JavascriptInterface
             fun proc(host: String): String = if (adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)) AdBlock.proc(host) else "[]"
             @JavascriptInterface
             fun wall(host: String): Boolean = adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)
@@ -893,6 +960,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, "try{delete window.kdab;delete window.kdpw}catch(e){}", setOf("https://challenges.cloudflare.com", "https://*.hcaptcha.com")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, AF_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, AD_JS, setOf("*")) } catch (e: Exception) { }
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PATH_JS, setOf("*")) } catch (e: Exception) { }
         // uBlock Origin style scriptlets run before the page's own scripts
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ScriptletJs.JS, setOf("*")) } catch (e: Exception) { }
         // walls that say "ads blocker detected" are taken off the page by what they say, whatever their class names are
@@ -956,6 +1024,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     private fun select(t: Tab) {
+        if (t !== current) closeFind()
         hideAf()
         current?.let { if (it !== t) snap(it) }
         t.shot?.recycle(); t.shot = null   // the tab you are on is drawn live, its saved picture isn't needed
@@ -980,7 +1049,29 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (chip == null || !chip.isAttachedToWindow) { closeTabNow(t); return }
         t.closing = true
         chip.animate().cancel()
-        chip.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(150).withEndAction { closeTabNow(t) }.start()
+        val lp = chip.layoutParams as? LinearLayout.LayoutParams ?: run { closeTabNow(t); return }
+        val side = sideMode()
+        val from = if (side) chip.height else chip.width
+        val m1 = if (side) lp.topMargin else lp.leftMargin
+        val m2 = if (side) lp.bottomMargin else lp.rightMargin
+        // the title keeps its width while the tab narrows, so it is wiped away instead of being re-cut on every frame
+        if (!side) t.label?.let { l -> l.layoutParams = l.layoutParams.also { it.width = l.width } }
+        // the tab's own space closes up as it fades, so the tabs beside it glide into place with no jump
+        val a = android.animation.ValueAnimator.ofFloat(1f, 0f)
+        a.duration = 220
+        a.interpolator = android.view.animation.DecelerateInterpolator(1.5f)
+        a.addUpdateListener {
+            val f = it.animatedValue as Float
+            val size = (from * f).toInt().coerceAtLeast(1)
+            if (side) { lp.height = size; lp.topMargin = (m1 * f).toInt(); lp.bottomMargin = (m2 * f).toInt() }
+            else { lp.width = size; lp.leftMargin = (m1 * f).toInt(); lp.rightMargin = (m2 * f).toInt() }
+            chip.layoutParams = lp
+            chip.alpha = (f * 1.6f - 0.6f).coerceIn(0f, 1f)
+        }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(x: android.animation.Animator) { closeTabNow(t) }
+        })
+        a.start()
     }
 
     // ---------- pop-up tabs ----------
@@ -1046,7 +1137,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val i = tabs.indexOf(t)
         if (i < 0) return
         val wasCurrent = current === t
+        if (!quiet && !t.priv && t.url.startsWith("http")) { closedUrls.add(t.url); if (closedUrls.size > 20) closedUrls.removeAt(0) }
         tabs.removeAt(i)
+        if (t === bgWait) post(bgTimeout)
         content.removeView(t.web)
         t.web.stopLoading()
         t.web.destroy()
@@ -1063,7 +1156,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             select(tabs[minOf(i, tabs.size - 1)])
             // the page behind dips and comes back, so the change is seen
             content.animate().cancel()
-            content.alpha = 0.25f
+            content.alpha = 0.6f
             content.animate().alpha(1f).setDuration(180).start()
         } else redrawChips()
         saveTabs()
@@ -1176,6 +1269,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         x.contentDescription = "Close tab"
         fx(x, 15)
         x.setOnClickListener { closeTab(t) }
+        forgivingTap(x)
         x.background = null
         chip.addView(x, LinearLayout.LayoutParams(dp(30), dp(30)))
         chip.setOnClickListener { select(t) }
@@ -1469,14 +1563,15 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn()); bar.addView(reloadBtn, btn())
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn()); bar.addView(moreBtn, btn())
-            railBox.setPadding(0, dp(12), 0, dp(12))
+            val gap = if (act.libFull) dp(3) else 0
+            railBox.setPadding(0, gap, 0, dp(12))   // the minimise button starts where it does with the tabs on top
             row.orientation = LinearLayout.VERTICAL
             row.gravity = Gravity.CENTER_HORIZONTAL
             row.setPadding(0, 0, 0, 0)
             rail.isVerticalScrollBarEnabled = false
             rail.isVerticalFadingEdgeEnabled = true
             rail.setFadingEdgeLength(dp(32))
-            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.bottomMargin = dp(8) })
+            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(48), dp(42)).also { it.bottomMargin = dp(8) })
             rail.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             railBox.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(44), dp(44)).also { it.topMargin = dp(8); it.gravity = Gravity.CENTER_HORIZONTAL })
@@ -1540,6 +1635,15 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (visSavePending) return
         visSavePending = true
         content.postDelayed({ visSavePending = false; prefs.edit().putString("visited", suggest.visitedJson()).apply() }, 5000)
+    }
+
+    private val history = History().also { it.load(prefs.getString("history", "") ?: "") }
+    private var histSavePending = false
+    private fun saveHistoryNow() { prefs.edit().putString("history", history.json()).apply() }
+    private fun saveHistorySoon() {
+        if (histSavePending) return
+        histSavePending = true
+        content.postDelayed({ histSavePending = false; saveHistoryNow() }, 5000)
     }
 
     private fun hideSuggest() { try { sugPw?.dismiss() } catch (e: Exception) { }; sugPw = null }
@@ -1821,6 +1925,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        railTall = 0
         applyTabLayout()
         for (r in ArrayList(resizers)) r()
     }
@@ -2160,8 +2265,197 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     fun handleBack() {
         if (customView != null) { leaveFullscreen(); return }
         if (address.hasFocus()) { address.clearFocus(); hideKeyboard(); return }
+        if (findBar.visibility == View.VISIBLE) { closeFind(); return }
         val t = current
         if (t != null && t.web.canGoBack()) t.web.goBack() else hide()
+    }
+
+    // ---------- find in page ----------
+
+    private fun buildFindBar() {
+        findBar.orientation = LinearLayout.HORIZONTAL
+        findBar.gravity = Gravity.CENTER_VERTICAL
+        findBar.setPadding(dp(8), dp(4), dp(4), dp(4))
+        findBar.visibility = View.GONE
+        findBox.setSingleLine(true)
+        findBox.hint = "Find in page"
+        findBox.textSize = 15f
+        findBox.setPadding(dp(14), 0, dp(14), 0)
+        findBox.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        findBox.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        findBox.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) { }
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString() ?: ""
+                if (q.isEmpty()) { findWeb?.clearMatches(); findCount.text = "" } else findWeb?.findAllAsync(q)
+            }
+        })
+        findBox.setOnEditorActionListener { _, _, ev -> if (ev == null || ev.action == KeyEvent.ACTION_DOWN) findWeb?.findNext(true); true }
+        findBar.addView(findBox, LinearLayout.LayoutParams(0, dp(40), 1f))
+        findCount.textSize = 13f
+        findCount.gravity = Gravity.CENTER
+        findCount.minWidth = dp(52)
+        findBar.addView(findCount, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val up = icon(R.drawable.ic_down, "Previous match") { findWeb?.findNext(false) }
+        up.rotation = 180f
+        val down = icon(R.drawable.ic_down, "Next match") { findWeb?.findNext(true) }
+        val shut = icon(R.drawable.ic_close, "Close find") { closeFind() }
+        listOf(up, down, shut).forEach { findBtns.add(it); findBar.addView(it, LinearLayout.LayoutParams(dp(44), dp(44))) }
+        column.addView(findBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun styleFind() {
+        findBar.setBackgroundColor(barC)
+        findBox.setTextColor(inkC); findBox.setHintTextColor(mutedC)
+        findBox.background = GradientDrawable().also { it.cornerRadius = dp(20).toFloat(); it.setColor(chipC); it.setStroke(dp(1), lineC) }
+        findCount.setTextColor(mutedC)
+        findBtns.forEach { it.setColorFilter(inkC); it.background = ripple(0) }
+    }
+
+    private fun openFind() {
+        val w = current?.web ?: return
+        findWeb = w
+        w.setFindListener { at, n, done -> if (done) findCount.text = if (findBox.text.isEmpty()) "" else if (n == 0) "0/0" else (at + 1).toString() + "/" + n }
+        styleFind()
+        findBar.visibility = View.VISIBLE
+        findBox.setText("")
+        findBox.requestFocus()
+        findBox.post { (act.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(findBox, 0) }
+    }
+
+    private fun closeFind() {
+        if (findBar.visibility != View.VISIBLE) return
+        findWeb?.let { try { it.clearMatches(); it.setFindListener(null) } catch (e: Exception) { } }
+        findWeb = null
+        hideKeyboard()
+        findBox.clearFocus()
+        findBar.visibility = View.GONE
+    }
+
+    private fun printPage(t: Tab) {
+        try {
+            val name = t.title.ifEmpty { hostOf(t.url) }.ifEmpty { "Page" }.take(80)
+            (act.getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager).print(name, t.web.createPrintDocumentAdapter(name), android.print.PrintAttributes.Builder().build())
+        } catch (e: Exception) { flash("Printing isn\u2019t available here") }
+    }
+
+    private fun reopenClosed() {
+        if (closedUrls.isEmpty()) return
+        if (tabs.size >= maxTabs) { act.toast("Too many tabs open. Close a few first."); return }
+        select(addTab(closedUrls.removeAt(closedUrls.size - 1), false))
+    }
+
+    // ---------- bookmarks and history ----------
+
+    private fun showPlaces(startHistory: Boolean) {
+        act.bookmarks { json -> placesSheet(startHistory, json) }
+    }
+
+    private fun placesSheet(startHistory: Boolean, bookmarks: String) {
+        val ctx = ContextThemeWrapper(act, dialogThemeRes)
+        val body = LinearLayout(ctx)
+        body.orientation = LinearLayout.VERTICAL
+        var onHistory = startHistory
+        var shown = 100
+        var dlg: android.app.Dialog? = null
+        val tabsRow = LinearLayout(ctx)
+        tabsRow.orientation = LinearLayout.HORIZONTAL
+        val find = field(ctx, "Search")
+        val list = LinearLayout(ctx)
+        list.orientation = LinearLayout.VERTICAL
+
+        fun entry(url: String, title: String, sub: String, remove: (() -> Unit)?): View {
+            val r = LinearLayout(ctx)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(dp(8), dp(7), dp(2), dp(7))
+            r.background = softRipple()
+            val host = hostOf(url)
+            val hue = hueByUrl[url] ?: hueByHost[host] ?: (((host.hashCode() % 360) + 360) % 360f)
+            r.addView(avatar(ctx, (host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase(), Color.HSVToColor(floatArrayOf(hue, if (light) 0.71f else 0.60f, if (light) 0.59f else 0.75f))), LinearLayout.LayoutParams(dp(36), dp(36)).also { it.rightMargin = dp(12) })
+            val c = LinearLayout(ctx)
+            c.orientation = LinearLayout.VERTICAL
+            val a = txt(ctx, title.ifBlank { host }, 15f, inkC); a.maxLines = 1; a.ellipsize = TextUtils.TruncateAt.END
+            val b = txt(ctx, sub, 12.5f, mutedC); b.maxLines = 1; b.ellipsize = TextUtils.TruncateAt.END
+            c.addView(a); c.addView(b)
+            r.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (remove != null) {
+                val x = ImageButton(ctx)
+                x.setImageResource(R.drawable.ic_close); x.setColorFilter(mutedC); x.background = softRipple()
+                x.setPadding(dp(11), dp(11), dp(11), dp(11)); x.scaleType = ImageView.ScaleType.FIT_CENTER
+                x.contentDescription = "Remove from history"
+                x.setOnClickListener { remove() }
+                r.addView(x, LinearLayout.LayoutParams(dp(40), dp(40)))
+            }
+            r.setOnClickListener { dlg?.dismiss(); go(url) }
+            r.setOnLongClickListener { dlg?.dismiss(); if (tabs.size < maxTabs) select(addTab(url, false)) else act.toast("Too many tabs open. Close a few first."); true }
+            return r
+        }
+
+        fun fill() {
+            list.removeAllViews()
+            val words = find.text.toString().lowercase().trim().split(' ').filter { it.isNotEmpty() }
+            fun hit(url: String, title: String): Boolean { val h = (url + " " + title).lowercase(); return words.all { h.contains(it) } }
+            var n = 0
+            var more = false
+            if (onHistory) {
+                val day = java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.UK)
+                val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK)
+                val today = day.format(java.util.Date())
+                val yesterday = day.format(java.util.Date(System.currentTimeMillis() - 86400000L))
+                var last = ""
+                for (e in history.all()) {
+                    if (!hit(e.url, e.title)) continue
+                    if (n >= shown) { more = true; break }
+                    val d = day.format(java.util.Date(e.time))
+                    if (d != last) { last = d; list.addView(section(ctx, if (d == today) "Today" else if (d == yesterday) "Yesterday" else d)) }
+                    list.addView(entry(e.url, e.title, clock.format(java.util.Date(e.time)) + "  \u00b7  " + hostOf(e.url)) { history.remove(e); saveHistoryNow(); fill() })
+                    n++
+                }
+            } else {
+                try {
+                    val groups = JSONArray(bookmarks)
+                    var i = 0
+                    while (i < groups.length() && !more) {
+                        val g = groups.getJSONObject(i++)
+                        val l = g.getJSONArray("l")
+                        var headed = false
+                        for (j in 0 until l.length()) {
+                            val e = l.getJSONArray(j)
+                            val url = e.getString(0); val title = e.optString(1)
+                            if (!hit(url, title)) continue
+                            if (n >= shown) { more = true; break }
+                            if (!headed) { headed = true; list.addView(section(ctx, g.optString("n"))) }
+                            list.addView(entry(url, title, hostOf(url), null))
+                            n++
+                        }
+                    }
+                } catch (e: Exception) { }
+            }
+            if (n == 0) list.addView(txt(ctx, if (words.isNotEmpty()) "Nothing matches." else if (onHistory) "No history yet." else "No saved links yet. Tap the star in the address bar to save a page.", 14f, mutedC).also { it.setPadding(dp(4), dp(14), dp(4), dp(14)) })
+            if (more) list.addView(pill(ctx, "Show more", false, true) { shown += 100; fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
+            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { history.clear(); suggest.clearVisited(); closedUrls.clear(); prefs.edit().remove("visited").remove("history").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
+        }
+
+        fun drawTabs() {
+            tabsRow.removeAllViews()
+            listOf("Bookmarks" to false, "History" to true).forEach { (label, h) ->
+                tabsRow.addView(chip(ctx, label, onHistory == h) { onHistory = h; shown = 100; drawTabs(); fill() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { if (h) it.leftMargin = dp(8) })
+            }
+        }
+
+        find.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) { }
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
+            override fun afterTextChanged(s: android.text.Editable?) { shown = 100; fill() }
+        })
+        body.addView(tabsRow)
+        body.addView(find, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(10); it.bottomMargin = dp(4) })
+        body.addView(list)
+        drawTabs()
+        fill()
+        dlg = sheet(ctx, "Library", "Tap to open, hold for a new tab", body, null, true)
     }
 
     // ---------- menu ----------
@@ -2421,9 +2715,16 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (state == "later") items.add(MItem("Remove from reading list") { act.removeLater(url) })
             else items.add(MItem("Read later in KlickDock", null, hasPage) { act.saveToDock(url, t.title, true) })
         }
-        items.add(MItem("Copy link", null, hasPage) { act.copyText(shareUrl) })
+        items.add(MItem("Find in page", null, hasPage) { openFind() })
         if (resources.configuration.screenWidthDp < 600) items.add(MItem("Share", null, hasPage) { act.shareText(shareUrl, t.title) })
-        items.add(MItem("Open in external browser", null, hasPage) { act.openExternal(url, false) })
+        items.add(MItem("Print or save as PDF", null, hasPage) { printPage(t) })
+        items.add(MItem("# Browse") { })
+        if (!priv) {
+            items.add(MItem("Bookmarks") { showPlaces(false) })
+            items.add(MItem("History") { showPlaces(true) })
+            items.add(MItem("Reopen closed tab", null, closedUrls.isNotEmpty()) { reopenClosed() })
+        }
+        items.add(MItem("New tab") { newTab() })
         items.add(MItem("# Protection") { })
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page") { showShield(t) })
         if (adsOn) {
@@ -2521,8 +2822,13 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (request.isForMainFrame) {
                 if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = "" }
                 t.blocked = 0   // a new page starts here, ahead of every request it makes, so the page count can't be wiped late by the page-started callback
-                request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv) QueryLog.add(it.lowercase(), "", false) }   // opening a site as a page always works
+                request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
                 if (t.popupFrom != null && popupCheck(t, request.url.toString())) return blockedResponse(request, true)
+                val ph = request.url.host ?: ""
+                if (adsOn && !siteOff(ph, t.priv) && AdBlock.pagePathBlocked(act, ph, request.url.path ?: "")) {
+                    val page = "<!doctype html><meta name=viewport content='width=device-width'><title>Blocked by Shields</title><body style='font-family:sans-serif;background:#111;color:#eee;padding:32px'><h2>Blocked by Shields</h2><p>The KlickDock list blocks this address.</p>"
+                    return WebResourceResponse("text/html", "utf-8", page.byteInputStream())
+                }
                 return null
             }
             if (!adsOn) return null
@@ -2534,7 +2840,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             val page = AdEngine.hostOf(t.url)
             if (page.isNotEmpty() && siteOff(page, t.priv)) return null
             val isBlocked = AdBlock.shouldBlock(u, page, reqType(request))
-            if (!t.priv) QueryLog.add((request.url.host ?: "").lowercase(), page, isBlocked)
+            if (!t.priv) QueryLog.add((request.url.host ?: "").lowercase(), page, isBlocked, u)
             if (!isBlocked) return null
             t.blocked++
             Shield.count(Shield.ADS)
@@ -2563,7 +2869,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             t.painted = false; view.tag = bgC; view.setBackgroundColor(bgC)
-            if (t === current) hideAf()
+            if (t === current) { hideAf(); closeFind() }
             t.lastGood = System.currentTimeMillis()
             if (!url.startsWith("data:") && !url.startsWith("about:")) {
                 // the tab keeps its name while a page on the same site loads, so the chip doesn't flick to the address and back
@@ -2590,11 +2896,16 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (url.startsWith("http")) view.postDelayed({ if (t.pageLang == null && t.url.isNotEmpty()) readPageLang(t, view, url) }, 2500)   // pages that fill in their text late
             if (!url.startsWith("data:") && !url.startsWith("about:")) { t.url = url; t.retries = 0 }
             if (!t.priv && (url.startsWith("http://") || url.startsWith("https://"))) { suggest.visit(url, view.title ?: ""); saveVisitedSoon() }
+            bgDone(t)
             if (t === current) { showAddress(); updateNav(); refreshStar() }   // the star is checked again once the page has loaded
             saveTabs()
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            if (!isReload && !t.priv && !t.errorShown && (t.popupFrom == null || t.popupShown) && (url.startsWith("http://") || url.startsWith("https://"))) {
+                history.add(url, if (view.url == url) t.title else "")
+                saveHistorySoon()
+            }
             if (t === current) updateNav()
         }
 
@@ -2922,6 +3233,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (t.title.isNotEmpty() && (title.startsWith("http") || title == hostOf(t.url))) return   // a page's own address used as a title is only a stop on the way
             // a title that changes again within a moment is only a stop on the way, so the chip waits for it to settle
             t.pendingTitle = title
+            val at = view.url
+            if (!t.priv && at != null) { history.retitle(at, title); saveHistorySoon() }
             view.postDelayed({ if (t.pendingTitle == title && !t.closing && t.title != title) { t.title = title; redrawChips() } }, if (t.title.isEmpty()) 0 else 450)
         }
 
@@ -3197,7 +3510,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     private val LIST_COLORS = mapOf(
-        "EasyList" to 0xFF6EA8FF, "EasyPrivacy" to 0xFF4DD2C6, "HaGeZi Light" to 0xFFB48CFF, "uBlock Origin filters" to 0xFFFF8A5C,
+        "EasyList" to 0xFF6EA8FF, "EasyPrivacy" to 0xFF4DD2C6, "HaGeZi Pro" to 0xFFB48CFF, "uBlock Origin filters" to 0xFFFF8A5C,
         "uBlock Origin privacy" to 0xFFE6E36A, "Peter Lowe's ad servers" to 0xFF7AD7FF, "HaGeZi Amazon trackers" to 0xFFFF7EB6,
         "Anti-adblock filters" to 0xFFC0C6D4, "uBlock Origin badware" to 0xFFFF6B6B, "uBlock Origin unbreak" to 0xFF9FE870,
         "uBlock Origin quick fixes" to 0xFFFFC9A0, "uBlock Origin annoyances" to 0xFFE36BFF, "uBlock Origin cookie notices" to 0xFF8C9BFF,
@@ -3352,7 +3665,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val tabScroll = android.widget.HorizontalScrollView(ctx)
         tabScroll.isHorizontalScrollBarEnabled = false
         val tabs = LinearLayout(ctx); tabs.orientation = LinearLayout.HORIZONTAL
-        tabs.setPadding(dp(if ((maxOf(resources.displayMetrics.widthPixels, 1) / resources.displayMetrics.density) < 600) 16 else 20), dp(6), dp(20), dp(12))
+        tabs.setPadding(dp(if ((maxOf(resources.displayMetrics.widthPixels, 1) / resources.displayMetrics.density) < 600) 16 else 20), dp(11), dp(20), dp(7))
         tabScroll.addView(tabs)
         root.addView(tabScroll)
         root.addView(divider(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
@@ -3412,11 +3725,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val dm = resources.displayMetrics
             val winDp = (maxOf(dm.widthPixels, 1) / dm.density).toInt()
             val hgt = filtersHeight()
-            dockWindow(dlg.window, sheetC, if (winDp >= 600) dp(minOf(winDp - 48, 520)) else dm.widthPixels, hgt)
+            dockWindow(dlg.window, sheetC, if (winDp >= 600) dp(minOf(winDp - 32, 600)) else dm.widthPixels, hgt)
         }
         val keepOnDismiss = resizers.last()
         dlg.setOnDismissListener { resizers.remove(keepOnDismiss); flashFn = null; onClosed() }
-        dockWindow(dlg.window, sheetC, if ((maxOf(resources.displayMetrics.widthPixels, 1) / resources.displayMetrics.density) >= 600) dp(520) else resources.displayMetrics.widthPixels, filtersHeight())
+        dockWindow(dlg.window, sheetC, if ((maxOf(resources.displayMetrics.widthPixels, 1) / resources.displayMetrics.density) >= 600) dp(minOf((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 32, 600)) else resources.displayMetrics.widthPixels, filtersHeight())
         slideIn(dlg.window)
     }
 
@@ -3931,6 +4244,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         })
         drawChips(); fill()
         outer.addView(listBox)
+        outer.addView(pill(ctx, "Export log", false) {
+            if (QueryLog.list().isEmpty()) flash("Nothing to export yet")
+            else act.saveTextFile("KlickDock-query-log.txt", QueryLog.export())
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12); it.gravity = Gravity.CENTER_HORIZONTAL })
         return outer
     }
 
@@ -4321,7 +4638,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 dl = it
                 shieldDlg = it
                 it.show(); themeDialog(it)
-                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(520) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window); it.window?.decorView?.post { val h = it.window?.decorView?.height ?: 0; if (h > 0) { panelH = h; panelHKey = screenKey() } } }
+                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window); it.window?.decorView?.post { val h = it.window?.decorView?.height ?: 0; if (h > 0) { panelH = h; panelHKey = screenKey() } } }
                 // the columns depend on the screen shape, so a rotation builds the panel again
                 val sz = { if (flashFn == null) { resizers.clear(); it.window?.setWindowAnimations(0); it.dismiss(); showShield(t) } }
                 resizers.add(sz)
@@ -4568,7 +4885,7 @@ else setv(ae,c);
 
     private fun showClearData() {
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
-        val items = arrayOf("Cookies and site data", "Cache", "Back and forward history", "Shield statistics", "Query log")
+        val items = arrayOf("Cookies and site data", "Cache", "Browsing history", "Shield statistics", "Query log")
         val on = booleanArrayOf(true, true, false, false, false)
         AlertDialog.Builder(ctx).setTitle("Clear browsing data")
             .setMultiChoiceItems(items, on) { _, i, v -> on[i] = v }
@@ -4579,7 +4896,7 @@ else setv(ae,c);
                     WebStorage.getInstance().deleteAllData()
                 }
                 if (on[1]) (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
-                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; suggest.clearVisited(); prefs.edit().remove("visited").apply() }
+                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; suggest.clearVisited(); history.clear(); closedUrls.clear(); prefs.edit().remove("visited").remove("history").apply() }
                 if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
                 if (on[4]) QueryLog.clear()
                 act.toast("Browsing data cleared")
@@ -4641,6 +4958,7 @@ else setv(ae,c);
         (normalTabs + privateTabs).forEach { it.web.onPause() }
         CookieManager.getInstance().flush()
         saveTabs()
+        saveHistoryNow()
     }
 
     fun onResume() { if (isOpen) current?.web?.onResume() }

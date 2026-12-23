@@ -13,7 +13,7 @@ import org.json.JSONObject
  * The totals and the busiest hosts behind the statistics are kept for the last day as plain counts, one set for each hour.
  */
 object QueryLog {
-    class Entry(val host: String, val page: String, var blocked: Boolean, var time: Long, var count: Int)
+    class Entry(val host: String, val page: String, var blocked: Boolean, var time: Long, var count: Int) { val urls = LinkedHashSet<String>() }
     class Stats(val total: Long, val blocked: Long, val perHourTotal: LongArray, val perHourBlocked: LongArray)
 
     private const val MAX = 1000
@@ -47,7 +47,7 @@ object QueryLog {
         return m
     }
 
-    @Synchronized fun add(host: String, page: String, blocked: Boolean) {
+    @Synchronized fun add(host: String, page: String, blocked: Boolean, url: String = "") {
         if (host.isEmpty()) return
         val now = System.currentTimeMillis()
         val h = hourNow()
@@ -57,6 +57,8 @@ object QueryLog {
         for (e in items) { if (i++ >= 25) break; if (e.blocked == blocked && e.host == host && e.page == page) { found = e; break } }
         if (found != null) { found.count++; found.time = now; items.remove(found); items.addFirst(found) }
         else { items.addFirst(Entry(host, page, blocked, now, 1)); while (items.size > MAX) items.removeLast() }
+        // a few of the addresses behind the row, only for the exported log
+        items.first().urls.let { if (url.isNotEmpty() && it.size < 10) it.add(url.take(500)) }
         val a = cur[host]
         if (a != null) { a[0]++; if (blocked) a[1]++; hostsDirty = true }
         else if (cur.size < HOST_CAP) { cur[host] = intArrayOf(1, if (blocked) 1 else 0); hostsDirty = true }
@@ -68,6 +70,20 @@ object QueryLog {
     @Synchronized fun list(): List<Entry> = items.toList()
 
     @Synchronized fun clear() { items.clear() }
+
+    /** The whole log as text, newest first, with the addresses that were asked for. */
+    @Synchronized fun export(): String {
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.UK)
+        val sb = StringBuilder("KlickDock query log, " + fmt.format(java.util.Date()) + "\n\n")
+        for (e in items) {
+            sb.append(fmt.format(java.util.Date(e.time))).append(if (e.blocked) "  BLOCKED  " else "  allowed  ").append(e.host)
+            sb.append("  x").append(e.count)
+            if (e.page.isNotEmpty()) sb.append("  on ").append(e.page)
+            sb.append('\n')
+            for (u in e.urls) sb.append("    ").append(u).append('\n')
+        }
+        return sb.toString()
+    }
 
     /** Wipes the saved hourly counts and top sites behind the Statistics tab. The list in the Query log tab is left alone. */
     @Synchronized fun resetStats() {
