@@ -124,6 +124,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var pendingTitle: String? = null
         // the address a page load started from, before any redirect. A retry starts again from here, like typing it in again does
         @Volatile var firstUrl = ""
+        @Volatile var httpFail = false   // the page itself answered with an error, such as 404
         var failedUrl = ""   // the address the site answered with an error, so it isn't counted as a page that works
     }
 
@@ -3054,7 +3055,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             if (request.isForMainFrame) {
-                if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = "" }
+                if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false }
                 t.blocked = 0   // a new page starts here, ahead of every request it makes, so the page count can't be wiped late by the page-started callback
                 request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
                 if (t.popupFrom != null && popupCheck(t, request.url.toString())) return blockedResponse(request, true)
@@ -3125,7 +3126,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (url.startsWith("http")) readPageLang(t, view, url)
             if (url.startsWith("http")) view.postDelayed({ if (t.pageLang == null && t.url.isNotEmpty()) readPageLang(t, view, url) }, 2500)   // pages that fill in their text late
             if (!url.startsWith("data:") && !url.startsWith("about:")) { t.url = url; t.retries = 0 }
-            if (!t.errorShown && url != t.failedUrl && url.startsWith("http")) pageWorks(t, url)
+            if (!t.errorShown && !t.httpFail && url != t.failedUrl && url.startsWith("http")) view.postDelayed({
+                // a holding or "not found" page can answer as if all is well, so the page is read before a Dead mark comes off
+                if (view.url == url && !t.httpFail) view.evaluateJavascript(LinkProbe.JUNK_JS) { junk -> if (junk != "true") pageWorks(t, url) }
+            }, 1500)
             t.failedUrl = ""
             if (!t.priv && (url.startsWith("http://") || url.startsWith("https://"))) { suggest.visit(url, view.title ?: ""); saveVisitedSoon() }
             bgDone(t)
@@ -3184,7 +3188,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-            if (request.isForMainFrame) t.failedUrl = request.url.toString()
+            if (request.isForMainFrame) { t.failedUrl = request.url.toString(); t.httpFail = true }
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {

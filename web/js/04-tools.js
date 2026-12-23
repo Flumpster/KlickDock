@@ -379,12 +379,16 @@ async function webCheck(url){
   catch (e) { return { code: 0, err: "Couldn’t reach it" }; }
   finally { clearTimeout(timer); }
 }
+// These turn automated checks away or send them to a sign-in page, so only "not there" counts against them.
+const WALLED = /(^|\.)(facebook\.com|fb\.com|instagram\.com|x\.com|twitter\.com|linkedin\.com|tiktok\.com)$/i;
 // Turns the app's answer into the saved status. A page that answers 401, 403 or 429 is alive, it just won't talk to a robot.
 function applyCheck(l, r){
   const code = +r.code || 0;
-  const alive = !!r.cert || (code >= 200 && code < 400) || code === 401 || code === 403 || code === 429 || code === 405 || code === 999;
+  let walled = false;
+  try { walled = WALLED.test(new URL(l.url).hostname); } catch (e) {}
+  const alive = !!r.cert || (walled && code > 0 && code !== 404 && code !== 410) || (code >= 200 && code < 400) || code === 401 || code === 403 || code === 429 || code === 405 || code === 999;
   const st = { ok: alive, c: code, t: now(), to: "", e: alive ? "" : (r.err || (code ? "Answered " + code : "No answer")) };
-  if (alive && r.final && normKey(r.final) !== normKey(l.url) && /^https?:/i.test(r.final)) {
+  if (alive && !walled && r.final && normKey(r.final) !== normKey(l.url) && /^https?:/i.test(r.final)) {
     const a = new URL(l.url), b = new URL(r.final);
     // sign-in pages and the like count as a move only when the site itself stays the same
     if (a.hostname.replace(/^www\./, "") !== b.hostname.replace(/^www\./, "") || a.pathname.replace(/\/$/, "") !== b.pathname.replace(/\/$/, "")) st.to = r.final;
@@ -395,6 +399,19 @@ function applyCheck(l, r){
 // Asks the app about one address. The wait is longer than the app can take, so a slow site isn't called dead while it is still being tried.
 const askCheck = url => ask("checkLink", [url], () => webCheck(url), 90000);
 const noAnswer = r => !+r.code && !r.cert;
+// A link that fails the quick check gets opened out of sight in a real page before it is called dead. Private links stay out of it.
+// Only two pages are opened at once. The rest wait here, so Stop can drop them.
+let looks = 0; const lookQueue = [];
+async function secondLook(l, r, stopped){
+  if (!NATIVE || isPrivLink(l) || r.err === "No such site" || applyCheck({ url: l.url }, r).ok) return r;
+  while (looks >= 2) await new Promise(go => lookQueue.push(go));
+  looks++;
+  try {
+    if (stopped && stopped()) return r;
+    const b = await ask("openCheck", [l.url], null, 90000);
+    return b.ok ? { code: 200, final: b.final } : r;
+  } finally { looks--; const go = lookQueue.shift(); if (go) go(); }
+}
 // False when even a site that is always up can't be reached, so the trouble is the connection and not the links.
 let netErr = "";   // why that last failed, shown when a check gives up
 async function online(){ const r = await askCheck("https://www.google.com/generate_204"); netErr = r.err || ""; return !noAnswer(r); }
@@ -420,6 +437,7 @@ async function checkOne(l){
   let r = await askCheck(l.url);
   if (noAnswer(r)) r = await askCheck(l.url);
   if (noAnswer(r) && !(await online())) { toast("No connection, try again"); return; }
+  r = await secondLook(l, r);
   const st = applyCheck(l, r); persist(); render();
   toast(st.ok ? (st.to ? "It moved to " + domain(st.to) : "The link works") : "Dead: " + (st.e || "no answer"));
 }
@@ -442,7 +460,7 @@ function checkDialog(list){
         const l = queue.shift();
         const r = await askCheck(l.url);
         if (!byId(l.id)) continue;
-        if (noAnswer(r)) again.push(l); else { applyCheck(l, r); step(); }
+        if (noAnswer(r)) again.push(l); else { const f = await secondLook(l, r, () => cancelled || m.closed); if (cancelled || m.closed || !byId(l.id)) continue; applyCheck(l, f); step(); }
       }
     };
     const many = NATIVE ? 10 : 2;
@@ -457,7 +475,9 @@ function checkDialog(list){
         if (!byId(l.id)) continue;
         if (noAnswer(r) && !(await online())) { lost = true; return; }
         if (lost || cancelled || m.closed) return;
-        applyCheck(l, r); step();
+        const f = await secondLook(l, r, () => cancelled || m.closed);
+        if (cancelled || m.closed || !byId(l.id)) return;
+        applyCheck(l, f); step();
         info.textContent = "Trying " + plural(--left, "link") + " again…";
       }
     };

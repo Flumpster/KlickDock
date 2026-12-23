@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private val drive by lazy { DriveAuth(this) { id, json -> reply(id, json) } }
     private val pool = Executors.newFixedThreadPool(6)
     private val checkPool = Executors.newFixedThreadPool(12)   // link checks wait on slow sites, so they have their own
+    private val probe by lazy { LinkProbe(this) }   // the link checker's second look
     private var dark = true
     private var pageReady = false
     private var pendingShare: String? = null
@@ -414,6 +415,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         updater.destroy()
+        probe.destroy()
         browser.destroy()
         root.removeAllViews()
         web.destroy()
@@ -976,6 +978,11 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun checkLink(id: String, url: String) {
             checkPool.execute { reply(id, Net.check(url)) }
+        }
+
+        @JavascriptInterface
+        fun openCheck(id: String, url: String) {
+            probe.add(url) { reply(id, it) }
         }
 
         // Backups and exports: asks where to save (editable name), then answers {"ok":true,"name":...} or {"cancelled":true}.
