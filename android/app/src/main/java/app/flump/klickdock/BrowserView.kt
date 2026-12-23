@@ -141,11 +141,18 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private var customCb: WebChromeClient.CustomViewCallback? = null
     private val maxTabs = 40
     private val TOP_H = 54   // height of the tab row
+    private val PLUS_ROOM = 46   // the new tab button and its margins at the end of the tab row
 
     private val column = LinearLayout(act)
     private val shell = LinearLayout(act)
     private val bar = LinearLayout(act)
-    private val strip = HorizontalScrollView(act)
+    // the top tab strip is only as wide as its tabs, and never so wide that the new tab button after it is pushed off
+    private val strip = object : HorizontalScrollView(act) {
+        override fun onMeasure(w: Int, h: Int) {
+            val room = (View.MeasureSpec.getSize(w) - dp(PLUS_ROOM)).coerceAtLeast(0)
+            super.onMeasure(View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.getMode(w)), h)
+        }
+    }
     private val topRow = LinearLayout(act)
     private val row = LinearLayout(act)
     private val progress = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal)
@@ -480,7 +487,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         addBtn = icon(R.drawable.ic_plus, "New tab") { newTab() }
         topRow.orientation = LinearLayout.HORIZONTAL
         topRow.gravity = Gravity.CENTER_VERTICAL
-        topRow.addView(strip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        topRow.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         column.addView(topRow, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TOP_H)))   // tabs on top, the address bar under them
 
         buildFindBar()
@@ -1637,11 +1644,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             t.chip?.contentDescription = title
             (t.chip?.getChildAt(1) as? ImageButton)?.setColorFilter(if (on) inkC else mutedC)
         }
-        // the plus button always sits last. It is only moved when it has to be, moving it every time made the bar blink
-        val size = dp(if (side) 48 else 36)
-        if (addBtn.parent !== row || row.indexOfChild(addBtn) != row.childCount - 1 || addBtn.layoutParams?.width != size) {
-            if (addBtn.parent === row) row.removeView(addBtn)
-            row.addView(addBtn, LinearLayout.LayoutParams(size, size).also { if (side) it.bottomMargin = dp(10) })
+        // down the side the plus button always sits last in the list. It is only moved when it has to be, moving it every time made the bar blink.
+        // along the top it sits after the strip instead (see applyTabLayout)
+        val size = dp(48)
+        if (side && (addBtn.parent !== row || row.indexOfChild(addBtn) != row.childCount - 1 || addBtn.layoutParams?.width != size)) {
+            (addBtn.parent as? ViewGroup)?.removeView(addBtn)
+            row.addView(addBtn, LinearLayout.LayoutParams(size, size).also { it.bottomMargin = dp(10) })
         }
         // the bar only scrolls when a different tab is picked. A title arriving moves tabs about, and following that
         // dragged you back while you were looking at other tabs
@@ -1694,7 +1702,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         chipShown = null   // a new layout starts with the current tab in view
         syncNavBar()
         (row.parent as? ViewGroup)?.removeView(row)
-        listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, tabLine).forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, tabLine, addBtn).forEach { (it.parent as? ViewGroup)?.removeView(it) }
         bar.removeAllViews()
         railBox.removeAllViews()
         // phones: Share and Private move into the menu (see applyColors and openMenu) and under 400dp the buttons are slimmer, so the address gets room
@@ -1737,8 +1745,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
             topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(42), dp(42)).also { it.setMargins(dp(8), 0, dp(2), 0) })
-            // on a tablet the menu sits at the far end of the tabs, a phone has no room to spare there
-            if (wide) topRow.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.setMargins(0, 0, dp(6), 0) }) else bar.addView(moreBtn, btn())
+            bar.addView(moreBtn, btn())
+            // the plus follows the last tab until the row is full, then stays at the end while the tabs scroll past
+            topRow.addView(addBtn, LinearLayout.LayoutParams(dp(36), dp(36)).also { it.setMargins(dp(2), 0, dp(8), 0) })
             column.addView(tabLine, column.indexOfChild(topRow) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
