@@ -82,6 +82,7 @@ private val engines = listOf(
 class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private class Tab(val web: WebView) {
+        var chipLook = ""   // how the chip was last painted, so a page loading doesn't repaint every tab
         var pageLang: String? = null; var langUrl = ""   // the page's own language (from the page itself) and the address it was read for
         var url: String = ""
         var title: String = ""
@@ -448,6 +449,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
                 val w = t.web
                 if (focused) {
                     if (t.pageBg != 0 && t.painted) { w.tag = t.pageBg; w.setBackgroundColor(t.pageBg) }
+                    // a pop-up may have shaded the page since it loaded
+                    if (t.painted) readPageColour(t) { if (address.hasFocus() && t.pageBg != 0) { w.tag = t.pageBg; w.setBackgroundColor(t.pageBg) } }
                 } else {
                     w.postDelayed({ if (t.painted && !address.hasFocus() && w.tag != Color.WHITE) { w.tag = Color.WHITE; w.setBackgroundColor(Color.WHITE) } }, 600)
                 }
@@ -662,14 +665,18 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     fun openMany(urls: List<String>) {
         if (priv) switchMode(false)
-        var last: Tab? = null
+        var firstNew: Tab? = null
+        var firstOpen: Tab? = null
         for (u in urls) {
-            if (tabs.size >= maxTabs) break
             val ex = tabs.firstOrNull { it.url == u }
-            last = ex ?: addTab(u, false)
+            if (ex != null) { if (firstOpen == null) firstOpen = ex; continue }
+            if (tabs.size >= maxTabs) break
+            val t = addTab(u, false)
+            if (firstNew == null) firstNew = t
         }
         show()
-        last?.let { sel ->
+        // the first of the new tabs is picked, so the ones after it fill out to its right without pushing it along
+        (firstNew ?: firstOpen)?.let { sel ->
             select(sel)
             // the tab on screen loads first, the others follow behind it one at a time
             bgQueue.clear()
@@ -858,7 +865,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         "var gid=CanvasRenderingContext2D.prototype.getImageData;CanvasRenderingContext2D.prototype.getImageData=function(){var r=gid.apply(this,arguments);try{if(r.data.length>64)r.data[0]=(r.data[0]+n)&255}catch(e){}return r};}" +
         "}catch(e){}})();"
     /** Desktop mode: the page is laid out 1280 wide, the way a desktop browser would. Only the top page of a tab in desktop mode, never the frames inside it. */
-    private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var fix=function(){var h=document.head||document.documentElement;if(!h)return;var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';h.appendChild(m)}if(m.content!=='width=1280')m.content='width=1280'};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});setTimeout(function(){o.disconnect()},8000)}catch(e){}})();"
+    private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var fix=function(){var h=document.head||document.documentElement;if(!h)return;var l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content='width=1280';h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!=='width=1280')l[i].content='width=1280'};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});setTimeout(function(){o.disconnect()},8000)}catch(e){}})();"
     private val CHROME_JS = "try{if(!window.chrome)window.chrome={app:{isInstalled:false},runtime:{}}}catch(e){}"
     // A blocked address on a site that is otherwise allowed can't go through the proxy, and the empty reply counts as loaded to a fetch, so the fetch itself is failed here
     private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop)return;function bad(u){try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
@@ -985,7 +992,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             fun submit(user: String, pass: String) { act.runOnUiThread { onFormSubmit(t, user.take(300), pass.take(300)) } }
         }, "kdpw")
         // the check frames of Cloudflare and hCaptcha get no app bridge, so nothing in them looks different from Chrome
-        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, "try{delete window.kdab;delete window.kdpw}catch(e){}", setOf("https://challenges.cloudflare.com", "https://*.hcaptcha.com")) } catch (e: Exception) { }
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, "try{delete window.kdab;delete window.kdpw;delete window.kdctx}catch(e){}", setOf("https://challenges.cloudflare.com", "https://*.hcaptcha.com")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, AF_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, AD_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PATH_JS, setOf("*")) } catch (e: Exception) { }
@@ -998,9 +1005,22 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PRIVACY_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, DESK_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ProcJs.JS, setOf("*")) } catch (e: Exception) { }
+        // on translated pages this has to be in place before Google's own script, or Google's form message gets there first
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.TRANSLATE_JS, setOf("https://*.translate.goog")) } catch (e: Exception) { }
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.JS, setOf("*")) } catch (e: Exception) { }
+        var wanted = ""   // the token of the one file that was asked for
+        w.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun menu(href: String, src: String) { act.runOnUiThread { if (t === current) pageMenu(w, href, src) } }
+            @JavascriptInterface
+            fun file(token: String, name: String, data: String) { act.runOnUiThread { if (token.isNotEmpty() && token == wanted) { wanted = ""; act.saveData(name, data) } } }
+        }, "kdctx")
         w.webViewClient = client(t)
         w.webChromeClient = chrome(t)
-        w.setDownloadListener { u, ua, cd, mime, _ -> act.handleDownload(u, ua, cd, mime) }
+        w.setDownloadListener { u, ua, cd, mime, _ ->
+            if (u.startsWith("blob:")) { wanted = java.util.UUID.randomUUID().toString(); w.evaluateJavascript(PageExtras.blobJs(u, wanted), null) }
+            else act.handleDownload(u, ua, cd, mime)
+        }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         content.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         tabs.add(t)
@@ -1009,6 +1029,18 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         saveTabs()
         notifyTabs()
         return t
+    }
+
+    private fun readPageColour(t: Tab, then: () -> Unit = {}) {
+        t.web.evaluateJavascript(PageExtras.BOTTOM_COLOUR_JS) { res ->
+            val m = Regex("(\\d+)[ ,]+(\\d+)[ ,]+(\\d+)").find(res ?: "")
+            if (m != null) {
+                val c = Color.rgb(m.groupValues[1].toInt().coerceIn(0, 255), m.groupValues[2].toInt().coerceIn(0, 255), m.groupValues[3].toInt().coerceIn(0, 255))
+                t.pageBg = c
+                if (t === current) shell.setBackgroundColor(c)
+                then()
+            }
+        }
     }
 
     private fun loadIfNeeded(t: Tab) {
@@ -1057,6 +1089,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         current?.let { if (it !== t) snap(it) }
         t.shot?.recycle(); t.shot = null   // the tab you are on is drawn live, its saved picture isn't needed
         current = t
+        chipShown = null
         tabs.forEach { it.web.visibility = if (it === t) View.VISIBLE else View.GONE }
         if (isOpen) loadIfNeeded(t)
         t.web.onResume()
@@ -1528,32 +1561,49 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         }
     }
 
+    private var chipShown: Pair<View, Int>? = null   // the tab the bar was last scrolled to, and where it was
+
     private fun redrawChips() {
-        // the plus button always sits last
-        if (addBtn.parent === row) row.removeView(addBtn)
         val side = sideMode()
         tabs.forEach { t ->
             val on = t === current
-            val d = GradientDrawable()
-            d.cornerRadius = dp(if (side) 16 else 16).toFloat()
-            d.setColor(if (on) chipOnC else chipC)
-            if (on) d.setStroke(dp(if (side) 2 else 1), accent) else d.setStroke(dp(1), lineC)
-            t.chip?.background = d
+            val look = "$on $side $chipOnC $chipC $accent $lineC"
+            if (t.chipLook != look || t.chip?.background == null) {
+                t.chipLook = look
+                val d = GradientDrawable()
+                d.cornerRadius = dp(16).toFloat()
+                d.setColor(if (on) chipOnC else chipC)
+                if (on) d.setStroke(dp(if (side) 2 else 1), accent) else d.setStroke(dp(1), lineC)
+                t.chip?.background = d
+            }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
             if (side) {
-                t.label?.text = (hostOf(t.url).ifEmpty { "+" }).take(1).uppercase()
+                val letter = (hostOf(t.url).ifEmpty { "+" }).take(1).uppercase()
+                if (t.label?.text?.toString() != letter) t.label?.text = letter
                 t.label?.setTextColor(tabColor(t))
             } else {
-                t.label?.text = title
+                if (t.label?.text?.toString() != title) t.label?.text = title
                 t.label?.setTextColor(if (on) inkC else mutedC)
             }
             t.chip?.contentDescription = title
             (t.chip?.getChildAt(1) as? ImageButton)?.setColorFilter(if (on) inkC else mutedC)
         }
-        row.addView(addBtn, if (side) LinearLayout.LayoutParams(dp(48), dp(48)).also { it.bottomMargin = dp(10) } else LinearLayout.LayoutParams(dp(36), dp(36)))
+        // the plus button always sits last. It is only moved when it has to be, moving it every time made the bar blink
+        val size = dp(if (side) 48 else 36)
+        if (addBtn.parent !== row || row.indexOfChild(addBtn) != row.childCount - 1 || addBtn.layoutParams?.width != size) {
+            if (addBtn.parent === row) row.removeView(addBtn)
+            row.addView(addBtn, LinearLayout.LayoutParams(size, size).also { if (side) it.bottomMargin = dp(10) })
+        }
+        // the bar only scrolls when a different tab is picked or its place changes, not each time a title arrives
         current?.chip?.let { c ->
-            if (side) rail.post { rail.smoothScrollTo(0, maxOf(0, c.top - dp(60))) }
-            else strip.post { strip.smoothScrollTo(maxOf(0, c.left - dp(40)), 0) }
+            val holder: View = if (side) rail else strip
+            holder.post {
+                val at = c to (if (side) c.top else c.left)
+                if (at != chipShown) {
+                    chipShown = at
+                    if (side) rail.smoothScrollTo(0, maxOf(0, c.top - dp(60))) else strip.smoothScrollTo(maxOf(0, c.left - dp(40)), 0)
+                }
+            }
         }
     }
 
@@ -1989,17 +2039,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (on != starSaved || id != starId) { starSaved = on; starId = id; paintStar() }
         }
     }
-
-    /** Google's translated pages refuse every form, which breaks cookie buttons. The click still reaches the site's own code, but the form itself is not sent, so Google's "can't support this form" box never opens. */
-    private val TRANSLATE_JS = "(function(){if(window.__kdTr)return;window.__kdTr=1;" +
-        "var st=document.createElement('style');st.textContent='#gt-nvframe,iframe[id^=gt-nvframe],.goog-te-banner-frame,#goog-gt-tt{display:none!important;visibility:hidden!important;height:0!important}html,body{top:0!important;margin-top:0!important}';(document.head||document.documentElement).appendChild(st);" +
-        "var rm=function(){var f=document.getElementById('gt-nvframe');if(f)f.remove();var h=document.documentElement;if(h.style.marginTop&&h.style.marginTop!=='0px')h.style.setProperty('margin-top','0','important');var b=document.body;if(b&&b.style.top&&b.style.top!=='0px')b.style.setProperty('top','0','important');};rm();" +
-        "new MutationObserver(rm).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});" +
-        "window.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('button,input[type=submit],input[type=button],input[type=image]');" +
-        "if(!b||!b.form)return;var ty=(b.getAttribute('type')||'submit').toLowerCase();if(ty!=='submit')return;e.preventDefault();},true);" +
-        // whatever way a form is sent (Enter, an image button, a script), it is stopped before Google's own handler can see it and open its box
-        "var nop=function(e){e.preventDefault();e.stopImmediatePropagation()};window.addEventListener('submit',nop,true);document.addEventListener('submit',nop,true);" +
-        "try{HTMLFormElement.prototype.submit=function(){};HTMLFormElement.prototype.requestSubmit=function(){};}catch(x){}})();"
 
     /** The page's real address, worked out from a translated one (proza-ru.translate.goog becomes proza.ru), or null if the page isn't translated. */
     private fun untranslated(u: String): String? {
@@ -2780,20 +2819,48 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private fun longPress(w: WebView): Boolean {
         val r = w.hitTestResult
         val u = r.extra ?: return false
-        if (r.type != WebView.HitTestResult.SRC_ANCHOR_TYPE && r.type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) return false
-        if (!u.startsWith("http")) return false
-        val items = ArrayList<MItem>()
-        items.add(MItem("Open in a new tab") { addTab(u, true) })
-        items.add(MItem("Open in external browser") { act.openExternal(u, false) })
-        items.add(MItem("Copy link") { act.copyText(u) })
-        if (priv) {
-            items.add(MItem("Save to KlickDock…") { act.savePrivateLink(u, "") })
-        } else {
-            items.add(MItem("Save to KlickDock") { act.saveToDock(u, "") })
-            items.add(MItem("Read later in KlickDock") { act.saveToDock(u, "", true) })
+        if (r.type == WebView.HitTestResult.IMAGE_TYPE) { pageMenu(w, "", u); return true }
+        if (r.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+            // for a picture that is a link the address above is the picture's, so both are asked for
+            val h = android.os.Handler(android.os.Looper.getMainLooper()) { m ->
+                pageMenu(w, m.data.getString("url") ?: "", m.data.getString("src") ?: u)
+                true
+            }
+            w.requestFocusNodeHref(h.obtainMessage())
+            return true
         }
-        showThemedMenu(this, false, items, hostOf(u), true)
+        if (r.type != WebView.HitTestResult.SRC_ANCHOR_TYPE || !u.startsWith("http")) return false
+        pageMenu(w, u, "")
         return true
+    }
+
+    /** The menu for a link, a picture, or a picture that is a link. */
+    private fun pageMenu(w: WebView, link: String, img: String) {
+        val u = if (link.startsWith("http")) link else ""
+        val items = ArrayList<MItem>()
+        if (u.isNotEmpty()) {
+            items.add(MItem("Open in a new tab") { addTab(u, true) })
+            items.add(MItem("Open in external browser") { act.openExternal(u, false) })
+            items.add(MItem("Copy link") { act.copyText(u) })
+            if (priv) {
+                items.add(MItem("Save to KlickDock\u2026") { act.savePrivateLink(u, "") })
+            } else {
+                items.add(MItem("Save to KlickDock") { act.saveToDock(u, "") })
+                items.add(MItem("Read later in KlickDock") { act.saveToDock(u, "", true) })
+            }
+        }
+        if (img.isNotEmpty()) {
+            items.add(MItem("Download image") {
+                if (img.startsWith("blob:")) w.evaluateJavascript("(function(u){var a=document.createElement('a');a.href=u;a.download='image';a.click()})(" + org.json.JSONObject.quote(img) + ")", null)
+                else act.handleDownload(img, w.settings.userAgentString, null, null)
+            })
+            if (img.startsWith("http")) {
+                items.add(MItem("Open image in a new tab") { addTab(img, true) })
+                items.add(MItem("Copy image address") { act.copyText(img) })
+            }
+        }
+        if (items.isEmpty()) return
+        showThemedMenu(this, false, items, hostOf(if (u.isNotEmpty()) u else img), true)
     }
 
     // ---------- web clients ----------
@@ -2879,14 +2946,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             t.painted = true; view.tag = Color.WHITE; view.setBackgroundColor(Color.WHITE)
             if (adsOn) view.evaluateJavascript(AD_JS, null)
             view.postDelayed({
-                view.evaluateJavascript("(function(){var e=document.elementFromPoint(4,innerHeight-4);while(e){var c=getComputedStyle(e).backgroundColor;if(c&&c.indexOf('rgba(0, 0, 0, 0)')<0&&c!=='transparent')return c;e=e.parentElement}return ''})()") { res ->
-                    val m = Regex("(\\d+)[ ,]+(\\d+)[ ,]+(\\d+)").find(res ?: "")
-                    if (m != null) {
-                        val c = Color.rgb(m.groupValues[1].toInt().coerceIn(0, 255), m.groupValues[2].toInt().coerceIn(0, 255), m.groupValues[3].toInt().coerceIn(0, 255))
-                        t.pageBg = c
-                        if (t === current) shell.setBackgroundColor(c)
-                    }
-                }
+                readPageColour(t)
             }, 500)
         }
 
@@ -2914,7 +2974,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
             if (adsOn) view.evaluateJavascript(AD_JS, null)
-            if (url.contains(".translate.goog/")) view.evaluateJavascript(TRANSLATE_JS, null)
+            if (url.contains(".translate.goog/")) view.evaluateJavascript(PageExtras.TRANSLATE_JS, null)
             if (url.startsWith("http")) readPageLang(t, view, url)
             if (url.startsWith("http")) view.postDelayed({ if (t.pageLang == null && t.url.isNotEmpty()) readPageLang(t, view, url) }, 2500)   // pages that fill in their text late
             if (!url.startsWith("data:") && !url.startsWith("about:")) { t.url = url; t.retries = 0 }
@@ -4176,7 +4236,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val listBox = LinearLayout(ctx)
         listBox.orientation = LinearLayout.VERTICAL
         val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+        var drawing = 0   // goes up on every redraw, so rows still waiting from the one before are dropped
         fun fill() {
+            val run = ++drawing
             val q = search.text.toString().trim().lowercase()
             listBox.removeAllViews()
             val all = QueryLog.list().filter { (mode == 0 || (mode == 1) == it.blocked) && (q.isEmpty() || it.host.contains(q)) }
@@ -4192,7 +4254,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val shown = all.take(300)
             painters.clear()
             val logCard = listCard(ctx)
-            shown.forEachIndexed { idx, en ->
+            fun addRow(idx: Int, en: QueryLog.Entry) {
+                if (idx > 0) logCard.addView(divider(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
                 val (row, bar, col) = barRow(ctx)
                 val line1 = LinearLayout(ctx); line1.orientation = LinearLayout.HORIZONTAL; line1.gravity = Gravity.CENTER_VERTICAL
                 val h = txt(ctx, en.host, 15.5f, inkC, true); h.maxLines = 1; h.ellipsize = TextUtils.TruncateAt.END
@@ -4247,8 +4310,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 painters.getOrPut(en.host) { ArrayList() }.add(paint)
                 row.addView(swBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
                 logCard.addView(row)
-                if (idx < shown.size - 1) logCard.addView(divider(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
             }
+            // Only the first screenful is built before the tab shows. Building all 300 at once held the tap up.
+            fun addRows(from: Int, many: Int) {
+                if (run != drawing) return
+                val to = minOf(from + many, shown.size)
+                for (i in from until to) addRow(i, shown[i])
+                if (to < shown.size) logCard.postDelayed({ addRows(to, 20) }, 16)
+            }
+            addRows(0, 20)
             if (shown.isNotEmpty()) listBox.addView(logCard, cardLp())
             val ask = shown.filter { it.blocked }.map { it.host }.distinct().filter { !srcMap.containsKey(it) }
             if (ask.isNotEmpty()) AdBlock.sourcesFor(act, ask) { m -> act.runOnUiThread { srcMap.putAll(m); painters.values.forEach { l -> l.forEach { it() } } } }

@@ -1270,7 +1270,8 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .side-item .fc-tog { flex: none; width: 30px; height: 30px; margin: -4px -6px -4px 0; border-radius: 9px; display: grid; place-items: center; color: var(--muted); }
 .side-item .fc-tog svg { width: 18px; height: 18px; color: inherit; transition: transform .15s ease; }
 .side-item .fc-tog.shut svg { transform: rotate(-90deg); }
-body.freordering .side-item[data-depth] { touch-action: none; cursor: grab; }
+.side-item .grip.fgrip { position: relative; cursor: grab; }
+.side-item .grip.fgrip::after { content: ""; position: absolute; inset: -9px -12px -9px -8px; }   /* easier to grab than the icon alone */
 .fchecks + .hint { margin-top: 10px; }
 
 /* a window opened over another one replaces it */

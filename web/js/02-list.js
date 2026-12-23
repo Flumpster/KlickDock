@@ -532,7 +532,7 @@ function applyFolderOrder(parent, ids){
 function initFolderReorder(){
   const side = $("side");
   side.addEventListener("pointerdown", e => {
-    if (!folderReordering || e.button > 0 || e.target.closest(".fc-tog")) return;
+    if (!folderReordering || e.button > 0 || !e.target.closest(".fgrip")) return;   // only the drag icon lifts a folder, so a swipe on the name scrolls
     const el = e.target.closest('[data-view="folder"][data-depth]'); if (!el) return;
     const box = side; e.preventDefault();
     // where the folder sits now. Both change as it is carried between levels.

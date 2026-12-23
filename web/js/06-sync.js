@@ -171,6 +171,12 @@ const sySent = (d, vsig) => syHash([d.folders, d.links.map(syLinkSig), d.priv &&
 // Don't change the library under an open editor or a selection.
 const syBusyUi = () => modals.length || selecting || document.querySelector(".vedit") || folderReordering;
 
+// A folder's full name from the top, which stays the same when a sync swaps its id for the other device's.
+function syPath(id){
+  const out = [];
+  for (let f = folderById(id), n = 0; f && n < 20; f = folderById(f.parent), n++) out.unshift(f.name.toLowerCase());
+  return out.join("\n");
+}
 // puts the merged result into the app, keeping the same link objects so nothing that holds one is left behind
 function syApply(out, mine){
   const was = new Map(db.links.map(l => [l.id, l]));
@@ -183,7 +189,13 @@ function syApply(out, mine){
     else privWrite(out.priv);
   }
   db.links = out.links.map(own).concat(privOpen ? priv : []);
+  const at = view.t === "folder" && view.id !== PRIV ? syPath(view.id) : null;
   db.folders = out.folders.concat(db.folders.filter(f => f.id === PRIV));
+  // the folder on screen may have been joined with the same one from the other device, or deleted there
+  if (at !== null && !folderById(view.id)) {
+    const same = db.folders.find(f => syPath(f.id) === at);
+    view = same ? { t: "folder", id: same.id } : { t: "all", id: "" };
+  }
   const set = syStable(out.settings) !== syStable(mine.settings);
   if (set) Object.assign(db.settings, out.settings);
   if (out.shield && syStable(out.shield) !== syStable(mine.shield)) restoreShield(out.shield, true);

@@ -728,6 +728,7 @@ class MainActivity : Activity() {
     /** A download from the built-in browser: asks where to save it first. */
     fun handleDownload(url: String, ua: String?, cd: String?, mime: String?) {
         val scheme = Uri.parse(url).scheme
+        if (scheme == "data") { saveData("", url); return }
         if (scheme != "http" && scheme != "https") {
             toast("This kind of download can’t be saved here")
             return
@@ -742,6 +743,25 @@ class MainActivity : Activity() {
                 r.conn.disconnect()
             },
             start = { toast("Downloading…") },
+            done = { saved, cancelled -> if (saved != null) toast("Saved $saved") else if (!cancelled) toast("The download failed") }))
+    }
+
+    /** Saves a file that came as a data: address, such as one a page made itself. */
+    fun saveData(name: String, data: String) {
+        val cut = data.indexOf(',')
+        val head = if (data.startsWith("data:") && cut > 0) data.substring(5, cut) else ""
+        val bytes = try {
+            if (cut <= 0) null
+            else if (head.endsWith(";base64")) android.util.Base64.decode(data.substring(cut + 1), android.util.Base64.DEFAULT)
+            else Uri.decode(data.substring(cut + 1)).toByteArray(Charsets.UTF_8)
+        } catch (e: Exception) { null }
+        if (bytes == null) { toast("The download failed"); return }
+        val mime = head.substringBefore(';').ifEmpty { "application/octet-stream" }
+        var file = name.substringAfterLast('/').substringAfterLast('\\').trim().ifEmpty { "download" }
+        if (!file.contains('.')) android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { file = "$file.$it" }
+        askSave(SaveJob(file, mime,
+            write = { out -> out.write(bytes) },
+            start = { },
             done = { saved, cancelled -> if (saved != null) toast("Saved $saved") else if (!cancelled) toast("The download failed") }))
     }
 
