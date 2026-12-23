@@ -1277,3 +1277,12 @@ body.freordering .side-item[data-depth] { touch-action: none; cursor: grab; }
 #layer .modal.m-under { visibility: hidden; }
 #layer .modal.m-over, #layer .modal.m-over .sheet { animation: none; }
 .ftray-i.nodrop { outline: 3px solid var(--bad); outline-offset: 1px; border-color: var(--bad); }
+
+/* password boxes with a show button */
+.pw-wrap { position: relative; }
+.pw-wrap .field { width: 100%; padding-right: 52px; }
+.pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; display: grid; place-items: center; color: var(--muted); background: transparent; border: 0; }
+.pw-eye svg { width: 22px; height: 22px; }
+/* Delete sits on its own side of the Edit link buttons */
+.sh-foot .btn.e-del { flex: 0 0 auto; min-width: 0; margin-right: auto; }
+@media (max-width: 420px) { .sh-foot .btn.e-del { padding: 0 14px; } .sh-foot .btn.e-del span { display: none; } }

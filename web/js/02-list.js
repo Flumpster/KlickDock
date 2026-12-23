@@ -122,6 +122,30 @@ function renderSide(){
 }
 
 // ---- cards, rows and tiles ----
+// A drawn cover for a link with no picture of its own. Picked from the address, so a link keeps the same one.
+const COVERS = ["city", "globe", "bridge", "chip", "device", "net", "planet", "rocket", "aurora", "pad", "mountain", "sunset"];
+const coverCache = {};
+function coverFor(url){
+  const s = String(url || ""); let n = 0;
+  for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) >>> 0;
+  const k = COVERS[n % COVERS.length];
+  return coverCache[k] || (coverCache[k] = demoScene(k));
+}
+// Fetches the page pictures quietly after start-up, so opening a folder doesn't wait for them.
+const warmed = new Map();
+function warmPictures(){
+  const todo = db.links.filter(l => !l.pic && /^https?:/i.test(l.img) && !warmed.has(l.img)).map(l => l.img).slice(0, 120);
+  let i = 0;
+  const next = () => {
+    if (i >= todo.length) return;
+    const src = todo[i++], im = new Image();
+    warmed.set(src, im);
+    im.referrerPolicy = "no-referrer"; im.decoding = "async";
+    im.onload = im.onerror = next;
+    im.src = src;
+  };
+  for (let n = 0; n < 4; n++) next();
+}
 function faviconHtml(l, cls){
   return l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer">' : "";
 }
@@ -141,13 +165,13 @@ function foldHtml(l){
   const n = (l.xf || []).length;
   return '<span class="dot"></span><span class="fold">' + IC.folder + esc(folderName(l.folder)) + '</span>' + (n ? '<span class="foldx" role="button" tabindex="0" data-fx="' + esc(l.id) + '" aria-label="' + n + ' more folders">+' + n + '</span>' : "");
 }
-function cardHtml(l){
+function cardHtml(l, i){
   const d = domain(l.url), h = linkHue(l);
   const fold = foldHtml(l);
   const st = isDead(l) || isMoved(l) ? "" : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<article class="card' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '">' +
     '<div class="prev" style="--h:' + h + '"><div class="ph"><span>' + esc(letter(l)) + '</span></div>' +
-    ((l.pic || l.img) ? '<img class="pv fb" loading="lazy" src="' + esc(l.pic || l.img) + '" alt="" referrerpolicy="no-referrer">' : "") +
+    '<img class="pv fb"' + (i < 12 ? '' : ' loading="lazy"') + ' decoding="async" src="' + esc(l.pic || l.img || coverFor(l.url)) + '" alt="" referrerpolicy="no-referrer">' +
     '<div class="flags">' + flagsHtml(l) + '</div>' +
     (st ? '<span class="cst">' + st + '</span>' : "") +
     '<div class="fav"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:#fff;width:100%;height:100%;padding:5px">' : "") + '</div>' +

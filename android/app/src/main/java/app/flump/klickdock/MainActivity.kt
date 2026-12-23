@@ -1021,6 +1021,12 @@ class MainActivity : Activity() {
         fun setAdblock(on: Boolean) { runOnUiThread { browser.setAdblock(on) } }
 
         @JavascriptInterface
+        fun shieldExport(): String = browser.shieldExport()
+
+        @JavascriptInterface
+        fun shieldImport(json: String, replace: Boolean) { runOnUiThread { browser.shieldImport(json, replace) } }
+
+        @JavascriptInterface
         fun setChooser(on: Boolean) { chooserOn = on }
 
         @JavascriptInterface

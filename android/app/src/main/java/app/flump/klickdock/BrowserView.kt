@@ -722,6 +722,35 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     // pages and scripts already saved are shown without asking the blocker again, so the cache is emptied when the rules change
     init { AdBlock.onChanged = { android.os.Handler(android.os.Looper.getMainLooper()).post { try { tabs.firstOrNull()?.web?.clearCache(true) } catch (e: Exception) { } } } }
     fun adblockOn(): Boolean = adsOn
+
+    // Shield's part of a backup: the rules and filter lists, the sites it is off for and the protection switches.
+    fun shieldExport(): String = try {
+        AdBlock.export(act)
+            .put("sites", org.json.JSONArray(adsOff.toList()))
+            .put("switches", org.json.JSONObject().put("https", Shield.httpsOn).put("strip", Shield.stripOn).put("dnt", Shield.dntOn)
+                .put("third", Shield.thirdOff).put("fp", Shield.fpOn).put("safe", Shield.safeOn).put("cam", Shield.camMode).put("loc", Shield.locMode))
+            .toString()
+    } catch (e: Exception) { "" }
+
+    fun shieldImport(json: String, replace: Boolean) {
+        try {
+            val o = org.json.JSONObject(json)
+            val a = o.optJSONArray("sites")
+            val sites = HashSet<String>(if (replace) emptySet() else adsOff)
+            if (a != null) for (i in 0 until a.length()) sites.add(a.optString(i))
+            adsOff = sites; prefs.edit().putStringSet("adoff", sites).apply()
+            val s = o.optJSONObject("switches")
+            if (replace && s != null) {
+                Shield.httpsOn = s.optBoolean("https", true); Shield.stripOn = s.optBoolean("strip", true); Shield.dntOn = s.optBoolean("dnt", true)
+                Shield.thirdOff = s.optBoolean("third", false); Shield.fpOn = s.optBoolean("fp", false); Shield.safeOn = s.optBoolean("safe", true)
+                val modes = setOf("ask", "always", "off")
+                s.optString("cam").let { if (it in modes) Shield.camMode = it }
+                s.optString("loc").let { if (it in modes) Shield.locMode = it }
+                applyShield()
+            }
+            AdBlock.restore(act, o, replace)
+        } catch (e: Exception) { }
+    }
     fun setAdblock(on: Boolean) { adsOn = on; prefs.edit().putBoolean("adblock", on).apply(); if (on) { AdBlock.start(act); AdProxy.start(act) } else AdProxy.stop() }
     // sites the person turned blocking off for in private tabs. Kept in memory only and gone when private mode ends.
     @Volatile private var privAdsOff: Set<String> = emptySet()
@@ -3681,6 +3710,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val doneRow = LinearLayout(ctx)
         doneRow.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         doneRow.setPadding(dp(20), dp(4), dp(20), 0)
+        // a tab's own button sits beside Done at the same size, filled with the window colour so the list doesn't show through it
+        val footBtn = pill(ctx, "", false) {}
+        footBtn.background = roundBg(sheetC, 22, tint(accent, 0x8C))
+        footBtn.visibility = View.GONE
+        doneRow.addView(footBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
         doneRow.addView(pill(ctx, "Done", true) { dlg.dismiss() })
         scrollBox.addView(doneRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
         // message strip at the bottom
@@ -3696,11 +3730,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val names = if (shortNames) arrayOf("Stats", "Filters", "Rules", "Logs", "Check") else arrayOf("Statistics", "Filter lists", "Custom rules", "Query log", "Check")
         fun select(i: Int, h: String) {
             holder.removeAllViews()
+            footBtn.visibility = View.GONE
             val v: View = when (i) {
                 0 -> statsView(ctx)
                 1 -> listsView(ctx)
-                2 -> rulesView(ctx)
-                3 -> logView(ctx) { hh -> select(4, hh) }
+                2 -> rulesView(ctx, footBtn)
+                3 -> logView(ctx, footBtn) { hh -> select(4, hh) }
                 else -> checkView(ctx, h)
             }
             holder.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -3805,14 +3840,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 list.forEachIndexed { idx, inf ->
                     val (row, bar, col) = barRow(ctx)
                     // the bar and chip use the list's own colour, grey while it is off
-                    val own = if (inf.def.id == "klickdock-lists") "KlickDock" else if (!inf.def.builtin) "Your custom rules" else inf.def.title
+                    val own = if (inf.def.id.startsWith("klickdock-")) "KlickDock" else if (!inf.def.builtin) "Your custom rules" else inf.def.title
                     val tone = if (!inf.on) mutedC else listTone(own)
                     paintBar(bar, tone)
                     val t1 = txt(ctx, inf.def.title, 15.5f, inkC, true); t1.maxLines = 1; t1.ellipsize = TextUtils.TruncateAt.END
                     val meta = if (!inf.on) "off" else if (inf.failed && inf.updated == 0L) "couldn\u2019t download" else (if (inf.count > 0) String.format("%,d", inf.count) + " rules  \u00B7  " else "") + agoText(inf.updated)
                     val t3 = txt(ctx, meta, 12f, if (inf.failed) badC else mutedC)
                     val tags = LinearLayout(ctx); tags.orientation = LinearLayout.HORIZONTAL
-                    tagRow(ctx, tags, listOf(Pair(if (inf.def.id == "klickdock-lists") "KlickDock" else if (!inf.def.builtin) "Added by you" else "Filter list", tone)))
+                    tagRow(ctx, tags, listOf(Pair(if (inf.def.id.startsWith("klickdock-")) "KlickDock" else if (!inf.def.builtin) "Added by you" else "Filter list", tone)))
                     col.addView(t1); col.addView(t3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(2) })
                     col.addView(tags, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(6) })
                     if (!inf.def.builtin) {
@@ -3914,7 +3949,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     /** The person's own rules in a text box, like "Custom filtering rules" in AdGuard Home. */
-    private fun rulesView(ctx: Context): View {
+    private fun rulesView(ctx: Context, footBtn: TextView): View {
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
         outer.setPadding(dp(20), dp(14), dp(20), dp(24))
@@ -4036,17 +4071,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (i < items.size - 1) ex.addView(divider(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         }
         textBox.addView(ex, cardLp())
-        val toggle = pill(ctx, "Edit as text", false, true) {}
-        toggle.setOnClickListener {
+        footBtn.text = "Edit as text"
+        footBtn.visibility = View.VISIBLE
+        footBtn.setOnClickListener {
             val toText = textBox.visibility == View.GONE
             if (toText) ed.setText(AdBlock.userRules(act)) else drawCards()
             textBox.visibility = if (toText) View.VISIBLE else View.GONE
             cardsBox.visibility = if (toText) View.GONE else View.VISIBLE
-            toggle.text = if (toText) "Back to rule cards" else "Edit as text"
+            footBtn.text = if (toText) "Back to rule cards" else "Edit as text"
         }
         outer.addView(cardsBox)
         outer.addView(textBox)
-        outer.addView(toggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(6) })
         drawCards()
         return outer
     }
@@ -4123,7 +4158,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     /** The requests pages made, blocked or processed, with a button to block or unblock a host. Like the query log in AdGuard Home. */
-    private fun logView(ctx: Context, openCheck: (String) -> Unit): View {
+    private fun logView(ctx: Context, footBtn: TextView, openCheck: (String) -> Unit): View {
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
         outer.setPadding(dp(20), dp(14), dp(20), dp(24))
@@ -4238,10 +4273,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         })
         drawChips(); fill()
         outer.addView(listBox)
-        outer.addView(pill(ctx, "Export log", false) {
+        footBtn.text = "Export log"
+        footBtn.visibility = View.VISIBLE
+        footBtn.setOnClickListener {
             if (QueryLog.list().isEmpty()) flash("Nothing to export yet")
             else act.saveTextFile("KlickDock-query-log.txt", QueryLog.export())
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12); it.gravity = Gravity.CENTER_HORIZONTAL })
+        }
         return outer
     }
 

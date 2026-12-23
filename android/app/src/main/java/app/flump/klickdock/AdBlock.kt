@@ -39,9 +39,11 @@ object AdBlock {
         Def("hagezi-lg", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.lgwebos.txt", "HaGeZi LG TV trackers", true),
         Def("hagezi-windows", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.winoffice.txt", "HaGeZi Windows and Office trackers", true),
         Def("peterlowe", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext", "Peter Lowe's ad servers", true),
-        Def("klickdock-lists", "app:klickdock-lists", "KlickDock", true)
+        Def("klickdock-lists", "app:klickdock-lists", "KlickDock", true),
+        Def("klickdock-strict", "app:klickdock-strict", "KlickDock strict", true)
     )
     private const val OWN_ID = "klickdock-lists"
+    private const val STRICT_ID = "klickdock-strict"
     /** Hand-picked ad, analytics, tracking and telemetry hosts that are safe to block (none of them serve content that sites need). It is a built-in list the person can switch off, and its file is rewritten whenever the app's copy changes. */
     private val OWN_HOSTS = listOf(
         "vid.connatix.com",
@@ -74,15 +76,47 @@ object AdBlock {
         "ironsource.mobi",
         "metrika.yandex.ru"
     )
+    /** Hosts that can stop videos, sign-ins or cookie banners working on some sites, so this list is off until the person switches it on. */
+    private val STRICT_HOSTS = listOf(
+        "2975c.v.fwmrm.net",
+        "app.usercentrics.eu",
+        "bea4.v.fwmrm.net",
+        "bnc.lt",
+        "cdn.cookielaw.org",
+        "cdn.privacy-mgmt.com",
+        "click.mailchimp.com",
+        "clientstream.launchdarkly.com",
+        "cmp.osano.com",
+        "cmp.usercentrics.eu",
+        "connect.facebook.net",
+        "consent.cookiebot.com",
+        "consent.trustarc.com",
+        "consentcdn.cookiebot.com",
+        "cookiebot.com",
+        "dai.google.com",
+        "geolocation.onetrust.com",
+        "graph.facebook.com",
+        "graph.instagram.com",
+        "i.instagram.com",
+        "list-manage.com",
+        "privacyportal.onetrust.com",
+        "redirector.googlevideo.com",
+        "s.youtube.com",
+        "sdk.privacy-center.org",
+        "ssl.p.jwpcdn.com",
+        "widget.intercom.io",
+        "widgets.pinterest.com"
+    )
     /** Tracking pixels on sites that must keep working, so only the path is blocked. */
     private val OWN_PATHS = listOf("vk.com/rtrg")
     private fun ownText() = "! KlickDock lists: hosts that are safe to block\n" + OWN_HOSTS.joinToString("\n") { "||" + it + "^\$important" } + "\n" + OWN_PATHS.joinToString("\n") { "||" + it + "^\$important" } + "\n"
 
-    /** Writes the KlickDock list's file when it is missing or the app's copy changed. */
+    private fun strictText() = "! KlickDock strict: hosts that can break some sites\n" + STRICT_HOSTS.joinToString("\n") { "||" + it + "^\$important" } + "\n"
+
+    /** Writes the KlickDock lists' files when they are missing or the app's copy changed. */
     private fun seedOwn(app: Context) {
-        try {
-            val f = File(dirOf(app), OWN_ID + ".txt")
-            val t = ownText()
+        for ((id, t) in listOf(OWN_ID to ownText(), STRICT_ID to strictText())) try {
+            val f = File(dirOf(app), "$id.txt")
             if (!f.exists() || f.readText() != t) f.writeText(t)
         } catch (e: Throwable) { }
     }
@@ -170,7 +204,7 @@ object AdBlock {
         val out = ArrayList<Def>()
         try {
             val a = JSONArray(cfg(ctx).getString("custom", "[]"))
-            for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (o.getString("id") == OWN_ID) continue; out.add(Def(o.getString("id"), o.getString("url"), o.getString("name"), false)) }
+            for (i in 0 until a.length()) { val o = a.getJSONObject(i); if (o.getString("id") == OWN_ID || o.getString("id") == STRICT_ID) continue; out.add(Def(o.getString("id"), o.getString("url"), o.getString("name"), false)) }
         } catch (e: Exception) { }
         return out
     }
@@ -184,6 +218,7 @@ object AdBlock {
     private fun offSet(ctx: Context): Set<String> {
         val out = HashSet<String>()
         try { val a = JSONArray(cfg(ctx).getString("off", "[]")); for (i in 0 until a.length()) out.add(a.getString(i)) } catch (e: Exception) { }
+        if (!cfg(ctx).getBoolean("strict_chosen", false)) out.add(STRICT_ID)   // off until the person first switches it
         return out
     }
 
@@ -281,6 +316,7 @@ object AdBlock {
         val s = HashSet(offSet(app))
         if (on) s.remove(id) else s.add(id)
         saveOff(app, s)
+        if (id == STRICT_ID) cfg(app).edit().putBoolean("strict_chosen", true).apply()
         worker.execute {
             try {
                 if (on) { val d = allDefs(app).firstOrNull { it.id == id }; if (d != null && !fileOf(app, d).exists()) { if (download(d.url, fileOf(app, d))) failedIds.remove(id) else failedIds.add(id) } }
@@ -341,6 +377,53 @@ object AdBlock {
         worker.execute {
             try { File(dirOf(app), "$id.txt").delete(); failedIds.remove(id); build(app); changed() } catch (e: Throwable) { }
             done()
+        }
+    }
+
+    // ---- backup ----
+    fun export(ctx: Context): JSONObject {
+        val lists = JSONArray()
+        customDefs(ctx).forEach { lists.put(JSONObject().put("id", it.id).put("url", it.url).put("name", it.title)) }
+        return JSONObject().put("rules", userRules(ctx)).put("lists", lists).put("off", JSONArray(offSet(ctx).toList()))
+            .put("strictChosen", cfg(ctx).getBoolean("strict_chosen", false))
+    }
+
+    /** Puts a backup's rules and lists back. With [replace] they take the place of what is here, otherwise only what is missing is added. */
+    fun restore(ctx: Context, o: JSONObject, replace: Boolean) {
+        val app = ctx.applicationContext
+        worker.execute {
+            try {
+                val cur = if (replace) ArrayList<Def>() else ArrayList(customDefs(app))
+                val a = o.optJSONArray("lists") ?: JSONArray()
+                for (i in 0 until a.length()) {
+                    val l = a.optJSONObject(i) ?: continue
+                    val id = l.optString("id"); val url = l.optString("url")
+                    // the id names a file on the device, so a backup can't be allowed to put anything odd in it
+                    if (!Regex("[A-Za-z0-9_-]{1,60}").matches(id) || id == OWN_ID || id == STRICT_ID || id == "user") continue
+                    if (!(url.startsWith("https://") || url.startsWith("http://"))) continue
+                    if (cur.any { it.id == id || it.url.equals(url, true) } || BUILTIN.any { it.id == id }) continue
+                    cur.add(Def(id, url, l.optString("name").take(60).ifBlank { "My list" }, false))
+                }
+                saveCustom(app, cur)
+                val rules = o.optString("rules")
+                if (replace) {
+                    writeUserFile(app, rules)
+                    val off = HashSet<String>()
+                    val f = o.optJSONArray("off") ?: JSONArray()
+                    for (i in 0 until f.length()) off.add(f.optString(i))
+                    cfg(app).edit().putBoolean("strict_chosen", o.optBoolean("strictChosen", false)).apply()
+                    saveOff(app, off)
+                } else {
+                    val lines = userRules(app).split('\n').filter { it.isNotBlank() }.toMutableList()
+                    val have = lines.map { it.trim() }.toHashSet()
+                    rules.split('\n').map { it.trimEnd('\r') }.filter { it.isNotBlank() && have.add(it.trim()) }.forEach { lines.add(it) }
+                    writeUserFile(app, lines.joinToString("\n"))
+                }
+                picked.clear()
+                refresh(app, false)   // fetches the lists that aren't on this device yet
+                build(app)
+                changed()
+            } catch (e: Throwable) { }
         }
     }
 

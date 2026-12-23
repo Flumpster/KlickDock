@@ -6,12 +6,12 @@ function newLink(url, extra){
 // Fills in the title, description, preview picture and icon from the page itself (the app does this, the page can't).
 async function enrich(l, force){
   if (!NATIVE) return;
-  if (!force && l.title && l.icon && l.img) return;
+  if (!force && l.title && l.icon && (l.img || l.noimg)) return;
   const r = await ask("fetchMeta", [l.url], null, 30000);
   if (!r || r.err || !byId(l.id)) return;
   if (r.title && (force || !l.title)) l.title = String(r.title).slice(0, 300);
   if (r.desc && (force || !l.desc)) l.desc = String(r.desc).slice(0, 600);
-  if (r.img && (force || !l.img)) l.img = String(r.img);
+  if (r.img && !l.noimg && (force || !l.img)) l.img = String(r.img);
   if (r.icon && (force || !l.icon)) l.icon = String(r.icon);
   persist(); render();
 }
@@ -95,7 +95,8 @@ function openEditor(link, pre){
     '<div class="fld"><span class="lbl">Colour</span><div class="swatches" id="eHue">' + [null].concat(PALETTE).map(h => '<button type="button" class="swatch' + (h === null ? " auto" : "") + ((d.hue == null ? null : d.hue) === h ? " on" : "") + '" data-h="' + (h === null ? "" : h) + '" aria-label="' + (h === null ? "Automatic" : "Colour " + h) + '"' + (h === null ? "" : ' style="--h:' + h + '"') + '>' + (h === null ? "A" : "") + '</button>').join("") + '</div></div>' +
     toggleHtml("ePin", "Pin to the top", "Pinned links also appear in the quick launcher", d.pin) +
     toggleHtml("eLater", "Reading list", "Keep it to read later", d.later);
-  const m = modal({ title: isNew ? "Add a link" : "Edit link", body: html, wide: false, focus: !isNew, actions: [{ label: "Cancel" }, { label: isNew ? "Save" : "Save changes", cls: "pri", fn: save }] });
+  const m = modal({ title: isNew ? "Add a link" : "Edit link", body: html, wide: false, focus: !isNew, actions: (isNew ? [] : [{ label: "Delete", cls: "danger e-del", icon: IC.trash, fn: () => { withUndo("Link deleted", () => { trashLinks([link]); db.links = db.links.filter(x => x.id !== link.id); }); } }]).concat([{ label: "Cancel" }, { label: isNew ? "Save" : "Save changes", cls: "pri", fn: save }]) });
+  const del = m.foot.querySelector(".e-del"); if (del) del.setAttribute("aria-label", "Delete link");
   const q = s => m.body.querySelector(s);
   const urlIn = q("#eUrl"), titleIn = q("#eTitle"), chips = q("#eChips"), tagIn = q("#eTag"), err = q("#eErr");
   let openIn = d.openIn, fetched = "";
@@ -105,6 +106,8 @@ function openEditor(link, pre){
   const paintHue = () => picPrev.style.setProperty("--h", d.hue != null ? d.hue : hue(domain(cleanUrl(urlIn.value) || d.url || "x")));
   paintHue(); urlIn.addEventListener("change", paintHue);
   let pgSrc = "";   // the page's own picture as a data URL, once it has been fetched
+  let noPg = !!d.noimg;   // the page's picture was removed for this link
+  const pageImg = () => !noPg && link && link.img ? link.img : "";
   // a picture from a file is cut to the shape it will be shown in, centred. The Edit button moves, zooms and changes it.
   function cutTo(im, W, H, mime, qual){
     const c = document.createElement("canvas"); c.width = W; c.height = H;
@@ -118,7 +121,7 @@ function openEditor(link, pre){
   }
   // With no picture of your own the box shows what the card shows now: the page's picture, or the letter on the colour.
   function paintCover(){
-    const cur = q("#ePicCur"), src = link && link.img ? link.img : "";
+    const cur = q("#ePicCur"), u = cleanUrl(urlIn.value) || d.url, src = pageImg() || (u ? coverFor(u) : "");
     picPrev.querySelector(".ph span").textContent = letter({ title: titleIn.value.trim(), url: cleanUrl(urlIn.value) || d.url || "" });
     if (src) { cur.hidden = false; if (cur.getAttribute("src") !== src) cur.src = src; } else { cur.hidden = true; cur.removeAttribute("src"); }
   }
@@ -126,7 +129,7 @@ function openEditor(link, pre){
     paintCover();
     picPrev.classList.toggle("has", !!d.pic);
     picPrev.style.backgroundImage = d.pic ? 'url("' + d.pic + '")' : "";
-    q("#ePicDel").hidden = !d.pic;
+    q("#ePicDel").hidden = !(d.pic || pageImg());
     q("#ePicEdit").hidden = !(d.pic || pgSrc);
     q("#ePicPickT").textContent = d.pic ? "Change photo" : "Choose photo";
   }
@@ -167,15 +170,15 @@ function openEditor(link, pre){
   // With no picture of your own, the page picture is fetched in the background so Edit can work on it straight away.
   async function loadPre(){
     pgSrc = ""; drawPic();
-    const src = link && link.img;
+    const src = pageImg();
     if (d.pic || !src || !NATIVE) return;
     const r = await ask("fetchImage", [src], null, 30000);
-    if (!r || !r.data || d.pic) return;
+    if (!r || !r.data || d.pic || noPg) return;
     pgSrc = String(r.data); drawPic();
   }
   loadPre();
   picPrev.onclick = () => { if (d.pic || pgSrc) editPic(); else picIn.click(); };
-  q("#ePicDel").onclick = () => { d.pic = ""; drawPic(); loadPre(); };
+  q("#ePicDel").onclick = () => { if (d.pic) d.pic = ""; else noPg = true; drawPic(); loadPre(); };
   // Fetches the page's own picture again (a link's picture is only read when it is first saved).
   if (q("#ePicGet")) q("#ePicGet").onclick = async () => {
     const b = q("#ePicGet"), u = cleanUrl(urlIn.value) || link.url, t = q("#ePicGet span");
@@ -185,7 +188,7 @@ function openEditor(link, pre){
     b.disabled = false; t.textContent = "Page picture";
     if (!r || r.err || !r.img) { toast("No picture found on that page"); return; }
     if (!byId(link.id)) return;
-    link.img = String(r.img); persist(); render(); paintCover();
+    link.img = String(r.img); link.noimg = false; noPg = false; persist(); render(); paintCover();
     await loadPre(); toast("Page picture updated. Tap Edit to adjust it");
   };
   picIn.onchange = async () => {
@@ -250,12 +253,13 @@ function openEditor(link, pre){
     const dup = findByUrl(u);
     if (dup && (!link || dup.id !== link.id)) { err.textContent = "Already saved as “" + (dup.title || domain(dup.url)) + "”."; err.hidden = false; return false; }
     const fl = [...fsel], fid = fl[0] || null;
-    const fields = { url: u, title: titleIn.value.trim(), note: q("#eNote").value.trim(), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, later: d.later, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "" };
+    const fields = { url: u, title: titleIn.value.trim(), note: q("#eNote").value.trim(), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, later: d.later, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "", noimg: noPg };
+    if (noPg && link) link.img = "";
     if (link) {
       const urlChanged = normKey(link.url) !== normKey(u), wasLater = link.later;
       Object.assign(link, fields);
       if (fields.later && !wasLater) link.read = false;
-      if (urlChanged) { link.st = null; link.img = ""; link.icon = ""; link.desc = ""; }
+      if (urlChanged) { link.st = null; link.img = ""; link.noimg = false; link.icon = ""; link.desc = ""; }
       persist(); render(); toast("Saved");
       if (urlChanged || !link.title) enrich(link);
     } else {
@@ -393,7 +397,7 @@ function unlockPriv(){
     if (!folderById(PRIV)) db.folders.push({ id: PRIV, name: "Private", parent: null });
     const have = new Set(db.links.map(l => l.id));
     loadPriv().forEach(l => { if (!have.has(l.id)) db.links.push(l); });
-    if (privBad) setTimeout(() => modal({ title: "Private folder can’t be opened here", body: '<p class="muted" style="margin:6px 0 8px">The private links were locked by another phone’s key, or before KlickDock was reinstalled, so this phone can’t read them. Nothing has been changed, and nothing you add here is saved yet. Restore an encrypted backup from Backup and restore to bring them back, or start a new empty private folder.</p>', actions: [{ label: "Start new", fn: () => { privBad = false; lsSet(PKEY, ""); toast("New private folder started"); } }, { label: "OK", cls: "pri" }] }), 300);
+    if (privBad) setTimeout(() => privBad && modal({ title: "Private folder can’t be opened here", body: '<p class="muted" style="margin:6px 0 8px">The private links were locked by another phone’s key, or before KlickDock was reinstalled, so this phone can’t read them. Nothing has been changed, and nothing you add here is saved yet. Restore an encrypted backup from Backup and restore to bring them back, or start a new empty private folder.</p>', actions: [{ label: "Start new", fn: () => { privBad = false; lsSet(PKEY, ""); toast("New private folder started"); } }, { label: "OK", cls: "pri" }] }), 300);
     db.links.filter(l => isPrivLink(l) && (!l.title || !l.icon)).slice(0, 30).forEach(l => enrich(l));
   }
   render();

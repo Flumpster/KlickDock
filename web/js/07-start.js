@@ -72,9 +72,11 @@ function boot(){
   applyTheme(); pushEngine(); pushHues(); nat("setLock", db.settings.lockWhen || "away");
   bindList();
   checkSafety();
-  if (!window.__DEMO) { if ((db.settings.introDone || db.links.length) && splashWanted()) showSplash(); maybeIntro(); }
+  // the very first start has the welcome slides, so it plays the launch sound on its own without the animation
+  if (!window.__DEMO) { if (db.settings.introDone || db.links.length) { if (splashWanted()) showSplash(); } else if (splashWanted() && db.settings.splashSound !== false) splashLoadSound().then(s => { if (s) splashPlay(s); }); maybeIntro(); }
   document.documentElement.classList.remove("pre");   // a first run goes straight to the welcome slides, with no flash of the empty library
   render();
+  setTimeout(warmPictures, 600);
   getAppVersion().then(v => { appVersion = v; setTimeout(atStart, 1000); });
   setTimeout(() => { window.__shared(); checkClipboard(); }, 400);
   nat("pageReady");

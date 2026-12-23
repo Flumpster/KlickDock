@@ -7,7 +7,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const now = () => Date.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function lsGet(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
-function lsSet(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
+function lsSet(k, v){ try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 
 // ---- icons (24px line icons) ----
 const svg = p => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
@@ -122,6 +122,7 @@ function fixLink(l){
     xf: l.folder && l.folder !== PRIV && Array.isArray(l.xf) ? [...new Set(l.xf.map(String).filter(x => x && x !== String(l.folder) && x !== PRIV))].slice(0, 60) : [],
     tags: [...new Set((Array.isArray(l.tags) ? l.tags : []).map(t => String(t).trim()).filter(Boolean))].slice(0, 30),
     pin: !!l.pin, later: !!l.later, read: !!l.read, note: String(l.note || "").slice(0, 4000),
+    noimg: !!l.noimg,
     ico: typeof l.ico === "string" && l.ico.startsWith("data:image/") && l.ico.length < 100000 ? l.ico : "",
     pic: typeof l.pic === "string" && l.pic.startsWith("data:image/") && l.pic.length < 400000 ? l.pic : "",
     hue: l.hue != null && l.hue !== "" && isFinite(+l.hue) ? ((+l.hue % 360) + 360) % 360 : null,
@@ -194,8 +195,7 @@ function privWrite(links){
   if (privBad) return false;
   let out = JSON.stringify({ links });
   if (NATIVE) { const s = nat("privSeal", out); if (typeof s === "string" && s) out = s; }
-  lsSet(PKEY, out);
-  return true;
+  return lsSet(PKEY, out);
 }
 // Links saved by an older version are plain text. Lock them once at start-up.
 function lockPrivStore(){
@@ -455,4 +455,8 @@ function applyTheme(){
 if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", () => { if (db.settings.theme === "system") applyTheme(); });
 
 // Broken images (a preview or icon that fails to load) simply disappear, so the colour tile shows through.
-document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && t.classList.contains("fb")) { const ic = t.parentNode; t.remove(); if (ic && ic.classList && !ic.querySelector("img")) ic.classList.remove("hasimg"); } }, true);
+document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && t.classList.contains("fb")) {
+  // a card picture that won't load gets a drawn cover instead
+  const card = t.classList.contains("pv") && t.closest(".card[data-id]"), cl = card && byId(card.dataset.id);
+  if (cl && t.src.slice(0, 5) !== "data:") { t.src = coverFor(cl.url); return; }
+  const ic = t.parentNode; t.remove(); if (ic && ic.classList && !ic.querySelector("img")) ic.classList.remove("hasimg"); } }, true);

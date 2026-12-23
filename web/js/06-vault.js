@@ -524,7 +524,7 @@ function bindSetup(c){
   c.querySelector("#vmGo").onclick = async () => {
     const a = c.querySelector("#vmA").value, b = c.querySelector("#vmB").value, er = c.querySelector("#vmE");
     const bad = a.length < 10 ? "Use at least 10 characters." : a !== b ? "The two don’t match." : entropyBits(a) < 40 ? "That one is easy to guess. Make it longer or add a few words." : "";
-    if (bad) { er.textContent = bad; er.hidden = false; return; }
+    if (bad) { pwError(er, bad); return; }
     const btn = c.querySelector("#vmGo"); btn.disabled = true; btn.textContent = "Creating…";
     await vaultCreate(a); render(); toast("Vault created");
   };
@@ -955,6 +955,21 @@ function vsBind(c){
     const v = await vPwDialog("Type your master password", "To be sure it’s you.", ["Master password"], "Delete", async v => (await vaultCheckPw(v[0])) ? "" : "That isn’t the master password.");
     if (!v) return;
     vaultDelete(); VAULT.page = "home"; VAULT.sub = ""; vaultDraw(); toast("Vault deleted");
+  });
+}
+// A box with one or more password fields. check() gets what was typed and answers "" when it is fine, or what is wrong.
+function vPwDialog(title, text, labels, okLabel, check){
+  return new Promise(res => {
+    let out = null;
+    const m = modal({ title, cancelValue: null, onClose: () => res(out), body: '<p class="muted" style="margin:6px 0 10px">' + esc(text) + '</p>' +
+      labels.map((l, i) => '<div class="fld"><label for="vpw' + i + '">' + esc(l) + '</label>' + pwField("vpw" + i) + '</div>').join("") + '<span class="err" id="vpwErr" hidden></span>',
+      actions: [{ label: "Cancel", value: null }, { label: okLabel, cls: "pri", fn: async mm => {
+        const v = labels.map((l, i) => mm.body.querySelector("#vpw" + i).value), er = mm.body.querySelector("#vpwErr");
+        const bad = await check(v);
+        if (bad) { pwError(er, bad); return false; }
+        out = v;
+      } }] });
+    pwEyes(m.body);
   });
 }
 function alertBox(title, text){ return new Promise(res => modal({ title, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', onClose: res, actions: [{ label: "OK", cls: "pri" }] })); }
