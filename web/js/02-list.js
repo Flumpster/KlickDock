@@ -10,10 +10,11 @@ const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", 
 const SORTS = { new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Recently opened", mine: "My order" };
 let reordering = false, folderReordering = false;
 const GRIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>';
+const byName = new Intl.Collator(undefined, { sensitivity: "base" });   // one sorter for the lot, far quicker than asking each time
 const sortFns = {
   new: (a, b) => b.added - a.added,
   old: (a, b) => a.added - b.added,
-  az: (a, b) => (a.title || domain(a.url)).localeCompare(b.title || domain(b.url), undefined, { sensitivity: "base" }),
+  az: (a, b) => byName.compare(a.title || domain(a.url), b.title || domain(b.url)),
   most: (a, b) => (b.n - a.n) || (b.added - a.added),
   recent: (a, b) => (b.opened - a.opened) || (b.added - a.added),
   mine: () => 0
@@ -26,7 +27,14 @@ function homeOnly(url){
     return h === "localhost" || h === "[::1]" || !h.includes(".") && !h.includes(":") || /\.(local|lan|home|internal)$/.test(h) || /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d+)+$/.test(h);
   } catch (e) { return false; }
 }
-const isMoved = l => !!(l.st && l.st.ok && l.st.to && !sameDoor(l.url, l.st.to));
+const doors = new Map();
+const isMoved = l => {
+  if (!(l.st && l.st.ok && l.st.to)) return false;
+  const k = l.url + "\n" + l.st.to;
+  let same = doors.get(k);
+  if (same === undefined) { if (doors.size > 5000) doors.clear(); doors.set(k, same = sameDoor(l.url, l.st.to)); }
+  return !same;
+};
 // A sign-in, consent or error page is somewhere you get sent on the way, not a new address.
 const DETOUR = /(^|[\/._?=&-])(log-?in|sign-?in|sign-?up|auth|oauth|authorize|consent|captcha|challenge|error|404|not-?found|unavailable|expired)([\/._?=&-]|$)/i;
 // Some redirects are just how a site works and the saved address is still the one to keep: a phone version or plain view of the same file,
@@ -64,16 +72,17 @@ function inView(l){
     default: return true;
   }
 }
-function matches(l, terms){
+function matches(l, terms, paths){
   if (!terms.length) return true;
-  const hay = (l.title + " " + l.url + " " + l.desc + " " + l.note + " " + l.tags.join(" ") + " " + fids(l).map(folderPath).join(" ")).toLowerCase();
+  const hay = (l.title + " " + l.url + " " + l.desc + " " + l.note + " " + l.tags.join(" ") + " " + fids(l).map(i => paths.get(i) || "").join(" ")).toLowerCase();
   return terms.every(t => hay.includes(t));
 }
-function visibleLinks(){
+function visibleLinks(anyOrder){
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (view.t === "folder") view.set = folderIds(view.id);
   const sortKey = view.t === "recent" ? (db.settings.recentSort || "recent") : db.settings.sort;
-  return db.links.filter(l => (terms.length ? true : inView(l)) && matches(l, terms)).sort(sortFns[sortKey] || sortFns.new);
+  const paths = terms.length ? new Map(db.folders.map(f => [f.id, folderPath(f.id)])) : null;   // worked out once, not once per link
+  return db.links.filter(l => (terms.length ? true : inView(l)) && matches(l, terms, paths)).sort(anyOrder === true ? sortFns.mine : sortFns[sortKey] || sortFns.new);
 }
 function viewTitle(){
   if (query) return "Search";
@@ -132,11 +141,17 @@ function renderSide(){
   };
   if (!tree.length && !showP) h += '<div class="muted" style="padding:2px 12px 6px;font-size:13.5px">No folders yet</div>';
   const shut = db.settings.shut || {}, hidden = new Set();
+  // every folder's count in one pass over the links: a link counts in its folders and everything above them
+  const up = new Map(db.folders.map(f => [f.id, f.parent])), counts = new Map(), parents = new Set(tree.map(x => x.f.parent));
+  L.forEach(l => {
+    const seen = new Set();
+    fids(l).forEach(i => { while (i && !seen.has(i)) { seen.add(i); i = up.get(i); } });
+    seen.forEach(i => counts.set(i, (counts.get(i) || 0) + 1));
+  });
   tree.forEach(({ f, depth }) => {
     if (f.parent && (hidden.has(f.parent) || shut[f.parent])) { hidden.add(f.id); return; }
-    const kids = tree.some(x => x.f.parent === f.id);
-    const ids = folderIds(f.id);
-    const n = L.filter(l => inFolders(l, ids)).length;
+    const kids = parents.has(f.id);
+    const n = counts.get(f.id) || 0;
     h += sideItem("folder", f.id, IC.folder, f.name, n).replace('<span class="ct">', (kids ? '<span class="fc-tog' + (shut[f.id] ? ' shut' : '') + '" data-act="foldTog" role="button" aria-expanded="' + !shut[f.id] + '" aria-label="' + (shut[f.id] ? 'Show' : 'Hide') + ' subfolders">' + FC_CHEV + '</span>' : "") + '<span class="ct">').replace('class="side-item', 'data-depth="' + depth + '" data-par="' + esc(f.parent || "") + '" style="padding-left:' + (10 + depth * 18) + 'px" class="side-item').replace(/<\/button>$/, (folderReordering ? '<span class="grip fgrip" aria-label="Drag to move">' + GRIP + '</span>' : "") + '</button>');
   });
   if (showP) h += privHtml();
@@ -206,7 +221,7 @@ function flagsHtml(l){
 function foldHtml(l){
   if (!l.folder) return "";
   const n = (l.xf || []).length;
-  return '<span class="dot"></span><span class="fold">' + IC.folder + esc(folderName(l.folder)) + '</span>' + (n ? '<span class="foldx" role="button" tabindex="0" data-fx="' + esc(l.id) + '" aria-label="' + n + ' more folders">+' + n + '</span>' : "");
+  return '<span class="dot"></span><span class="fold">' + IC.folder + '<span class="fnm">' + esc(folderName(l.folder)) + '</span></span>' + (n ? '<span class="foldx" role="button" tabindex="0" data-fx="' + esc(l.id) + '" aria-label="' + n + ' more folders">+' + n + '</span>' : "");
 }
 function cardHtml(l, i){
   const d = domain(l.url), h = linkHue(l);
@@ -231,7 +246,7 @@ function rowHtml(l){
     '<div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
     '<div class="rb"><div class="ttl">' + (st || '<span class="dotst none" title="Not checked yet"></span>') + esc(l.title || d) + '</div><div class="meta"><span class="dm">' + esc(d) + '</span>' +
     foldHtml(l) +
-    (l.tags.length ? '<span class="dot"></span><span class="dm">' + esc(l.tags.slice(0, 3).join(", ")) + '</span>' : "") + '</div></div>' +
+    (l.tags.length ? '<span class="dot rtg"></span><span class="dm rtg">' + esc(l.tags.slice(0, 3).join(", ")) + '</span>' : "") + '</div></div>' +
     '<div class="rt">' + (l.pin ? '<span style="color:var(--accent)">' + IC.pin.replace('<svg', '<svg width="17" height="17"') + '</span>' : "") + (l.later && !l.read ? '<span style="color:var(--accent)">' + IC.later.replace('<svg', '<svg width="17" height="17"') + '</span>' : "") + '</div>' +
     '<button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
@@ -253,11 +268,11 @@ function tileHtml(l){
 function dayLabel(t){ try { return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }); } catch (e) { return ""; } }
 function renderTrash(){
   const T = (db.trash || []).slice().sort((a, b) => b.at - a.at);
-  let h = '<div class="head"><div><h1>Trash</h1><div class="sub">' + (T.length ? plural(T.length, "link") + ', the last 200 deleted links are kept' : "Nothing deleted") + '</div></div><div class="grow"></div>';
+  let h = '<div class="head thead"><div><h1>Trash</h1><div class="sub">' + (T.length ? plural(T.length, "link") + ', the last 200 deleted links are kept' : "Nothing deleted") + '</div></div><div class="grow"></div>';
   if (T.length) h += '<button class="btn openall" data-tact="restoreAll">' + IC.refresh + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Delete all</button>';
   h += '</div><div id="clipHost"></div>';
   if (!T.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links you delete wait here until you restore them or delete them for good.</p></div>';
-  else h += '<div class="rows">' + T.map(x => { const l = x.l, d = domain(l.url); return '<div class="row" data-tid="' + esc(l.id) + '" style="--h:' + linkHue(l) + '"><div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div><div class="rb"><div class="ttl">' + esc(l.title || d) + '</div><div class="meta"><span class="dm">' + esc(d) + '</span><span class="dot"></span><span class="dm">Deleted ' + esc(dayLabel(x.at)) + '</span></div></div><div class="rt"><button class="btn sm" data-tact="restore" data-tid="' + esc(l.id) + '">Restore</button><button class="btn sm danger" data-tact="del" data-tid="' + esc(l.id) + '">Delete</button></div></div>'; }).join("") + '</div>';
+  else h += '<div class="rows">' + T.map(x => { const l = x.l, d = domain(l.url); return '<div class="row trow" data-tid="' + esc(l.id) + '" style="--h:' + linkHue(l) + '"><div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div><div class="rb"><div class="ttl">' + esc(l.title || d) + '</div><div class="meta"><span class="dm">' + esc(d) + '</span><span class="dot"></span><span class="dm">Deleted ' + esc(dayLabel(x.at)) + '</span></div></div><div class="rt"><button class="btn sm" data-tact="restore" data-tid="' + esc(l.id) + '">Restore</button><button class="btn sm danger" data-tact="del" data-tid="' + esc(l.id) + '">Delete</button></div></div>'; }).join("") + '</div>';
   $("content").innerHTML = h; lastPinSig = "";
   document.body.classList.remove("reordering");
 }
@@ -329,6 +344,12 @@ function renderMain(){
   const top = $("content").scrollTop;
   const drawing = layoutKey() + "|" + query + "|" + mode, spot = drawing === drawnAs && top > 0 ? screenSpot() : [];
   drawnAs = drawing;
+  // a redraw of the same list keeps the heights already seen, so what is off screen doesn't fall back to a guess and move your place
+  const tall = new Map();
+  if (spot.length) {
+    const old = [...document.querySelectorAll("#items > [data-id]")];
+    if (old.length) { const cs = getComputedStyle(old[0]), pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom); old.forEach(el => tall.set(el.dataset.id, el.clientHeight - pad)); }
+  }
   // the Pinned row is kept as it is when nothing in it changed, so its icons don't flash when the layout is switched
   const oldStrip = $("pinStrip"), pm = h.match(/<div class="strip[^"]*" id="pinStrip">[\s\S]*?<\/div><div class="sec-t">/);
   const pinSig = pm ? pm[0] + "|" + reordering : "";
@@ -336,24 +357,47 @@ function renderMain(){
   $("content").innerHTML = h;
   if (keepStrip) { const ns = $("pinStrip"); if (ns) ns.replaceWith(keepStrip); }
   lastPinSig = pinSig;
+  if (tall.size) document.querySelectorAll("#items > [data-id]").forEach(el => { const t = tall.get(el.dataset.id); if (t > 0) el.style.containIntrinsicBlockSize = "auto " + t + "px"; });
   $("content").scrollTo({ top, behavior: "instant" });
   if (spot.length) {
     backToSpot(spot);
     // again once the cards on screen have their real height, unless you have scrolled since
     const at = $("content").scrollTop;
-    requestAnimationFrame(() => { if (drawnAs === drawing && Math.abs($("content").scrollTop - at) < 2) backToSpot(spot); });
+    requestAnimationFrame(() => { if (drawnAs !== drawing || Math.abs($("content").scrollTop - at) >= 2) return; backToSpot(spot); const then = $("content").scrollTop; requestAnimationFrame(() => { if (drawnAs === drawing && Math.abs($("content").scrollTop - then) < 2) backToSpot(spot); }); });
   }
   document.body.classList.toggle("reordering", reordering);
   if (reordering) document.querySelectorAll("#items > [data-id], #pinStrip > [data-id]").forEach(el => el.insertAdjacentHTML("afterbegin", '<span class="grip" aria-label="Drag to move">' + GRIP + '</span>'));
   renderClip();
+  watchMore();
 }
+// The next batch is added to the end as you near it, leaving what is already on screen alone.
+function moreLinks(){
+  const items = $("items"), btn = document.querySelector("#content .more-btn");
+  if (!items || !btn) return;
+  const list = visibleLinks(), mode = layoutMode();
+  const canPin = !query && (view.t === "all" || view.t === "folder" || view.t === "inbox");
+  const rest = canPin && (reordering || list.some(l => l.pin)) ? list.filter(l => !l.pin) : list;
+  const have = new Set([...items.children].map(el => el.dataset.id));
+  shown += 120;
+  const add = rest.slice(0, shown).filter(l => !have.has(l.id));
+  const old = items.children.length;
+  items.insertAdjacentHTML("beforeend", add.map(mode === "list" ? rowHtml : mode === "grid" ? tileHtml : cardHtml).join(""));
+  if (reordering) [...items.children].slice(old).forEach(el => el.insertAdjacentHTML("afterbegin", '<span class="grip" aria-label="Drag to move">' + GRIP + '</span>'));
+  if (rest.length > shown) btn.textContent = "Show " + Math.min(120, rest.length - shown) + " more"; else btn.remove();
+}
+// the button is still there to tap, but it is pressed for you a good way before it comes into view
+const moreWatch = window.IntersectionObserver ? new IntersectionObserver(es => {
+  const e = es[es.length - 1]; if (!e.isIntersecting) return;
+  moreWatch.disconnect(); moreLinks(); watchMore();
+}, { root: $("content"), rootMargin: "0px 0px 900px 0px" }) : null;
+function watchMore(){ if (!moreWatch) return; moreWatch.disconnect(); const b = document.querySelector("#content .more-btn"); if (b) moreWatch.observe(b); }
 function renderSel(){
   const bar = $("selbar");
   document.body.classList.toggle("selecting", selecting);
   document.querySelectorAll('[data-act="select"]').forEach(b => b.classList.toggle("on", selecting));
   if (!selecting) { bar.hidden = true; return; }
   bar.hidden = false;
-  const vis = visibleLinks(), allSel = vis.length > 0 && vis.every(l => sel.has(l.id));
+  const vis = visibleLinks(true), allSel = vis.length > 0 && vis.every(l => sel.has(l.id));
   const selL = db.links.filter(l => sel.has(l.id)), pinnedN = selL.filter(l => l.pin).length;
   const unpinMode = pinnedN * 2 > selL.length;   // mostly pinned: the button unpins, otherwise it pins
   const pinName = (unpinMode ? "Unpin" : "Pin") + (pinnedN > 0 && pinnedN < selL.length ? " " + (unpinMode ? pinnedN : selL.length - pinnedN) : "");
@@ -557,7 +601,13 @@ function bindList(){
     const a = e.target.closest("[data-act]"); if (a) listAct(a.dataset.act);
   });
   $("selbar").addEventListener("click", e => { const b = e.target.closest("[data-sel]"); if (b) selAction(b.dataset.sel); });
-  $("q").addEventListener("input", e => { query = e.target.value; shown = 120; $("qClear").hidden = !query; renderSide(); renderMain(); });
+  // The side list only changes when a search starts or ends. While typing fast, letters that pile up are searched once.
+  let typed = 0, searching = false;
+  $("q").addEventListener("input", e => {
+    query = e.target.value; shown = 120; $("qClear").hidden = !query;
+    cancelAnimationFrame(typed);
+    typed = requestAnimationFrame(() => { if (!!query !== searching) { searching = !!query; renderSide(); } renderMain(); });
+  });
   $("qClear").addEventListener("click", () => { query = ""; $("q").value = ""; render(); });
   $("fab").addEventListener("click", () => openEditor(null));
   $("menuBtn").addEventListener("click", openDrawer);
@@ -900,7 +950,7 @@ function listAct(a){
   else if (a === "reorderFolders") toggleFolderReorder();
   else if (a === "select") { if (selecting) { clearSel(); render(); } else { startSel(""); } }
   else if (a === "openAll") { openMany(visibleLinks()); setTimeout(render, 250); }
-  else if (a === "showMore") { shown += 120; renderMain(); }
+  else if (a === "showMore") { moreLinks(); watchMore(); }
   else if (a === "clipSave") quickSave(clipOffer);
   else if (a === "clipNo") clipDismiss();
 }
@@ -908,16 +958,17 @@ function openDrawer(){ document.body.classList.add("drawer"); $("scrim").hidden 
 function closeDrawer(){ document.body.classList.remove("drawer"); $("scrim").hidden = true; }
 
 // ---- card labels: when they do not fit beside the menu button, the last ones fold into a +N chip ----
-function fitFlags(){
-  document.querySelectorAll("#content .card .flags").forEach(box => {
+function fitFlags(card0){
+  card0.querySelectorAll(".flags").forEach(box => {
     box.querySelectorAll(".flagx").forEach(x => x.remove());
     box.closest(".card").querySelectorAll(".flagpop").forEach(x => x.remove());
     const fl = [...box.querySelectorAll(".flag")];
     fl.forEach(f => f.classList.remove("fit-hide"));
+    if (fl.length < 2) return;   // nothing to fold away, so nothing needs measuring
     const card = box.closest(".card"), more = card.querySelector(".more");
     const room = card.clientWidth - box.offsetLeft - (more ? more.offsetWidth + 16 : 10);
     const width = () => fl.filter(f => !f.classList.contains("fit-hide")).reduce((s, f, i) => s + f.offsetWidth + (i ? 6 : 0), 0);
-    if (fl.length < 2 || width() <= room) return;
+    if (width() <= room) return;
     const chip = document.createElement("span");
     chip.className = "flag flagx"; chip.setAttribute("role", "button");
     box.appendChild(chip);
@@ -932,14 +983,15 @@ function fitFlags(){
   });
 }
 // ---- card tags: one row only, the ones that do not fit fold into a +N chip that shows them in a small popup ----
-function fitTags(){
-  document.querySelectorAll("#content .card .tags").forEach(box => {
+function fitTags(card0){
+  card0.querySelectorAll(".tags").forEach(box => {
     box.querySelectorAll(".tgx").forEach(x => x.remove());
     const tg = [...box.querySelectorAll(".tg")];
     tg.forEach(t => t.classList.remove("fit-hide"));
+    if (tg.length < 2) return;
     const room = box.clientWidth;
     const width = () => tg.filter(t => !t.classList.contains("fit-hide")).reduce((n, t, i) => n + t.offsetWidth + (i ? 5 : 0), 0);
-    if (tg.length < 2 || width() <= room) return;
+    if (width() <= room) return;
     const chip = document.createElement("span");
     chip.className = "tg tgx"; chip.setAttribute("role", "button");
     box.appendChild(chip);
@@ -1016,7 +1068,20 @@ function fitHead(){
     }
   }
 }
-function queueFit(){ if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; try { fitHead(); fitFlags(); fitTags(); if (window.vFitChips) vFitChips(); } catch (e) {} fitObs.takeRecords(); }); }
+// Only cards on or near the screen are measured. The rest wait until they are scrolled to, which keeps long lists quick.
+const cardWatch = window.IntersectionObserver ? new IntersectionObserver(es => {
+  es.forEach(e => { if (e.isIntersecting) { cardWatch.unobserve(e.target); fitCard(e.target); } });
+  fitObs.takeRecords();
+}, { rootMargin: "600px" }) : null;
+function fitCard(card){ if (card.isConnected) { try { fitFlags(card); fitTags(card); } catch (e) {} } }
+function fitCards(){
+  const cards = [...document.querySelectorAll("#content .card")];
+  if (!cardWatch) { cards.forEach(fitCard); return; }
+  cardWatch.disconnect();
+  const h = window.innerHeight + 200;
+  cards.filter(c => { const r = c.getBoundingClientRect(); const on = r.bottom > -200 && r.top < h; if (!on) cardWatch.observe(c); return on; }).forEach(fitCard);
+}
+function queueFit(){ if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; try { fitHead(); fitCards(); if (window.vFitChips) vFitChips(); } catch (e) {} fitObs.takeRecords(); }); }
 fitObs.observe($("content") || document.body, { childList: true, subtree: true });
 window.addEventListener("resize", queueFit);
 document.addEventListener("click", e => {

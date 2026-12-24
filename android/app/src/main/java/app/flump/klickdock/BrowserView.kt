@@ -431,6 +431,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val lineC: Int get() = if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF3F3460.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF2A2F3A.toInt()
     private val pillC: Int get() = if (!priv && !light) 0xFF272C37.toInt() else chipOnC   // inside the address bar and the home button, a touch darker than the selected tab in dark
     private val edgeC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFF857D69.toInt() else 0xFF495061.toInt()   // the brighter outline of the address bar
+    private val splitC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF7565A8.toInt()) else if (light) lineC else 0xFF59617A.toInt()   // the line between the Shield button and the site's icon
     val accent: Int get() = if (priv) (if (light) 0xFF7C4DFF.toInt() else 0xFFB79CFF.toInt()) else if (light) 0xFFD17F00.toInt() else 0xFFFFB224.toInt()
 
     // the little app logo follows the light and dark switch too
@@ -528,9 +529,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         shieldBtn.visibility = View.GONE
         shieldBtn.setOnClickListener { current?.let { showShield(it) } }
         fx(shieldBtn, 18)
-        addrBox.addView(shieldBtn, FrameLayout.LayoutParams(dp(38), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START).also { it.leftMargin = dp(2) })
+        addrBox.addView(shieldBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START).also { it.leftMargin = dp(2) })
         shieldLine.visibility = View.GONE
-        addrBox.addView(shieldLine, FrameLayout.LayoutParams(dp(1), dp(20), Gravity.START or Gravity.CENTER_VERTICAL).also { it.leftMargin = dp(40) })
+        addrBox.addView(shieldLine, FrameLayout.LayoutParams(dp(1), dp(20), Gravity.START or Gravity.CENTER_VERTICAL).also { it.leftMargin = dp(37) })
         shareBtn = icon(R.drawable.ic_share, "Share") { current?.let { t -> val u = t.web.url ?: t.url; if (u.startsWith("http")) act.shareText(u, t.title) } }
         // in the side layout this sits inside the address box and, like Firefox, only shows while typing, to clear the box
         closeBtn = icon(R.drawable.ic_close, "Clear") { address.setText(""); address.requestFocus(); showKeyboard() }
@@ -2148,19 +2149,32 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     fun setSuggest(json: String) { suggest.setLibrary(json) }
 
+    // Writing these lists out as text takes long enough to make a page stutter, so it is done off the screen's thread.
+    // forgotten goes up whenever something is cleared, so a list already being written can't put it back.
+    private val listWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var forgotten = 0
     private fun saveVisitedSoon() {
         if (visSavePending) return
         visSavePending = true
-        content.postDelayed({ visSavePending = false; prefs.edit().putString("visited", suggest.visitedJson()).apply() }, 5000)
+        content.postDelayed({
+            visSavePending = false
+            val was = forgotten
+            listWriter.execute { val json = suggest.visitedJson(); act.runOnUiThread { if (was == forgotten) prefs.edit().putString("visited", json).apply() } }
+        }, 5000)
     }
 
     private val history = History().also { it.load(prefs.getString("history", "") ?: "") }
     private var histSavePending = false
-    private fun saveHistoryNow() { prefs.edit().putString("history", history.json()).apply() }
+    private fun saveHistoryNow() { forgotten++; prefs.edit().putString("history", history.json()).apply() }
     private fun saveHistorySoon() {
         if (histSavePending) return
         histSavePending = true
-        content.postDelayed({ histSavePending = false; saveHistoryNow() }, 5000)
+        content.postDelayed({
+            histSavePending = false
+            val was = forgotten
+            val copy = History().also { h -> h.copyFrom(history) }
+            listWriter.execute { val json = copy.json(); act.runOnUiThread { if (was == forgotten) prefs.edit().putString("history", json).apply() } }
+        }, 5000)
     }
 
     private fun hideSuggest() { try { sugPw?.dismiss() } catch (e: Exception) { }; sugPw = null }
@@ -2324,8 +2338,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         return null
     }
+    // unpacked icons are kept, so saving the library doesn't unpack every one of them again
+    private var iconCache = HashMap<String, Bitmap>()
     private fun chosenIcon(data: String): Bitmap? {
         if (!data.startsWith("data:image/")) return null
+        iconCache[data]?.let { return it }
         return try {
             val bytes = android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT)
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { Bitmap.createScaledBitmap(it, dp(37), dp(37), true) }
@@ -2367,13 +2384,16 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         try {
             val arr = JSONArray(json)
             hueByUrl.clear(); hueByHost.clear(); iconByUrl.clear()
+            val kept = HashMap<String, Bitmap>()   // only the icons still in use stay
             for (i in 0 until arr.length()) {
                 val e = arr.getJSONArray(i)
                 val h = e.getDouble(2).toFloat()
                 hueByUrl.putIfAbsent(e.getString(0), h)
                 hueByHost.putIfAbsent(e.getString(1), h)
-                chosenIcon(e.optString(3))?.let { iconByUrl[iconKey(e.getString(0))] = it }
+                val data = e.optString(3)
+                chosenIcon(data)?.let { iconByUrl[iconKey(e.getString(0))] = it; kept[data] = it; iconCache[data] = it }
             }
+            iconCache = kept
             if (tabs.isNotEmpty()) redrawChips()
         } catch (ex: Exception) { }
     }
@@ -2859,9 +2879,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         shieldBtn.setImageResource(if (blocking) R.drawable.ic_shield_on else R.drawable.ic_shield_off)
         shieldBtn.setColorFilter(if (blocking) accent else (mutedC and 0x00FFFFFF) or 0xA0000000.toInt())
         shieldBtn.contentDescription = if (blocking) "Shield is on" else "Shield is off for this page"
-        shieldLine.setBackgroundColor(lineC)
-        // the site's icon moves along to make room
-        (siteIcon.layoutParams as FrameLayout.LayoutParams).let { lp -> val want = if (shieldBtn.visibility == View.VISIBLE) dp(40) else 0; if (lp.leftMargin != want) { lp.leftMargin = want; siteIcon.layoutParams = lp } }
+        shieldLine.setBackgroundColor(splitC)
         val ic = current?.let { t -> t.icon?.takeIf { t.iconHost == hostOf(pageUrl) } }
         if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(ic) }
         else { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(if (pageUrl.startsWith("https")) mutedC else 0xFFE5484D.toInt()) }
@@ -2871,6 +2889,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         siteIcon.background = if (bankPage) android.graphics.drawable.InsetDrawable(GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(0xFF2E9E57.toInt()); it.setSize(dp(28), dp(28)) }, dp(6), dp(6), dp(6), dp(6)) else null
         dp(if (bankPage) 15 else 11).let { siteIcon.setPadding(it, it, it, it) }
         siteIcon.contentDescription = if (bankPage) "Banking mode is on" else "Site"
+        // the site's icon moves along to make room for the shield, a little further for the wider Banking mode badge
+        (siteIcon.layoutParams as FrameLayout.LayoutParams).let { lp -> val want = if (shieldBtn.visibility != View.VISIBLE) 0 else dp(if (bankPage) 38 else 35); if (lp.leftMargin != want) { lp.leftMargin = want; siteIcon.layoutParams = lp } }
         val nav = if (blank || typing) View.GONE else View.VISIBLE
         backBtn.visibility = nav; fwdBtn.visibility = nav
         val railReload = reloadBtn.parent === railBox   // on the rail it only greys out, so the buttons under the tabs don't jump
@@ -2886,7 +2906,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         engBtn.compoundDrawablePadding = dp(5)
         engBtn.setTextColor(accent)
         engBtn.background = GradientDrawable().also { it.cornerRadius = dp(14).toFloat(); it.setColor(if (light && !priv) 0xFFEFEBE0.toInt() else chipOnC); if (light) it.setStroke(dp(1), lineC) }
-        address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(80) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
+        address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(if (siteIcon.background != null) 79 else 73) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
         address.invalidate()
         backBtn.alpha = if (w != null && w.canGoBack()) 1f else 0.35f
         fwdBtn.alpha = if (w != null && w.canGoForward()) 1f else 0.35f
@@ -2894,6 +2914,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private var noMenuUntil = 0L
+    private var navDrawnAt = 0L
 
     private fun showKeyboard() {
         (act.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(address, 0)
@@ -3074,7 +3095,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }
             if (n == 0) list.addView(txt(ctx, if (words.isNotEmpty()) "Nothing matches." else if (onHistory) "No history yet." else "No saved links yet. Tap the star in the address bar to save a page.", 14f, mutedC).also { it.setPadding(dp(4), dp(14), dp(4), dp(14)) })
             if (more) list.addView(pill(ctx, "Show more", false, true) { shown += 100; fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
-            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { history.clear(); suggest.clearVisited(); prefs.edit().remove("visited").remove("history").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
+            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { forgotten++; history.clear(); suggest.clearVisited(); prefs.edit().remove("visited").remove("history").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
         }
 
         fun drawTabs() {
@@ -3987,8 +4008,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             if (t !== current) return
             progress.progress = newProgress
+            val was = progress.visibility
             progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
-            updateNav()
+            // this is called many times a second while a page loads, and redrawing the whole bar each time made it stutter
+            val at = android.os.SystemClock.uptimeMillis()
+            if (was != progress.visibility || newProgress >= 100 || at - navDrawnAt > 300) { navDrawnAt = at; updateNav() }
         }
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
@@ -5708,7 +5732,7 @@ else setv(ae,c);
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) try { WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { } } catch (e: Exception) { }
                 }
                 if (on[1]) (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
-                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; suggest.clearVisited(); history.clear(); prefs.edit().remove("visited").remove("history").apply() }
+                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); prefs.edit().remove("visited").remove("history").apply() }
                 if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
                 if (on[4]) QueryLog.clear()
                 act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")

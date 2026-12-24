@@ -10,6 +10,9 @@ class History {
     private val list = ArrayList<Entry>()
     private val MAX = 2000
 
+    /** A snapshot that can be written out on another thread while the original carries on changing. */
+    fun copyFrom(other: History) { list.clear(); other.list.forEach { list.add(Entry(it.url, it.title, it.time)) } }
+
     fun load(json: String) {
         try {
             val a = JSONArray(json)

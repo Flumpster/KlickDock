@@ -800,6 +800,8 @@ class MainActivity : Activity() {
 
     // ---------- what the page can ask for ----------
 
+    private val mirrorWriter = java.util.concurrent.Executors.newSingleThreadExecutor()   // one at a time, in the order asked
+
     inner class Bridge {
         @JavascriptInterface
         fun pageReady() {
@@ -810,16 +812,19 @@ class MainActivity : Activity() {
         /** A second copy of the library as a plain file in the app's own folder, outside the WebView storage, so a storage reset can't take everything. Written safely: temp file first, the old copy kept as lib.prev.json. */
         @JavascriptInterface
         fun saveMirror(json: String, allowEmpty: Boolean): Boolean {
-            return try {
-                val dir = java.io.File(filesDir, "library"); dir.mkdirs()
-                val cur = java.io.File(dir, "lib.json"); val prev = java.io.File(dir, "lib.prev.json"); val tmp = java.io.File(dir, "lib.tmp")
-                if (!allowEmpty && !json.contains("\"links\":[{")) return false   // never replace a copy with an empty library unless it was asked for
-                tmp.outputStream().use { it.write(json.toByteArray(Charsets.UTF_8)); it.fd.sync() }
-                if (cur.exists() && cur.length() > 0) { prev.delete(); cur.renameTo(prev) }
-                if (!tmp.renameTo(cur)) { tmp.delete(); return false }
-                if (allowEmpty) prev.delete()
-                true
-            } catch (e: Exception) { false }
+            if (!allowEmpty && !json.contains("\"links\":[{")) return false   // never replace a copy with an empty library unless it was asked for
+            // written in the background: the page waits for this call, and making sure a big library is on disk takes a while
+            mirrorWriter.execute {
+                try {
+                    val dir = java.io.File(filesDir, "library"); dir.mkdirs()
+                    val cur = java.io.File(dir, "lib.json"); val prev = java.io.File(dir, "lib.prev.json"); val tmp = java.io.File(dir, "lib.tmp")
+                    tmp.outputStream().use { it.write(json.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+                    if (cur.exists() && cur.length() > 0) { prev.delete(); cur.renameTo(prev) }
+                    if (!tmp.renameTo(cur)) tmp.delete()
+                    else if (allowEmpty) prev.delete()
+                } catch (e: Exception) { }
+            }
+            return true
         }
 
         /** The saved file copy, or an empty string. Falls back to the previous copy if the latest can't be read. */

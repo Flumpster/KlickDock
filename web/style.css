@@ -142,6 +142,10 @@ select.field { appearance: none; -webkit-appearance: none; background-image: url
 .card { position: relative; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
 @media (hover: hover) { .card:hover { border-color: var(--faint); } }
 .card.sel { border-color: var(--accent); }
+/* long lists: what is off screen is not laid out or painted until it is scrolled near. "auto" keeps each one's real size once it has been seen. */
+#items > .card { content-visibility: auto; contain-intrinsic-block-size: auto 250px; }
+#items > .row { content-visibility: auto; contain-intrinsic-block-size: auto 42px; }
+#items > .tile { content-visibility: auto; contain-intrinsic-block-size: auto 90px; }
 .card.sel::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; z-index: 5; }
 .prev { position: relative; aspect-ratio: 16 / 9; background: var(--surface2); overflow: hidden; }
 .prev > img.pv { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -545,8 +549,19 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 
 /* site name always shortens with dots before the folder name gives way */
 .card .meta { overflow: hidden; }
+/* a long folder name ends in dots instead of being cut through a letter, and shares the line fairly with the site's name */
+.meta .fold { min-width: 0; }
+.meta .fold svg { flex: none; }
+.meta .fold .fnm { overflow: hidden; text-overflow: ellipsis; }
+/* Trash on a phone: Restore and Delete go under the name so the name and date can be read */
+@media (max-width: 480px) {
+  .row .meta .rtg { display: none; }   /* a phone row has no room for tags, they only squeezed the site name */
+  .head.thead > div:first-child { flex-basis: 100%; max-width: 100%; }   /* so both buttons sit side by side under it */
+  .row.trow { flex-wrap: wrap; padding-right: 12px; row-gap: 8px; }
+  .row.trow .rt { width: 100%; justify-content: flex-end; }
+}
 .card .meta .dm { flex: 0 1 auto; min-width: 4ch; }
-.card .meta .fold { flex: 0 0 auto; }
+.card .meta .fold { flex: 0 1 auto; min-width: 0; }
 
 /* cards on every screen: no site icon tile at the bottom left of the picture */
 .card .fav { display: none; }

@@ -73,7 +73,13 @@ function cleanUrl(raw){
     return u.href;
   } catch (e) { return ""; }
 }
-function domain(url){ try { return new URL(url).hostname.replace(/^www\./i, ""); } catch (e) { return String(url || ""); } }
+// asked for many times over on every redraw, so each address is only taken apart once
+const domains = new Map();
+function domain(url){
+  let d = domains.get(url);
+  if (d === undefined) { try { d = new URL(url).hostname.replace(/^www\./i, ""); } catch (e) { d = String(url || ""); } if (domains.size > 5000) domains.clear(); domains.set(url, d); }
+  return d;
+}
 // A key that is the same for two addresses that lead to the same page (used to spot duplicates).
 const TRACK = /^(utm_|mc_|fbclid$|gclid$|igshid$|ref_?$|yclid$|msclkid$|_hsenc$|_hsmi$)/i;
 function normKey(url){
