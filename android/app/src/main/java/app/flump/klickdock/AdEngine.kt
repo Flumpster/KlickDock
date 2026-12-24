@@ -93,6 +93,10 @@ class AdEngine {
     var ruleCount = 0
         private set
     // "@@||site^$generichide" and "$elemhide" turn hiding off for a site
+    // "redirect=" and "redirect-rule=": what to hand over instead of a blocked file, and the exceptions that stop it
+    private val redirects = ArrayList<Redirect>()
+    private val noRedirects = ArrayList<Redirect>()
+    class Redirect(val rule: Rule, val name: String, val priority: Int)
     private val genericOff = HashSet<String>()
     private val hideOff = HashSet<String>()
     private val badFilters = HashSet<String>()
@@ -256,6 +260,9 @@ class AdEngine {
         var neg = 0
         var inc: Array<String>? = null
         var exc: Array<String>? = null
+        var redirect: String? = null
+        var priority = 0
+        var redirectOnly = false
         var to: Array<String>? = null
         var notTo: Array<String>? = null
         if (allow && opts != null && addHideOff(line, opts)) return
@@ -277,6 +284,14 @@ class AdEngine {
                         if (a.isNotEmpty()) inc = a.toTypedArray()
                         if (b.isNotEmpty()) exc = b.toTypedArray()
                     }
+                    o == "redirect" || o == "redirect-rule" || o.startsWith("redirect=") || o.startsWith("redirect-rule=") -> {
+                        val v = o.substringAfter('=', "")
+                        redirect = v.substringBefore(':')
+                        priority = v.substringAfter(':', "").toIntOrNull() ?: 0
+                        redirectOnly = o.startsWith("redirect-rule")
+                        // an exception only ever cancels the stand-in, never the blocking
+                        if (allow) redirectOnly = true
+                    }
                     o.startsWith("to=") || o.startsWith("denyallow=") -> {
                         val a = ArrayList<String>(); val b = ArrayList<String>()
                         val deny = o.startsWith("d")
@@ -293,10 +308,15 @@ class AdEngine {
         if (neg != 0) types = types and neg.inv()
         if (types == 0) return
 
+        // a stand-in rule is kept on the side. "redirect=" also blocks, "redirect-rule=" only answers for what is blocked anyway.
+        fun standIn(r: Rule) { val name = redirect ?: return; (if (allow) noRedirects else redirects).add(Redirect(r, name, priority)) }
         if (isRegex) {
             val re = try { Regex(line.substring(1, line.length - 1), RegexOption.IGNORE_CASE) } catch (e: Exception) { return }
+            val rr = Rule("", flags, types, inc, exc, re).also { it.to = to; it.notTo = notTo }
+            standIn(rr)
+            if (redirectOnly) return
             ruleCount++
-            (if (allow) allowRe else blockRe).add(Rule("", flags, types, inc, exc, re).also { it.to = to; it.notTo = notTo })
+            (if (allow) allowRe else blockRe).add(rr)
             return
         }
         var p = line
@@ -310,6 +330,8 @@ class AdEngine {
             if (hn.all { isTok(it) || it == '.' || it == '-' || it == '_' } && hn.contains('.')) { plainHost.add(hn); ruleCount++; return }
         }
         val rule = Rule(p, flags, types, inc, exc).also { it.to = to; it.notTo = notTo }
+        standIn(rule)
+        if (redirectOnly) return
         ruleCount++
 
         val hostMap = if (allow) allowHost else blockHost
@@ -413,6 +435,19 @@ class AdEngine {
         if (allowed) res = res or R_ALLOW
         if (hit && (if (important) !allowedImp else !allowed)) res = res or R_BLOCKED
         return res
+    }
+
+    /** The name of the stand-in for a request that is being blocked, or null when it should just fail. */
+    fun redirect(url: String, pageHost: String, type: Int): String? {
+        val u = url.lowercase()
+        val host = hostOf(u)
+        if (host.isEmpty()) return null
+        val third = pageHost.isNotEmpty() && registrable(host) != registrable(pageHost)
+        var best: Redirect? = null
+        for (r in redirects) if ((best == null || r.priority > best.priority) && matches(r.rule, u, host, pageHost, third, type)) {
+            if (noRedirects.none { (it.name.isEmpty() || it.name == r.name) && matches(it.rule, u, host, pageHost, third, type) }) best = r
+        }
+        return best?.name?.takeIf { it.isNotEmpty() && it != "none" }
     }
 
     private fun tokens(u: String): List<String> {

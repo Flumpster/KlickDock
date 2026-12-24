@@ -191,6 +191,11 @@ object AdBlock {
         return try { e.proc(host) } catch (x: Throwable) { "[]" }
     }
 
+    fun redirect(url: String, pageHost: String, type: Int): String? {
+        val e = engine ?: return null
+        return try { e.redirect(url, pageHost, type) } catch (x: Throwable) { null }
+    }
+
     fun css(host: String): String {
         val e = engine ?: return ""
         return try { e.css(host) } catch (x: Throwable) { "" }

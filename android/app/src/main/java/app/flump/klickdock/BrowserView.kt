@@ -859,6 +859,15 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val adHost = host.contains("googlesyndication") || host.contains("doubleclick") || host.contains("googletagservices") || host.contains("adservice") || path.contains("adsbygoogle") || path.contains("/pagead/")
         return adHost && (ext == "js" || ext == "mjs" || accept.contains("javascript"))
     }
+    private fun swapResponse(r: WebResourceRequest, f: Standins.File): WebResourceResponse {
+        val origin = r.requestHeaders["Origin"]
+        val headers = HashMap<String, String>()
+        headers["Access-Control-Allow-Origin"] = origin ?: "*"
+        if (origin != null) headers["Access-Control-Allow-Credentials"] = "true"
+        headers["Cache-Control"] = "no-store"
+        val body = if (f.binary) android.util.Base64.decode(f.text, android.util.Base64.DEFAULT) else f.text.toByteArray()
+        return WebResourceResponse(f.mime, "utf-8", 200, "OK", headers, body.inputStream())
+    }
     private fun blockedResponse(r: WebResourceRequest, soft: Boolean = false): WebResourceResponse {
         val u = r.url
         val path = (u.path ?: "").lowercase()
@@ -3109,6 +3118,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (!isBlocked) return null
             t.blocked++
             Shield.count(Shield.ADS)
+            // a rule may name a harmless file to hand over, so the page carries on as if the real one had loaded
+            val swap = AdBlock.redirect(u, page, reqType(request))?.let { Standins.get(it) }
+            if (swap != null) return swapResponse(request, swap)
             // When the whole host is blocked, the request goes on to the app's own proxy, which drops it, so the page gets a real network error.
             val h = request.url.host
             if (h != null && AdProxy.active() && !standIn(request) && AdBlock.shouldBlock(request.url.scheme + "://" + h + "/", page, reqType(request))) {
