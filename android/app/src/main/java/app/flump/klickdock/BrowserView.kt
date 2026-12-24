@@ -170,7 +170,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         private var curveFor = 0
         override fun dispatchDraw(c: android.graphics.Canvas) {
             super.dispatchDraw(c)
-            val r = dp(31).toFloat()   // the button is 21 round, solid to 24 and faded out by 31
+            val r = dp(31).toFloat()   // the home button is 21 round, solid to 24 and faded out by 31
             if (curve.shader == null || curveFor != barC) {
                 curveFor = barC
                 curve.shader = android.graphics.RadialGradient(0f, 0f, r, intArrayOf(barC, barC, barC and 0x00FFFFFF), floatArrayOf(0f, dp(24) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
@@ -179,6 +179,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             for (x in floatArrayOf(scrollX.toFloat(), (scrollX + width).toFloat())) {
                 c.save()
                 c.translate(x, height / 2f)
+                if (x > scrollX) c.scale(28f / 31f, 28f / 31f)   // the new tab button is smaller (18 round), so its fade is too
                 c.drawCircle(0f, 0f, r, curve)
                 c.restore()
             }
@@ -190,7 +191,14 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val content = FrameLayout(act)
     private val pullSpin = PullSpinner(act)   // shown while a page is pulled down to load it again
     private val body = LinearLayout(act)
-    private val rail = android.widget.ScrollView(act)
+    // the side list is only as tall as its tabs, and never so tall that the new tab button after it is pushed off
+    private val rail = object : android.widget.ScrollView(act) {
+        override fun onMeasure(w: Int, h: Int) {
+            val room = (View.MeasureSpec.getSize(h) - dp(48)).coerceAtLeast(0)
+            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.getMode(h)))
+        }
+    }
+    private val railMid = LinearLayout(act)   // the side list with its new tab button
     private val railBox = LinearLayout(act)
     private val railDiv = View(act)
     private val railLine = View(act)
@@ -583,7 +591,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         strip.isHorizontalScrollBarEnabled = false
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(6 + UNDER_END), 0, dp(6), 0)
+        row.setPadding(dp(6 + UNDER_END), 0, dp(3 + UNDER_END), 0)   // the last tab stops clear of the new tab button
         strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         strip.viewTreeObserver.addOnPreDrawListener { holdTabs(); true }
         addBtn = icon(R.drawable.ic_plus, "New tab") { newTab() }
@@ -675,7 +683,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             ring.setColor(pillC)
             ring.setStroke(dp(3) / 2, edgeC)
             val press = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(Color.BLACK) }
-            b.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
+            b.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(if (b === addBtn) 5 else 2))   // the new tab circle is as tall as the tabs
             b.setPadding(0, 0, 0, 0)
         }
         // grey shading to silver in the middle and back out to the bar's own colour at both ends
@@ -1843,7 +1851,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                                 tabs.add(moveTo.coerceIn(0, tabs.size), tab)
                                 saveTabs()
                                 holdChip = null   // the order changed on purpose
-                                if (addBtn.parent === row) row.removeView(addBtn)
                                 tabs.forEach { x -> x.chip?.let { cv -> row.removeView(cv); row.addView(cv, chipParams(sideMode())) } }
                                 redrawChips()
                             }
@@ -1901,14 +1908,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             tabMark(t, side)
             t.chip?.contentDescription = title
             (t.chip?.getChildAt(1) as? ImageButton)?.setColorFilter(if (on) inkC else mutedC)
-        }
-        // down the side the plus button always sits last in the list. It is only moved when it has to be, moving it every time made the bar blink.
-        // along the top it sits after the strip instead (see applyTabLayout)
-        val size = dp(48)
-        if (side && (addBtn.parent !== row || row.indexOfChild(addBtn) != row.childCount - 1 || addBtn.layoutParams?.width != size)) {
-            (addBtn.parent as? ViewGroup)?.removeView(addBtn)
-            addBtn.setPadding(dp(10), dp(10), dp(10), dp(10))
-            row.addView(addBtn, LinearLayout.LayoutParams(size, size).also { it.bottomMargin = dp(10) })
         }
         // the bar only scrolls when a different tab is picked. A title arriving moves tabs about, and following that
         // dragged you back while you were looking at other tabs
@@ -1978,6 +1977,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, tabLine, addBtn).forEach { (it.parent as? ViewGroup)?.removeView(it) }
         bar.removeAllViews()
         railBox.removeAllViews()
+        railMid.removeAllViews()
         // phones: Share and Private move into the menu (see applyColors and openMenu) and under 400dp the buttons are slimmer, so the address gets room
         val slim = resources.configuration.screenWidthDp < 400
         val bw = if (slim) 38 else 44
@@ -2007,7 +2007,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             railBox.addView(downBtn, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.topMargin = dp(4); it.bottomMargin = dp(9) })
             railBox.addView(railDiv, LinearLayout.LayoutParams(dp(30), dp(1)).also { it.bottomMargin = dp(10) })
             rail.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            railBox.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            // the plus follows the last tab until the list is full, then stays put while the tabs scroll past
+            railMid.orientation = LinearLayout.VERTICAL
+            railMid.gravity = Gravity.CENTER_HORIZONTAL
+            railMid.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addBtn.setPadding(dp(10), dp(10), dp(10), dp(10))
+            railMid.addView(addBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
+            railBox.addView(railMid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             // refresh, close and the menu at the bottom, spaced out so close isn't hit by mistake
             railBox.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(8) })
             railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(12); it.bottomMargin = dp(12) })
@@ -2026,7 +2032,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             column.addView(tabLine, column.indexOfChild(topRow) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(6 + UNDER_END), 0, dp(6), 0)
+            row.setPadding(dp(6 + UNDER_END), 0, dp(3 + UNDER_END), 0)   // the last tab stops clear of the new tab button
             strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         // both sets of tabs, so the ones in the other mode (normal or private) are not left half in the old layout
@@ -2724,8 +2730,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         // Banking mode shows a white padlock on a green round badge in place of the site's icon
         val bankPage = pageUrl.startsWith("https") && isBank(hostOf(pageUrl), current?.priv == true)
         if (bankPage) { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(0xFFFFFFFF.toInt()) }
-        siteIcon.background = if (bankPage) android.graphics.drawable.InsetDrawable(GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(0xFF2E9E57.toInt()); it.setSize(dp(28), dp(28)) }, dp(6), dp(8), dp(6), dp(8)) else null
-        siteIcon.setPadding(dp(if (bankPage) 13 else 11), dp(if (bankPage) 15 else 11), dp(if (bankPage) 13 else 11), dp(if (bankPage) 15 else 11))
+        siteIcon.background = if (bankPage) android.graphics.drawable.InsetDrawable(GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(0xFF2E9E57.toInt()); it.setSize(dp(28), dp(28)) }, dp(6), dp(6), dp(6), dp(6)) else null
+        dp(if (bankPage) 15 else 11).let { siteIcon.setPadding(it, it, it, it) }
         siteIcon.contentDescription = if (bankPage) "Banking mode is on" else "Site"
         val nav = if (blank || typing) View.GONE else View.VISIBLE
         backBtn.visibility = nav; fwdBtn.visibility = nav
@@ -2760,6 +2766,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     fun handleBack() {
         if (customView != null) { leaveFullscreen(); return }
+        // menus that leave the keyboard alone (cut and copy, password fill) don't get the Back press themselves
+        menuPw?.let { if (it.isShowing) { it.dismiss(); return } }
         if (address.hasFocus()) { address.clearFocus(); hideKeyboard(); return }
         if (findBar.visibility == View.VISIBLE) { closeFind(); return }
         val t = current
@@ -3211,12 +3219,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find) { openFind() })
         if (resources.configuration.screenWidthDp < 600) items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share) { act.shareText(shareUrl, t.title) })
         items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print) { printPage(t) })
-        items.add(MItem("# Browse") { })
         if (!priv) {
+            items.add(MItem("# Browse") { })
             items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star) { showPlaces(false) })
             items.add(MItem("History", icon = R.drawable.ic_menu_history) { showPlaces(true) })
         }
-        items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab) { newTab() })
         items.add(MItem("# Protection") { })
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
         val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }

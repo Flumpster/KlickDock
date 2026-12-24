@@ -23,15 +23,36 @@ function seedDemo(){
   ];
   db.links = db.links.map(fixLink);
 }
+// Back (and Escape) undoes one thing at a time: whatever is on top goes first, then the mode, then the search, then the section.
 function onBack(){
+  if (closePops()) return true;
   if (modals.length) { closeTopModal(); return true; }
-  const ved = document.querySelector(".vedit"); if (ved) { ved.querySelector("#edX").click(); return true; }
+  const ved = document.querySelector(".vedit"); if (ved) {
+    const shut = () => ved.querySelector("#edX").click();
+    if (ved.dirty && ved.dirty()) askDiscard().then(ok => { if (ok) shut(); }); else shut();
+    return true;
+  }
   const vb = view.t === "vault" && document.querySelector("#content [data-v=back]"); if (vb) { vb.click(); return true; }
+  if (folderReordering) {
+    const seen = $("side").getBoundingClientRect().right >= 8;   // with the drawer shut there is nothing on screen to leave
+    toggleFolderReorder();
+    if (seen) return true;
+  }
   if (document.body.classList.contains("drawer")) { closeDrawer(); return true; }
   if (selecting) { clearSel(); render(); return true; }
+  if (reordering) { toggleReorder(); return true; }
   if (query) { query = ""; render(); return true; }
+  // the generator is a tab of the password pages without a back button of its own, so Back returns to My vault
+  if (view.t === "vault" && VAULT.open && VAULT.page === "gen") { VAULT.page = "home"; vaultDraw(); return true; }
   if (view.t !== "all") { setView("all"); return true; }
   return false;
+}
+// the small bubbles: a note, hidden tags or badges, "Also in"
+function closePops(){
+  const open = document.querySelectorAll(".notepop, .tagpop, .flagpop, .fxpop");
+  open.forEach(p => p.remove());
+  notePopCard = tagPopCard = null; vChipPop = false;
+  return open.length > 0;
 }
 window.__onBack = onBack;
 let tabsN = 0;

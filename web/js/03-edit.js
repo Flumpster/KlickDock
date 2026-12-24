@@ -253,6 +253,10 @@ function openEditor(link, pre){
     titleIn.placeholder = "Filled in from the page when left empty";
     if (r && r.title && !titleIn.value.trim() && m && !m.closed) titleIn.value = String(r.title).slice(0, 300);
   });
+  // everything Save would keep, to tell whether Back would lose something
+  const state = () => JSON.stringify([urlIn.value, titleIn.value, q("#eNote").value, d.tags.concat(tagIn.value.trim()).filter(Boolean), [...fsel], !!d.pin, !!d.later, openIn, d.hue, d.pic || "", d.ico || "", noPg]);
+  const asOpened = state();
+  m.dirty = () => state() !== asOpened;
   function save(){
     takeTags();
     const u = cleanUrl(urlIn.value);

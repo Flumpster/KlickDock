@@ -820,6 +820,10 @@ function itemEdit(it, isNew){
   fields.forEach(x => addField(x.name, x.value, x.type | 0));
   q("#edAddF").onclick = () => menuSheet("Field type", [{ icon: IC.edit, label: "Text", fn: () => addField("", "", 0) }, { icon: VIC.eye, label: "Hidden", fn: () => addField("", "", 1) }, { icon: IC.check, label: "Boolean", fn: () => addField("", "false", 2) }]);
   if (!isNew) q("#edDel").onclick = async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; D.items = D.items.filter(x => x !== it); await vaultSave(); close(); vaultDraw(); toast("Deleted"); };
+  // what has been typed or ticked, to tell whether Back would lose something
+  const state = () => JSON.stringify([fav, [...wrap.querySelectorAll("input, textarea, select")].map(x => x.value).filter(Boolean), [...wrap.querySelectorAll(".toggle")].map(x => x.classList.contains("on"))]);
+  const asOpened = state();
+  wrap.dirty = () => state() !== asOpened;
   // save
   q("#edSave").onclick = async () => {
     const name = val("ieName").trim();

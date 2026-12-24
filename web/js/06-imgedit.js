@@ -126,5 +126,8 @@ function openImageEditor(o){
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
     cv.addEventListener("wheel", e => { e.preventDefault(); S.zoom = Math.min(6, Math.max(1, S.zoom * Math.exp(-e.deltaY * 0.0015))); syncSl(); draw(); }, { passive: false });
     draw();
+    const state = () => JSON.stringify({ ...S, sel: 0 });
+    const asOpened = state();
+    m.dirty = () => state() !== asOpened;
   });
 }

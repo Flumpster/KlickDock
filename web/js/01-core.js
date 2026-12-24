@@ -395,7 +395,14 @@ function modal(o){
   modals.push(m);
   return m;
 }
-function closeTopModal(){ const m = modals[modals.length - 1]; if (!m) return false; m.close(); return true; }
+// Back on an editor with unsaved changes asks first. An editor says whether it has any with its own dirty().
+const askDiscard = () => confirmBox("Discard changes?", "What you changed has not been saved.", "Discard", true);
+function closeTopModal(){
+  const m = modals[modals.length - 1]; if (!m) return false;
+  if (m.dirty && m.dirty()) askDiscard().then(ok => { if (ok) m.close(); });
+  else m.close();
+  return true;
+}
 function confirmBox(title, text, okLabel, danger){
   return new Promise(res => modal({ title, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', cancelValue: false, onClose: v => res(!!v),
     actions: [{ label: "Cancel", value: false }, { label: okLabel || "OK", cls: danger ? "pri danger-pri" : "pri", value: true }] }));
