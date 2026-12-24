@@ -159,7 +159,7 @@ class AdEngine {
             if (exception || domains.isEmpty()) return
             if (s2.contains("{") || s2.contains("}")) return
             for (h in domains.split(',').map { it.trim().lowercase() }) {
-                if (h.isEmpty() || h.startsWith("~") || h.contains('*')) continue
+                if (h.isEmpty() || h.startsWith("~") || !domainOk(h)) continue
                 procSpecific.getOrPut(h) { ArrayList() }.add(s2)
             }
             return
@@ -182,7 +182,7 @@ class AdEngine {
         val hosts = if (domains.isEmpty()) listOf("") else domains.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         if (hosts.any { it.startsWith("~") }) return
         for (h in hosts) {
-            if (h.contains('*')) continue
+            if (!domainOk(h)) continue
             if (exception) scrOff.getOrPut(h) { HashSet() }.add(body.ifEmpty { "*" })
             else if (body.isNotEmpty()) scr.getOrPut(h) { ArrayList() }.add(body)
         }
@@ -355,9 +355,25 @@ class AdEngine {
     }
 
     private fun domainIn(host: String, list: Array<String>): Boolean {
-        for (d in list) if (host == d || host.endsWith(".$d")) return true
+        for (d in list) if (if (d.endsWith(".*")) d in hostKeys(host) else host == d || host.endsWith(".$d")) return true
         return false
     }
+
+    /** A rule's domain is an address, or "name.*" for that site on any ending. */
+    private fun domainOk(d: String) = !d.contains('*') || (d.endsWith(".*") && d.indexOf('*') == d.length - 1)
+
+    /** Every domain a rule could be written under for this page: the address and each parent of it, then the same without the ending, as "name.*". */
+    private fun hostKeys(host: String): ArrayList<String> {
+        val keys = ArrayList<String>()
+        var h = host
+        while (true) { keys.add(h); val dot = h.indexOf('.'); if (dot < 0) break; h = h.substring(dot + 1) }
+        val p = host.split('.')
+        // co.uk, com.au and the like are one ending
+        val end = if (p.size >= 3 && p[p.size - 1].length == 2 && p[p.size - 2] in SECOND_LEVEL) 2 else 1
+        for (i in 0 until p.size - end) keys.add(p.subList(i, p.size - end).joinToString(".") + ".*")
+        return keys
+    }
+    private val SECOND_LEVEL = setOf("co", "com", "net", "org", "gov", "edu", "ac", "or", "ne")
 
     private fun matches(r: Rule, u: String, host: String, pageHost: String, third: Boolean, type: Int): Boolean {
         if (r.types and type == 0) return false
@@ -443,9 +459,7 @@ class AdEngine {
     fun scriptlets(host0: String): String {
         if (scr.isEmpty()) return "[]"
         val host = host0.lowercase()
-        val keys = ArrayList<String>()
-        var h = host
-        while (true) { keys.add(h); val dot = h.indexOf('.'); if (dot < 0) break; h = h.substring(dot + 1) }
+        val keys = hostKeys(host)
         keys.add("")
         val off = HashSet<String>()
         for (k in keys) scrOff[k]?.let { off.addAll(it) }
@@ -504,22 +518,11 @@ class AdEngine {
             genericBuilt = g
         }
         sb.append(g)
+        val keys = hostKeys(host)
         val off = HashSet<String>()
-        var h = host
-        while (true) {
-            specificOff[h]?.let { off.addAll(it) }
-            val dot = h.indexOf('.')
-            if (dot < 0) break
-            h = h.substring(dot + 1)
-        }
-        val sel = ArrayList<String>()
-        h = host
-        while (true) {
-            specific[h]?.let { for (s in it) if (s !in off) sel.add(s) }
-            val dot = h.indexOf('.')
-            if (dot < 0) break
-            h = h.substring(dot + 1)
-        }
+        for (k in keys) specificOff[k]?.let { off.addAll(it) }
+        val sel = LinkedHashSet<String>()
+        for (k in keys) specific[k]?.let { for (s in it) if (s !in off) sel.add(s) }
         for (x in sel) sb.append(x).append(HIDE)
         return sb.toString()
     }
@@ -527,15 +530,9 @@ class AdEngine {
     /** The procedural hiding rules for a page, as a JSON list of strings. */
     @Synchronized
     fun proc(host0: String): String {
-        var h = host0.lowercase()
         val sb = StringBuilder("[")
         var n = 0
-        while (true) {
-            procSpecific[h]?.let { for (s in it) { if (n++ > 0) sb.append(','); sb.append(jsonStr(s)) } }
-            val dot = h.indexOf('.')
-            if (dot < 0) break
-            h = h.substring(dot + 1)
-        }
+        for (k in hostKeys(host0.lowercase())) procSpecific[k]?.let { for (s in it) { if (n++ > 0) sb.append(','); sb.append(jsonStr(s)) } }
         return sb.append(']').toString()
     }
 }
