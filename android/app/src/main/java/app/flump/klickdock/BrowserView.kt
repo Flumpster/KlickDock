@@ -945,6 +945,15 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var fix=function(){var h=document.head||document.documentElement;if(!h)return;var l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content='width=1280';h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!=='width=1280')l[i].content='width=1280'};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});setTimeout(function(){o.disconnect()},8000)}catch(e){}})();"
     // the PC identity says x86_64, so the page must not be told this is an Android processor, or it can take us for a tablet
     private val PC_JS = "(function(){try{if(!window.kdab||!kdab.pc||!kdab.pc())return;Object.defineProperty(Navigator.prototype,'platform',{get:function(){return 'Linux x86_64'},configurable:true,enumerable:true})}catch(e){}})();"
+    // notes for Page report: how wide the page looked as it started, and when it said tablet or desktop
+    private val WIDTH_JS = """(function(){try{if(window.top!==window)return;var l=[],t0=Date.now(),said='',script=false;window.__kdW=l;
+function note(w){if(l.length<12)l.push(w+': '+innerWidth+' wide'+(window.matchMedia&&matchMedia('(max-width: 1279px)').matches?', counts as narrow':'')+', '+(Date.now()-t0)+'ms')}
+note('start');
+var o=new MutationObserver(function(){var d=document.documentElement;if(!d)return;if(!script&&document.getElementsByTagName('script').length){script=true;note('first script')}
+var m=String(d.className).match(/(^| )(tablet|desktop|mobile)( |$)/);if(m&&m[2]!==said){said=m[2];note('page said '+said)}});
+o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+document.addEventListener('DOMContentLoaded',function(){note('page read')});
+addEventListener('load',function(){note('loaded');setTimeout(function(){o.disconnect()},3000)})}catch(e){}})();"""
     private val CHROME_JS = "try{if(!window.chrome)window.chrome={app:{isInstalled:false},runtime:{}}}catch(e){}"
     // A blocked address on a site that is otherwise allowed can't go through the proxy, and the empty reply counts as loaded to a fetch, so the fetch itself is failed here
     private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop)return;function note(u){try{var x=new URL(u,location.href);x.hash='';if(k.fetched)k.fetched(x.href)}catch(e){}}if(window.XMLHttpRequest)XMLHttpRequest.prototype.open=new Proxy(XMLHttpRequest.prototype.open,{apply:function(f,me,a){note(String(a[1]));return Reflect.apply(f,me,a)}});function bad(u){note(u);try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
@@ -967,6 +976,7 @@ for(var vi=0;vi<vs.length&&vi<4;vi++){var v=vs[vi];o.push('');o.push(nm(v)+'  pa
 var w=v;for(var k=0;k<5&&w.parentElement&&w.parentElement!==document.body;k++){w=w.parentElement;o.push('in '+nm(w))}
 var vr=v.getBoundingClientRect(),got=[];[0.15,0.5,0.85].forEach(function(fx){[0.5,0.92].forEach(function(fy){var x=document.elementFromPoint(vr.left+vr.width*fx,vr.top+vr.height*fy);if(x&&x!==v){var t=nm(x)+(x.parentElement?' < '+nm(x.parentElement):'');if(got.indexOf(t)<0){got.push(t);o.push('over it: '+t)}}})})}
 o.push('');o.push('Right side of the screen');var seen=[];[0.3,0.5,0.7,0.9].forEach(function(fy){var x=document.elementFromPoint(innerWidth*0.84,innerHeight*fy),p=[],first=x;for(var k=0;k<8&&x&&x!==document.body&&x.nodeType===1;k++,x=x.parentElement)p.push(nm(x));var t=p.join(' < ');if(t&&seen.indexOf(t)<0){seen.push(t);o.push('');o.push(t);if(first&&first.children.length)o.push('holds: '+Array.prototype.slice.call(first.children,0,8).map(nm).join(' | '))}});
+o.push('');o.push('As the page started'+(performance.getEntriesByType('navigation')[0]?' ('+performance.getEntriesByType('navigation')[0].type+')':''));o.push(window.__kdW&&window.__kdW.length?window.__kdW.join(String.fromCharCode(10)):'not recorded');
 o.push('');o.push('Saved by the site');
 var hide=/sess|token|auth|sid|uid|guid|secret|csrf|xsrf|mail|user|login|pass/i,show=function(k,v){v=String(v);return String(k).slice(0,60)+' = '+(hide.test(k)||v.length>24?'('+v.length+' characters)':v)};
 var ck=[];try{document.cookie.split(';').forEach(function(c){c=c.trim();if(!c)return;var i=c.indexOf('=');ck.push(i<0?show(c,''):show(c.slice(0,i),c.slice(i+1)))})}catch(_){}
@@ -1123,6 +1133,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PRIVACY_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, DESK_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PC_JS, setOf("*")) } catch (e: Exception) { }
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, WIDTH_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ProcJs.JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.JS, setOf("*")) } catch (e: Exception) { }
         var wanted = ""   // the token of the one file that was asked for
