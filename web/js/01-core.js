@@ -365,10 +365,14 @@ function toast(msg, o){
 
 // ---- dialogs ----
 const modals = [];
+// A page opened from another page gets a back arrow to it. The X still closes the lot.
+let pageBack = null;
+function goDeeper(open, back){ pageBack = back; try { open(); } finally { pageBack = null; } }
 function modal(o){
+  const from = pageBack; pageBack = null;
   const wrap = document.createElement("div");
   wrap.className = "modal";
-  wrap.innerHTML = '<div class="sheet' + (o.wide ? " wide" : "") + '" role="dialog" aria-modal="true"><div class="sh-head"><h2></h2><button class="icon-btn" data-x aria-label="Close">' + IC.x + '</button></div><div class="sh-body"></div><div class="sh-foot"></div></div>';
+  wrap.innerHTML = '<div class="sheet' + (o.wide ? " wide" : "") + '" role="dialog" aria-modal="true"><div class="sh-head"><button class="icon-btn kb-back" data-kb aria-label="Back" title="Back" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2></h2><button class="icon-btn" data-x aria-label="Close">' + IC.x + '</button></div><div class="sh-body"></div><div class="sh-foot"></div></div>';
   wrap.querySelector("h2").textContent = o.title || "";
   const body = wrap.querySelector(".sh-body"), foot = wrap.querySelector(".sh-foot");
   if (typeof o.body === "string") body.innerHTML = o.body; else if (o.body) body.appendChild(o.body);
@@ -386,6 +390,9 @@ function modal(o){
   };
   m.setActions(o.actions);
   wrap.querySelector("[data-x]").onclick = () => m.close(o.cancelValue);
+  m.setBack = fn => { m.back = fn || null; wrap.querySelector("[data-kb]").hidden = !fn; };
+  wrap.querySelector("[data-kb]").onclick = () => { if (m.back) m.back(); };
+  if (from) m.setBack(() => { m.close(o.cancelValue); from(); });
   wrap.addEventListener("pointerdown", e => { if (e.target === wrap && !o.sticky) { m._down = true; } else m._down = false; });
   wrap.addEventListener("click", e => { if (e.target === wrap && m._down && !o.sticky) m.close(o.cancelValue); });
   // "over": it takes the place of the window underneath, which comes back when this one closes, so the two never show through each other
@@ -400,6 +407,7 @@ const askDiscard = () => confirmBox("Discard changes?", "What you changed has no
 function closeTopModal(){
   const m = modals[modals.length - 1]; if (!m) return false;
   if (m.dirty && m.dirty()) askDiscard().then(ok => { if (ok) m.close(); });
+  else if (m.back) m.back();
   else m.close();
   return true;
 }

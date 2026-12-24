@@ -1334,3 +1334,30 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .vrc-warn { margin: 6px 0 0; color: var(--bad); font-weight: 700; line-height: 1.45; }
 .vrc-tick { display: flex; gap: 10px; align-items: center; margin: 12px 0 6px; line-height: 1.4; }
 .vrc-tick input { width: 20px; height: 20px; flex: none; }
+
+/* back arrow on a page opened from another, and the sections in Settings */
+.sh-head .kb-back { margin-left: -10px; }
+.sh-head .kb-back[hidden] { display: none; }
+.kset-nav { display: flex; flex-direction: column; gap: 4px; }
+.kset-item { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 8px 12px; border-radius: 14px; text-align: left; }
+.kset-item > svg { width: 22px; height: 22px; flex: none; color: var(--atxt); }
+.kset-item > svg:last-child { margin-left: auto; width: 18px; height: 18px; color: var(--faint); }
+.kset-item span { display: grid; gap: 1px; min-width: 0; }
+.kset-item b { font-weight: 600; }
+.kset-item i { font-style: normal; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.kset-item:active { background: var(--surface3); }
+.kset-pane { display: none; }
+.kset-pane.on { display: block; }
+@media (max-width: 719px) {
+  .kset:not(.in) .kset-panes, .kset.in .kset-nav { display: none; }
+}
+@media (min-width: 720px) {
+  .kset { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; min-height: min(420px, 60vh); }
+  .kset-nav { position: sticky; top: 0; align-self: start; }
+  .kset-item { min-height: 46px; gap: 10px; padding: 0 12px; }
+  .kset-item i, .kset-item > svg:last-child { display: none; }
+  .kset-item > svg { width: 19px; height: 19px; color: var(--muted); }
+  .kset-item b { font-size: 14px; }
+  .kset-item.on { background: var(--surface3); }
+  .kset-item.on > svg { color: var(--atxt); }
+}

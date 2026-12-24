@@ -356,6 +356,8 @@ function backupChoice(send){
 }
 function backupDialog(){
   const last = db.settings.lastBackup;
+  const up = pageBack;   // where this window's own back arrow goes, if it has one
+  const here = () => goDeeper(backupDialog, up);
   const m = modal({ title: "Backup and restore", body:
     '<p class="muted" style="margin:6px 0 0">' + plural(db.links.length, "link") + ' and ' + plural(db.folders.length, "folder") + '. ' + (last ? "Last backup " + ago(last) + "." : "You haven’t made a backup yet.") + '</p>' +
     '<div class="menu-list" style="margin-top:10px">' +
@@ -367,11 +369,11 @@ function backupDialog(){
     actions: [{ label: "Close" }] });
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-b]"); if (!b) return;
-    if (b.dataset.b === "sync") { m.close(); syncDialog(); }
-    else if (b.dataset.b === "save") { m.close(); backupChoice(false); }
-    else if (b.dataset.b === "cloud") { m.close(); backupChoice(true); }
+    if (b.dataset.b === "sync") { m.close(); goDeeper(syncDialog, here); }
+    else if (b.dataset.b === "save") { m.close(); goDeeper(() => backupChoice(false), here); }
+    else if (b.dataset.b === "cloud") { m.close(); goDeeper(() => backupChoice(true), here); }
     else if (b.dataset.b === "html") { const n = await saveTextFile("KlickDock-bookmarks-" + stamp() + ".html", "text/html", exportHtml()); if (n) { toast("Bookmarks exported"); m.close(); } }
-    else { m.close(); importDialog(); }
+    else { m.close(); goDeeper(importDialog, here); }
   });
 }
 
