@@ -37,7 +37,7 @@ function settingsDialog(start){
     toggleHtml("sPinIcons", "Show pinned links as icons", "Off shows the Pinned row as cards. On shows small icon tiles.", !s.pinCards) +
     '<div class="fld"><span class="lbl">Launch animation</span>' + segHtml("sSplash", [["on", "On"], ["day", "Off for a day"], ["week", "Off for a week"], ["off", "Off"]], splashChoice()) + '<span class="hint">A short logo animation when KlickDock opens. Tap it to skip.</span></div>' +
     toggleHtml("sSplashSound", "Launch sound", "A short jingle with the launch animation", s.splashSound !== false) +
-    (SHOW_NAT ? toggleHtml("sFull", "Full screen", "Hides the phone’s status and navigation bars in the library", s.fullscreen) +
+    (SHOW_NAT ? toggleHtml("sFull", "Full screen", "Hides the status bar, and the navigation buttons if you use them", s.fullscreen) +
       // the side list needs a wide screen, so phones aren't offered it
       '<div class="fld kset-wide"><span class="lbl">Browser tabs</span>' + segHtml("sTabs", [["top", "Along the top"], ["side", "Down the side"]], nat("tabsSide") === true ? "side" : "top") + '</div>' : "");
   const links =

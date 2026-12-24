@@ -316,12 +316,22 @@ class MainActivity : Activity() {
         js("try{__setFull(" + libFull + ")}catch(e){}")
     }
 
+    /** True when the device is set to swipe gestures rather than navigation buttons. */
+    private fun gestureNav(): Boolean {
+        val id = resources.getIdentifier("config_navBarInteractionMode", "integer", "android")
+        return id != 0 && resources.getInteger(id) == 2
+    }
+
     @Suppress("DEPRECATION")
     fun setFullscreen(on: Boolean) {
         runOnUiThread {
             var f = window.decorView.systemUiVisibility
-            val bits = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            f = if (on || libFull) f or bits else f and bits.inv()
+            val top = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            val all = top or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            f = f and all.inv()
+            // With gesture navigation, hiding the bottom too makes Android ask for a second swipe before Back works, so the app's own
+            // full screen leaves it alone there. Videos still take the whole screen.
+            if (on || libFull) f = f or (if (!on && gestureNav()) top else all)
             window.decorView.systemUiVisibility = f
             if (Build.VERSION.SDK_INT >= 28) {
                 val lp = window.attributes
