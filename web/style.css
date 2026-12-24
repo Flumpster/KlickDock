@@ -75,9 +75,9 @@ body.selecting #fab { display: none; }
 .side-h button { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
 .side-h button svg { width: 18px; height: 18px; }
 .side-btns { display: inline-flex; gap: 6px; }
-.side-h button.fre { width: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--accent-soft); color: var(--accent); }
+.side-h button.fre { width: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: var(--surface); color: var(--ink); }
 .side-h button.fre.on { width: auto; padding: 0 10px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-.side-h button.addbtn { width: auto; padding: 0 10px; gap: 6px; display: inline-flex; align-items: center; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.side-h button.addbtn { width: auto; padding: 0 10px; gap: 6px; display: inline-flex; align-items: center; background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
 .side-item { width: 100%; min-height: 44px; padding: 0 10px; border-radius: 12px; display: flex; align-items: center; gap: 12px; text-align: left; color: var(--muted); font-weight: 500; }
 .side-item svg { width: 20px; height: 20px; }
 .side-item .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -700,9 +700,8 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 [data-theme="light"] .card .cbody { background: #f7f5f0; }
 [data-theme="light"] .row { background: #f7f5f0; }
 [data-theme="light"] .tile .ic { background: #f7f5f0; }
-.side-h .addbtn, .side-h .fre { box-shadow: inset 0 0 0 1px rgba(224,142,0,.55); }
+.side-h button.addbtn, .side-h button.fre:not(.on) { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }   /* grey like the buttons above the list, orange only while dragging folders */
 #tabsBtn { box-shadow: inset 0 0 0 1px rgba(224,142,0,.55); }
-[data-theme="light"] .side-h .addbtn { color: #c27800; }
 .side-item.fixedrow .ct { display: none; }
 
 /* ---- first-run intro and spotlight tour (follows the app theme) ---- */

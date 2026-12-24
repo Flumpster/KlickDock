@@ -696,7 +696,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     /** In full screen there is no status bar above the tabs, so they get a little room of their own. */
     fun updateTopGap() {
         val g = if (act.libFull) dp(3) else 0
-        if (sideMode() && railBox.paddingTop != g) railBox.setPadding(0, g, 0, dp(12))
+        if (sideMode() && railBox.paddingTop != g) railBox.setPadding(0, g, dp(2), dp(12))
         if (topRow.paddingTop == g) return
         topRow.setPadding(0, g, 0, 0)
         (topRow.layoutParams as? LinearLayout.LayoutParams)?.let { it.height = dp(TOP_H) + g; topRow.layoutParams = it }
@@ -1833,9 +1833,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
                 if (c !== chipShown && holder.isShown && c.width > 0) {
                     chipShown = c
-                    if (side) rail.smoothScrollTo(0, maxOf(0, c.top - dp(60))) else strip.smoothScrollTo(maxOf(0, c.left - dp(40)), 0)
+                    if (side) rail.smoothScrollTo(0, inView(c.top, c.bottom, rail.scrollY, rail.height - rail.paddingTop - rail.paddingBottom))
+                    else strip.smoothScrollTo(inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight), 0)
                 }
             }
+        }
+    }
+
+    /** Where the tab bar should sit for the picked tab. A tab already fully on screen stays where it is, a cut off one is moved in just far enough. */
+    private fun inView(start: Int, end: Int, at: Int, room: Int): Int {
+        val edge = dp(32)   // clear of the faded edge
+        return when {
+            start < at -> maxOf(0, start - edge)
+            end > at + room -> minOf(end + edge - room, maxOf(0, start - edge))
+            else -> at
         }
     }
 
@@ -1898,14 +1909,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
             val gap = if (act.libFull) dp(3) else 0
-            railBox.setPadding(0, gap, 0, dp(12))   // the house button starts where it does with the tabs on top
+            railBox.setPadding(0, gap, dp(2), dp(12))   // the house sits exactly where it does with the tabs on top, and the rail's buttons line up under it
             row.orientation = LinearLayout.VERTICAL
             row.gravity = Gravity.CENTER_HORIZONTAL
             row.setPadding(0, 0, 0, 0)
             rail.isVerticalScrollBarEnabled = false
             rail.isVerticalFadingEdgeEnabled = true
             rail.setFadingEdgeLength(dp(32))
-            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.topMargin = dp(5); it.bottomMargin = dp(9) })
+            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.topMargin = dp(4); it.bottomMargin = dp(9) })
             railBox.addView(railDiv, LinearLayout.LayoutParams(dp(30), dp(1)).also { it.bottomMargin = dp(10) })
             rail.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             railBox.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

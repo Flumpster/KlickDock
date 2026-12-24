@@ -597,7 +597,7 @@ function initFolderReorder(){
     const carried = []; { let k = el.nextElementSibling; while (k && k.dataset && k.dataset.view === "folder" && depthOf(k) > dep) { carried.push(k); k = k.nextElementSibling; } }
     const carryBlock = [el, ...carried];
     const r0 = el.getBoundingClientRect(), grab = { x: e.clientX - r0.left, y: e.clientY - r0.top };
-    let x = e.clientX, y = e.clientY, raf = 0, lock = 0, into = null, dwellEl = null, dwellSince = 0, denyEl = null;
+    let x = e.clientX, y = e.clientY, raf = 0, lock = 0, into = null, dwellEl = null, dwellSince = 0, denyEl = null, over = false;
     carried.forEach(k => { k.style.display = "none"; });
     el.classList.add("dragging"); el.style.transition = "none"; el.style.pointerEvents = "none";
     const place = () => {
@@ -631,8 +631,10 @@ function initFolderReorder(){
       lock = performance.now() + 140;
     };
     let lastT = 0;
+    const again = () => { if (!raf && !over) raf = requestAnimationFrame(step); };
     const step = () => {
       raf = 0;
+      if (over) return;
       const r = box.getBoundingClientRect(), Z = 80, edge = y < r.top + Z || y > r.bottom - Z;
       box.style.scrollBehavior = "auto";
       const nowT = performance.now(), dt = Math.min(48, nowT - (lastT || nowT - 16.7)); lastT = nowT;
@@ -653,7 +655,7 @@ function initFolderReorder(){
           if (mid && t.dataset.id !== par) {
             if (!sib) want = t;
             else {
-              if (dwellEl !== t) { dwellEl = t; dwellSince = performance.now(); setTimeout(() => { if (!raf) raf = requestAnimationFrame(step); }, 300); }
+              if (dwellEl !== t) { dwellEl = t; dwellSince = performance.now(); setTimeout(() => { again(); }, 300); }
               if (performance.now() - dwellSince >= 280) want = t;
             }
           } else if (!mid) {
@@ -678,10 +680,11 @@ function initFolderReorder(){
         if (!into && swapT && !there) { reorder(swapT, after); place(); }
       }
       // a finger held still right after a move is looked at again once the list has settled
-      if (!raf && (edge || performance.now() < lock)) raf = requestAnimationFrame(step);
+      if (edge || performance.now() < lock) again();
     };
-    const move = ev => { x = ev.clientX; y = ev.clientY; if (!raf) raf = requestAnimationFrame(step); };
+    const move = ev => { x = ev.clientX; y = ev.clientY; again(); };
     const done = () => {
+      over = true;
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
       cancelAnimationFrame(raf); box.style.scrollBehavior = "";
       el.style.transition = "transform .16s ease"; el.style.transform = "none";
@@ -719,7 +722,7 @@ function initReorder(){
     const startPin = box === strip;
     // the finger is tied to the list area, because the item underneath gets swapped when it changes section
     try { c.setPointerCapture(e.pointerId); } catch (x) {}
-    let x = e.clientX, y = e.clientY, raf = 0, lock = 0;
+    let x = e.clientX, y = e.clientY, raf = 0, lock = 0, over = false;   // over: the card was let go, nothing may run after that
     // What follows the finger: list rows keep a small pill, icon tiles a full-size copy, cards a mini copy of the card.
     // The item itself stays in the list as an empty slot in the shape of the section it is over, so nothing has to change shape under the finger.
     const pill = el.classList.contains("row");
@@ -788,8 +791,11 @@ function initReorder(){
       setTimeout(() => ne.classList.remove("slotin"), 300);
     };
     let lastT = 0;
+    // only ever one frame waiting. Two at once left a loop that could not be stopped, and it went on scrolling the list after the drop
+    const again = () => { if (!raf && !over) raf = requestAnimationFrame(step); };
     const step = () => {
       raf = 0;
+      if (over) return;
       const r = c.getBoundingClientRect(), Z = 90, overTray = tray && y > tray.getBoundingClientRect().top, edge = !overTray && x >= r.left && x <= r.right && (y < r.top + Z || y > r.bottom - Z);
       c.style.scrollBehavior = "auto";   // the page has smooth scrolling, which made every small step of this crawl
       // the closer the finger is to the edge, the faster the page scrolls (gentle at the edge of the zone, about the old speed at the very edge)
@@ -820,15 +826,20 @@ function initReorder(){
         else if (cont && cont !== box) moveTo(cont, t && t.parentElement === cont ? t : null);
         else if (t && t !== el && t.parentElement === box) reorder(t);
       }
-      if (performance.now() < lock && !raf) raf = requestAnimationFrame(step);   // a finger held still right after a swap is looked at again once the swap has settled
+      if (performance.now() < lock ) again();   // a finger held still right after a swap is looked at again once the swap has settled
       if (tray && overTray) {
         const sc = tray.querySelector(".ftray-s"), sr = sc.getBoundingClientRect();
-        if (x < sr.left + 50) { sc.scrollLeft -= 9; raf = requestAnimationFrame(step); } else if (x > sr.right - 50) { sc.scrollLeft += 9; raf = requestAnimationFrame(step); }
+        if (x < sr.left + 50) { sc.scrollLeft -= 9; again(); } else if (x > sr.right - 50) { sc.scrollLeft += 9; again(); }
       }
-      if (edge || sideEdge) raf = requestAnimationFrame(step);
+      if (edge || sideEdge) again();
     };
-    const move = ev => { x = ev.clientX; y = ev.clientY; if (!raf) raf = requestAnimationFrame(step); };
-    const done = () => {
+    const move = ev => { if (ev.pointerId !== e.pointerId) return; x = ev.clientX; y = ev.clientY; again(); };
+    // a new first finger means the old one is gone even if Android never said so: put the card down
+    const lost = ev => { if (ev !== e && ev.isPrimary) done(ev); };
+    const done = ev => {
+      if (over || (ev && ev.type !== "pointerdown" && ev.pointerId !== e.pointerId)) return;
+      over = true;
+      window.removeEventListener("pointerdown", lost, true);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
       cancelAnimationFrame(raf); c.style.scrollBehavior = ""; $("side").style.scrollBehavior = "";
       try { c.releasePointerCapture(e.pointerId); } catch (x) {}
@@ -871,6 +882,7 @@ function initReorder(){
       setTimeout(() => { el.classList.remove("land"); if (startPin !== (box === strip)) render(); }, 480);
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", done); window.addEventListener("pointercancel", done);
+    window.addEventListener("pointerdown", lost, true);
     place();
   });
 }
