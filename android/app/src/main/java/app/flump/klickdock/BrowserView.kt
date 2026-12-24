@@ -1910,8 +1910,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 t.chipLook = look
                 val d = GradientDrawable()
                 d.cornerRadius = dp(if (side) 16 else 18).toFloat()
-                d.setColor(if (on) chipOnC else chipC)
-                if (on) d.setStroke(dp(2), accent) else d.setStroke(dp(1), lineC)
+                // side tabs in dark get a lighter box, so each one stands out from the rail
+                val lift = side && !light && !priv
+                d.setColor(if (on) chipOnC else if (lift) 0xFF2B303C.toInt() else chipC)
+                if (on) d.setStroke(dp(2), accent) else d.setStroke(dp(1), if (lift) 0xFF353B48.toInt() else lineC)
                 t.chip?.background = d
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
@@ -1974,13 +1976,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
         val d: android.graphics.drawable.Drawable = if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon) else object : android.graphics.drawable.Drawable() {
-            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(14).toFloat() }
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(17).toFloat() }
             override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
             override fun setAlpha(a: Int) { paint.alpha = a }
             override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
             @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
         }
-        d.setBounds(0, 0, dp(18), dp(18))
+        d.setBounds(0, 0, dp(24), dp(24))
         label.compoundDrawablePadding = dp(8)
         label.setCompoundDrawables(d, null, null, null)
     }

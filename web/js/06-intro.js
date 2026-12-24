@@ -34,7 +34,7 @@ const INTRO_SLIDES = [
       '<div class="iwb-rows"><div class="iwb-rw r1">' + IC.check + '<span>Ads and trackers blocked</span></div>' +
       '<div class="iwb-rw r2">' + IC.lock + '<span>Banking mode on</span></div>' +
       '<div class="iwb-rw r3">' + IC.tabs + '<span>Private tabs</span></div></div></div>' },
-  { title: 'Make every card yours', text: 'Give a link its own picture or pin icon. The built-in editor moves, zooms, rotates and flips it, changes brightness, contrast and colour, and adds text.',
+  { title: 'Make every card yours', text: 'Give a link its own picture and icon. The built-in editor moves, zooms, rotates and flips it, changes brightness, contrast and colour, and adds text.',
     art: '<div class="ia a10"><div class="ed"><div class="pic"><div class="im"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d5b9a"/><stop offset=".6" stop-color="#e8a45c"/><stop offset="1" stop-color="#f6d28b"/></linearGradient></defs><rect width="160" height="90" fill="url(#skyg)"/><circle cx="108" cy="26" r="11" fill="#fff4dc"/><path d="M0 90V62l30-26 26 30 30-34 36 34 38-22v46z" fill="#1c2c40"/><path d="M0 90V74l36-18 30 20 40-22 54 24v12z" fill="#142031"/></svg></div><span class="txt">Hello!</span></div>' +
       '<div class="tbtns"><span>Left</span><span>Right</span><span>Flip</span><span>Reset</span></div>' +
       '<div class="sl s1"><small>Zoom</small><div><i></i></div></div><div class="sl s2"><small>Brightness</small><div><i></i></div></div><div class="sl s3"><small>Colour</small><div><i></i></div></div></div></div>' },
@@ -147,7 +147,7 @@ function startTour(){
     { sel: ".seg", title: "Change the layout", text: "Switch between cards, a compact list and a launcher grid. KlickDock remembers your choice." },
     { sel: '[data-act="select"]', title: "Select links", text: "Tap here, tick several links, then move, tag, pin, open or delete them together." },
     { sel: ".reorderbtn", title: "Drag to arrange", text: "Tap this, then hold a card and drag it where you like. Drop it on the Pinned row to pin it, or on a folder to file it." },
-    { sel: "#toolsBtn", title: "The menu", text: "Check for dead links, find duplicates, back up and open Settings. You can replay this tour from here at any time." }
+    { sel: "#toolsBtn", title: "The menu", text: "Passwords, dead links, duplicates, backup and Settings are all here. You can replay this tour from here at any time." }
   ];
   const usable = () => all.filter(s => { const t = document.querySelector(s.sel); if (!t) return false; const r = t.getBoundingClientRect(); return r.width > 4 && r.height > 4; });
   let steps = usable(); if (!steps.length) return;

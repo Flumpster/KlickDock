@@ -164,7 +164,7 @@ Tap the **+** button (or share a link to KlickDock from any app), and the link i
 - **Add a link** by typing it, pasting it, or sharing it to KlickDock from any app. When you copy a link, a small bar offers to save it.
 - Titles, descriptions, previews and icons are fetched from the page itself. Tracking parts of the address are stripped.
 - **Write a note** on any link.
-- **Make it yours.** Give a link a colour, your own card picture or a pin icon for the launcher. A built-in picture editor lets you move, zoom, rotate and flip the picture, change its brightness, contrast and colour, and add text. "Page picture" fetches the page's picture again.
+- **Make it yours.** Give a link a colour, your own card picture or icon, which shows on tiles, pins and browser tabs. A built-in picture editor lets you move, zoom, rotate and flip the picture, change its brightness, contrast and colour, and add text. "Page picture" fetches the page's picture again.
 - **Reading list.** Mark links to read later. They show as unread until you open them.
 - **Labels on every card.** Small labels show Note, Read, Unread, Moved and Dead. When there isn't room for them all beside the menu button they fold into a **+N** chip, and tapping it lists them.
 
