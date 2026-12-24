@@ -331,6 +331,17 @@ class MainActivity : Activity() {
     private var edgeX = 0f
     private var edgeY = 0f
 
+    /** The side a phone's navigation buttons are on when it is turned, 3 left or 4 right, 0 when they are at the bottom. */
+    @Suppress("DEPRECATION")
+    private fun buttonSide(): Int {
+        if (resources.configuration.smallestScreenWidthDp >= 600) return 0
+        return when (windowManager.defaultDisplay.rotation) {
+            android.view.Surface.ROTATION_90 -> 4
+            android.view.Surface.ROTATION_270 -> 3
+            else -> 0
+        }
+    }
+
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
@@ -361,6 +372,12 @@ class MainActivity : Activity() {
                     cancel.recycle()
                 }
             }
+        }
+        if (edgeTaken && ev.actionMasked == android.view.MotionEvent.ACTION_UP && (edgeFrom == 3 || edgeFrom == 4) && !gestureNav()) {
+            // a swipe in from the side is Back, for devices with buttons only. With gestures Android already does it, videos included,
+            // and doing it here too would go back twice. Not from the side a turned phone has its buttons on.
+            val inward = if (edgeFrom == 3) ev.x - edgeX else edgeX - ev.x
+            if (inward >= 60 * resources.displayMetrics.density && edgeFrom != buttonSide()) onBackPressed()
         }
         return if (edgeTaken) true else super.dispatchTouchEvent(ev)
     }
