@@ -1954,7 +1954,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
             if (side) {
-                val letter = if (iconByUrl.containsKey(iconKey(t.url))) "" else (hostOf(t.url).ifEmpty { "+" }).take(1).uppercase()
+                val letter = if (markFor(t.url) != null) "" else (hostOf(t.url).ifEmpty { "+" }).take(1).uppercase()
                 if (t.label?.text?.toString() != letter) t.label?.text = letter
                 t.label?.setTextColor(tabColor(t))
             } else {
@@ -1996,7 +1996,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** The site's icon at the start of a top tab, or its first letter while there is none. Always the same size, so a tab doesn't change width when the icon arrives. */
     private fun tabMark(t: Tab, side: Boolean) {
         val label = t.label ?: return
-        val chosen = iconByUrl[iconKey(t.url)]
+        val chosen = markFor(t.url)
         if (side) {
             t.markKey = ""; label.setCompoundDrawables(null, null, null, null)
             if (chosen != null) label.text = ""
@@ -2302,6 +2302,17 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private val iconByUrl = HashMap<String, Bitmap>()
     // http or https, www, capitals and a last slash don't make it a different page as far as its icon goes
     private fun iconKey(url: String) = url.substringAfter("://").lowercase().removePrefix("www.").removeSuffix("/")
+    /** The chosen icon of the saved link this page is, or sits under. The nearest one wins, so a repo keeps its own over the profile's. */
+    private fun markFor(url: String): Bitmap? {
+        var k = iconKey(url)
+        iconByUrl[k]?.let { return it }
+        k = k.substringBefore('#').substringBefore('?').trimEnd('/')
+        while (k.isNotEmpty()) {
+            iconByUrl[k]?.let { return it }
+            k = k.substringBeforeLast('/', "")
+        }
+        return null
+    }
     private fun chosenIcon(data: String): Bitmap? {
         if (!data.startsWith("data:image/")) return null
         return try {
@@ -4371,7 +4382,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val head = LinearLayout(ctx)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(dp(20), dp(18), dp(20), dp(8))
+        head.setPadding(dp(8), dp(18), dp(20), dp(8))
+        // this window is only opened from the Shield panel, so it has a way back to it. Android Back does the same
+        val back = ImageButton(ctx)
+        back.setImageResource(R.drawable.ic_back)
+        back.setColorFilter(inkC)
+        back.background = null
+        back.scaleType = ImageView.ScaleType.CENTER
+        back.contentDescription = "Back to Shield"
+        fx(back, 20)
+        back.setOnClickListener { dlg.dismiss() }
+        head.addView(back, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = dp(4) })
         head.addView(txt(ctx, "\uD83D\uDEE1\uFE0F", 26f, inkC))
         val tcol = LinearLayout(ctx); tcol.orientation = LinearLayout.VERTICAL
         tcol.setPadding(dp(12), 0, dp(8), 0)
