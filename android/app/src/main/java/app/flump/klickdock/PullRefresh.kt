@@ -1,0 +1,133 @@
+package app.flump.klickdock
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.webkit.WebView
+
+/**
+ * A tab's web view that knows when it is being pulled down from the top of the page.
+ * The pull only counts when the page itself has nothing left to scroll (the engine reports the overscroll), so lists, maps
+ * and boxes that scroll on their own, and pages that ask for no overscroll, keep the drag to themselves.
+ */
+@SuppressLint("ViewConstructor")
+class PullWeb(context: Context) : WebView(context) {
+    var onPull: ((Float) -> Unit)? = null        // how far along the pull is, 1 and over means letting go refreshes
+    var onPullEnd: ((Boolean) -> Unit)? = null   // the finger lifted, true to refresh
+
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val full = 128 * resources.displayMetrics.density   // finger travel needed
+    private var downX = 0f
+    private var downY = 0f
+    private var watching = false   // the drag started at the top of the page and has not gone another way
+    private var decided = false    // it has moved far enough to show it is a downward drag
+    private var atTop = false      // the page had nothing left to scroll
+    private var amount = 0f
+
+    override fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) {
+        super.onOverScrolled(scrollX, scrollY, clampedX, clampedY)
+        if (watching && clampedY && scrollY <= 0) atTop = true
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX; downY = event.rawY
+                watching = scrollY <= 0; decided = false; atTop = false; amount = 0f
+            }
+            MotionEvent.ACTION_MOVE -> if (watching) {
+                val dx = event.rawX - downX
+                val dy = event.rawY - downY
+                if (!decided && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
+                    decided = true
+                    if (dy <= Math.abs(dx)) watching = false   // sideways or upwards
+                }
+                if (watching && decided && atTop) {
+                    amount = ((dy - slop) / full).coerceAtLeast(0f)
+                    onPull?.invoke(amount)
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> stop(false)   // a pinch, not a pull
+            MotionEvent.ACTION_UP -> stop(amount >= 1f)
+            MotionEvent.ACTION_CANCEL -> stop(false)
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun stop(refresh: Boolean) {
+        val shown = amount > 0f
+        watching = false; amount = 0f
+        if (shown) onPullEnd?.invoke(refresh)
+    }
+}
+
+/** The round arrow that comes down from the top of the page while it is pulled, and spins while it loads again. */
+class PullSpinner(context: Context) : View(context) {
+    private val d = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val arc = RectF()
+    private var amount = 0f
+    private var spinning = false
+    private var fill = 0
+    private var edge = 0
+    private var ink = 0
+    private val giveUp = Runnable { hide() }
+
+    val size = (40 * d).toInt()
+
+    init { visibility = GONE; elevation = 6 * d; outlineProvider = null }
+
+    fun colours(fill: Int, edge: Int, ink: Int) { this.fill = fill; this.edge = edge; this.ink = ink }
+
+    fun pull(a: Float) {
+        removeCallbacks(giveUp)
+        animate().cancel()
+        spinning = false
+        amount = a
+        visibility = VISIBLE
+        alpha = a.coerceAtMost(1f)
+        // it follows the finger, then drags more and more once it is far enough
+        translationY = -size + (size + 24 * d) * a.coerceAtMost(1f) + 12 * d * (a - 1f).coerceIn(0f, 1f)
+        invalidate()
+    }
+
+    fun spin() {
+        spinning = true
+        alpha = 1f
+        animate().translationY(24 * d).setDuration(120).start()
+        postDelayed(giveUp, 8000)   // a page that never finishes doesn't keep it on screen
+        invalidate()
+    }
+
+    fun loaded() { if (spinning) hide() }
+
+    fun hide() {
+        removeCallbacks(giveUp)
+        spinning = false
+        if (visibility != VISIBLE) return
+        animate().alpha(0f).setDuration(160).withEndAction { visibility = GONE }.start()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val mid = size / 2f
+        paint.style = Paint.Style.FILL; paint.color = fill
+        c.drawCircle(mid, mid, mid - d, paint)
+        paint.style = Paint.Style.STROKE; paint.color = edge; paint.strokeWidth = 1.5f * d
+        c.drawCircle(mid, mid, mid - d, paint)
+        paint.color = ink; paint.strokeWidth = 2.5f * d; paint.strokeCap = Paint.Cap.ROUND
+        paint.alpha = if (spinning || amount >= 1f) 255 else 130
+        val r = 9 * d
+        arc.set(mid - r, mid - r, mid + r, mid + r)
+        val start = if (spinning) (SystemClock.uptimeMillis() % 800) * 0.45f else -90f + 180f * amount
+        val sweep = if (spinning) 270f else 300f * amount.coerceAtMost(1f)
+        c.drawArc(arc, start, sweep, false, paint)
+        if (spinning) postInvalidateOnAnimation()
+    }
+}

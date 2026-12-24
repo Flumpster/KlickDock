@@ -168,6 +168,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val row = LinearLayout(act)
     private val progress = ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal)
     private val content = FrameLayout(act)
+    private val pullSpin = PullSpinner(act)   // shown while a page is pulled down to load it again
     private val body = LinearLayout(act)
     private val rail = android.widget.ScrollView(act)
     private val railBox = LinearLayout(act)
@@ -355,6 +356,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val inkC: Int get() = if (priv) (if (light) 0xFF1E1633.toInt() else 0xFFEAE6F7.toInt()) else if (light) 0xFF14161C.toInt() else 0xFFEEF1F6.toInt()
     private val mutedC: Int get() = if (priv) (if (light) 0xFF6A5F8C.toInt() else 0xFFB9AEDB.toInt()) else if (light) 0xFF3A4050.toInt() else 0xFF98A1B3.toInt()
     private val lineC: Int get() = if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF3F3460.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF2A2F3A.toInt()
+    private val pillC: Int get() = if (!priv && !light) 0xFF272C37.toInt() else chipOnC   // inside the address bar and the home button, a touch darker than the selected tab in dark
     private val edgeC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFF857D69.toInt() else 0xFF495061.toInt()   // the brighter outline of the address bar
     val accent: Int get() = if (priv) (if (light) 0xFF7C4DFF.toInt() else 0xFFB79CFF.toInt()) else if (light) 0xFFD17F00.toInt() else 0xFFFFB224.toInt()
 
@@ -642,11 +644,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             it.setColorFilter(if (it === starBtn && starSaved) starC else inkC)
             it.background = ripple(0)
         }
-        // the house is the only button in a circle, filled and outlined like the address bar
+        // the house is the only button in a circle, filled and outlined like the address bar (pillC, edgeC)
         run {
             val ring = GradientDrawable()
             ring.shape = GradientDrawable.OVAL
-            ring.setColor(chipOnC)
+            ring.setColor(pillC)
             ring.setStroke(dp(3) / 2, edgeC)
             val press = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(Color.BLACK) }
             downBtn.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
@@ -674,7 +676,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         address.setHintTextColor(mutedC)
         val box = GradientDrawable()
         box.cornerRadius = dp(20).toFloat()
-        box.setColor(chipOnC)
+        box.setColor(pillC)
         box.setStroke(dp(3) / 2, edgeC)
         addrBox.background = box
         address.background = null
@@ -1097,10 +1099,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** One unused page engine is made a moment after the app starts, so the first link doesn't wait for it. */
     private var spare: WebView? = null
-    fun prewarm() { if (spare == null) spare = WebView(act) }
+    fun prewarm() { if (spare == null) spare = PullWeb(act) }
 
     private fun addTab(url: String, activate: Boolean, existing: WebView? = null): Tab {
-        val w = existing ?: spare?.also { spare = null } ?: WebView(act)
+        val w = existing ?: spare?.also { spare = null } ?: PullWeb(act)
         val t = Tab(w)
         t.priv = priv
         if (priv) {
@@ -1210,6 +1212,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             else act.handleDownload(u, ua, cd, mime, jarFor(t))
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
+        (w as? PullWeb)?.let { p ->
+            p.onPull = { a -> if (t === current) showPull(a) }
+            p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
+        }
         content.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         tabs.add(t)
         makeChip(t)
@@ -1288,6 +1294,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun select(t: Tab) {
+        pullSpin.hide()
         if (t !== current) closeFind()
         hideAf()
         current?.let { if (it !== t) snap(it) }
@@ -1897,7 +1904,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             rail.isVerticalScrollBarEnabled = false
             rail.isVerticalFadingEdgeEnabled = true
             rail.setFadingEdgeLength(dp(32))
-            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(42), dp(42)).also { it.topMargin = dp(5); it.bottomMargin = dp(9) })
+            railBox.addView(downBtn, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.topMargin = dp(5); it.bottomMargin = dp(9) })
             railBox.addView(railDiv, LinearLayout.LayoutParams(dp(30), dp(1)).also { it.bottomMargin = dp(10) })
             rail.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             railBox.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -1911,7 +1918,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn()); bar.addView(reloadBtn, btn())
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
-            topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(42), dp(42)).also { it.setMargins(dp(8), 0, dp(2), 0) })
+            topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.setMargins(dp(6), 0, dp(2), 0) })
             bar.addView(moreBtn, btn())
             // the plus follows the last tab until the row is full, then stays at the end while the tabs scroll past
             topRow.addView(addBtn, LinearLayout.LayoutParams(dp(36), dp(36)).also { it.setMargins(dp(2), 0, dp(8), 0) })
@@ -2088,7 +2095,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         col.addView(sr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val frame = FrameLayout(context)
         val bg = GradientDrawable()
-        bg.cornerRadius = dp(14).toFloat(); bg.setColor(if (!priv) chipOnC else sheetC); bg.setStroke(dp(1), lineC)   // the address bar's own colour
+        bg.cornerRadius = dp(14).toFloat(); bg.setColor(if (!priv) pillC else sheetC); bg.setStroke(dp(1), lineC)   // the address bar's own colour
         frame.background = bg
         frame.clipToOutline = true
         frame.elevation = dp(8).toFloat()
@@ -2504,7 +2511,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun reloadOrStop() {
         val t = current ?: return
-        if (progress.visibility == View.VISIBLE) t.web.stopLoading() else if ((t.errorShown || t.errGen != null) && t.url.startsWith("http")) { t.errorShown = false; t.errGen = null; go(retryAddr(t)) } else if (t.loaded && t.web.url != null) {
+        if (progress.visibility == View.VISIBLE) t.web.stopLoading() else refresh(t)
+    }
+
+    private fun showPull(a: Float) {
+        if (pullSpin.parent == null) content.addView(pullSpin, FrameLayout.LayoutParams(pullSpin.size, pullSpin.size, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        pullSpin.colours(pillC, edgeC, accent)
+        pullSpin.pull(a)
+    }
+
+    /** Loads the tab's page again, from the reload button or from pulling the page down. */
+    private fun refresh(t: Tab) {
+        if ((t.errorShown || t.errGen != null) && t.url.startsWith("http")) { t.errorShown = false; t.errGen = null; go(retryAddr(t)) } else if (t.loaded && t.web.url != null) {
             // a real refresh: fetch the page and its pictures again, and show it happening
             reloadBtn.animate().rotationBy(360f).setDuration(450).start()
             progress.progress = 8; progress.visibility = View.VISIBLE
@@ -2678,7 +2696,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun styleFind() {
         findBar.setBackgroundColor(barC)
         findBox.setTextColor(inkC); findBox.setHintTextColor(mutedC)
-        findBox.background = GradientDrawable().also { it.cornerRadius = dp(20).toFloat(); it.setColor(chipOnC); it.setStroke(dp(3) / 2, edgeC) }
+        findBox.background = GradientDrawable().also { it.cornerRadius = dp(20).toFloat(); it.setColor(pillC); it.setStroke(dp(3) / 2, edgeC) }
         findCount.setTextColor(mutedC)
         findBtns.forEach { it.setColorFilter(inkC); it.background = ripple(0) }
     }
@@ -3317,6 +3335,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
 
         override fun onPageFinished(view: WebView, url: String) {
+            if (t === current) pullSpin.loaded()
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
             if (t.resetZoom) { t.resetZoom = false; view.postDelayed({ view.zoomBy(0.1f) }, 300) }   // all the way out, which is how a fresh page sits
@@ -3699,7 +3718,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val href = try { view.hitTestResult.extra } catch (e: Exception) { null }
             val from = AdEngine.hostOf(t.url)
             val guard = adsOn && !siteOff(from, t.priv)
-            val n = addTab("", !guard, WebView(act))
+            val n = addTab("", !guard, PullWeb(act))
             n.loaded = true
             if (guard) {
                 n.popupFrom = from
