@@ -694,6 +694,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             it.setColorFilter(if (it === starBtn && starSaved) starC else inkC)
             it.background = ripple(0)
         }
+        // painting the bar again must not put out the light on an open menu (menuAgain is only set for that button's own menu)
+        if (menuAgain != null && menuPw?.isShowing == true) markMore()
         // the house and the new tab button at the two ends of the tabs are circles, filled and outlined like the address bar (pillC, edgeC)
         listOf(downBtn, addBtn).forEach { b ->
             val ring = GradientDrawable()
@@ -781,6 +783,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             ch.postFrameCallback { ch.postFrameCallback { ch.postFrameCallback { try { old?.dismiss() } catch (e: Exception) { } } } }
         }
     }
+    /** The menu button stays lit while its menu is open. */
+    private fun markMore() {
+        moreBtn.background = GradientDrawable().also { g -> g.cornerRadius = dp(10).toFloat(); g.setColor((accent and 0x00FFFFFF) or 0x24000000); g.setStroke(dp(2), accent) }
+        moreBtn.setColorFilter(accent)
+    }
+
     private var menuPw: android.widget.PopupWindow? = null
     private var menuAgain: (() -> Unit)? = null
     private var menuQuick = false
@@ -2269,8 +2277,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** The library sends each saved link's colour, so a tab's letter matches the link it came from. */
     /** Pin icons chosen for saved links, by address, so their tabs show them too. */
     private val iconByUrl = HashMap<String, Bitmap>()
-    // http or https, www and a last slash don't make it a different page
-    private fun iconKey(url: String) = url.substringAfter("://").removePrefix("www.").removeSuffix("/")
+    // http or https, www, capitals and a last slash don't make it a different page as far as its icon goes
+    private fun iconKey(url: String) = url.substringAfter("://").lowercase().removePrefix("www.").removeSuffix("/")
     private fun chosenIcon(data: String): Bitmap? {
         if (!data.startsWith("data:image/")) return null
         return try {
@@ -3210,8 +3218,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         menuPw = p
         // the menu button stays lit while its menu is up
         if (anchor === moreBtn) {
-            moreBtn.background = GradientDrawable().also { g -> g.cornerRadius = dp(10).toFloat(); g.setColor((accent and 0x00FFFFFF) or 0x24000000); g.setStroke(dp(2), accent) }
-            moreBtn.setColorFilter(accent)
+            markMore()
             p.setOnDismissListener {
                 // a menu that was swapped for another one leaves the button lit
                 if (menuPw === p || menuPw?.isShowing != true) { moreBtn.background = ripple(0); moreBtn.setColorFilter(inkC) }

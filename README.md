@@ -40,8 +40,8 @@ Tap the **+** button (or share a link to KlickDock from any app), and the link i
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/browser-side-light.png"><img src="docs/screenshots/browser-side.png" alt="The browser with tabs at the side" width="420"></picture></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/browser-menu.png" alt="The browser menu with Banking mode on" width="420"></td>
-    <td align="center"><img src="docs/screenshots/browser-shield.png" alt="The Shield panel" width="420"></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/browser-menu-light.png"><img src="docs/screenshots/browser-menu.png" alt="The browser menu with Banking mode on" width="420"></picture></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/browser-shield-light.png"><img src="docs/screenshots/browser-shield.png" alt="The Shield panel" width="420"></picture></td>
   </tr>
   <tr>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/edit-light.png"><img src="docs/screenshots/edit.png" alt="Adding a link" width="420"></picture></td>
@@ -114,8 +114,8 @@ Tap the **+** button (or share a link to KlickDock from any app), and the link i
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/browser-side.png"><img src="docs/screenshots/browser-side-light.png" alt="The browser with tabs at the side" width="420"></picture></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/browser-menu.png" alt="The browser menu with Banking mode on" width="420"></td>
-    <td align="center"><img src="docs/screenshots/browser-shield.png" alt="The Shield panel" width="420"></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/browser-menu.png"><img src="docs/screenshots/browser-menu-light.png" alt="The browser menu with Banking mode on" width="420"></picture></td>
+    <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/browser-shield.png"><img src="docs/screenshots/browser-shield-light.png" alt="The Shield panel" width="420"></picture></td>
   </tr>
   <tr>
     <td align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/edit.png"><img src="docs/screenshots/edit-light.png" alt="Adding a link" width="420"></picture></td>

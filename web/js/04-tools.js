@@ -312,8 +312,8 @@ function backupChoice(send){
     '<p class="muted" style="margin:6px 0 10px">' + (send ? "Android’s share list opens next, so you can pick Google Drive, Dropbox, OneDrive or any other app you have." : "Choose where to keep the file on this device.") + '</p>' +
     '<div class="seg full txt" id="cbSeg"><button class="on" data-e="1">Encrypted</button><button data-e="0">Normal</button></div>' +
     '<p class="muted" id="cbNote" style="margin:10px 0"></p>' +
-    '<div class="imp-list" id="cbWhat" style="max-height:none;margin-bottom:12px"></div>' +
-    '<div id="cbPass"><div class="fld"><label for="pwA">Passphrase</label>' + pwField("pwA") + '</div>' +
+    '<div class="imp-list bk-what" id="cbWhat"></div>' +
+    '<div id="cbPass" class="bk-pass"><div class="fld"><label for="pwA">Passphrase</label>' + pwField("pwA") + '</div>' +
     '<div class="fld"><label for="pwB">Type it again</label>' + pwField("pwB") + '</div></div>' +
     '<span class="err" id="pwErr" hidden></span>',
     actions: [{ label: "Cancel" }, { label: send ? "Send" : "Save backup", cls: "pri", fn: async mm => {
@@ -350,6 +350,7 @@ function backupChoice(send){
     m.body.querySelectorAll("#cbSeg button").forEach(x => x.classList.toggle("on", (x.dataset.e === "1") === enc));
   };
   m.body.querySelector("#cbSeg").addEventListener("click", e => { const x = e.target.closest("[data-e]"); if (!x) return; enc = x.dataset.e === "1"; m.body.querySelector("#pwErr").hidden = true; note(); });
+  pwEyes(m.body);
   m.body.querySelector("#cbWhat").addEventListener("change", e => { const c = e.target.closest("[data-k]"); if (c) inc[c.dataset.k] = c.checked; });
   note();
 }

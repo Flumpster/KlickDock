@@ -1312,3 +1312,18 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 /* Delete sits on its own side of the Edit link buttons */
 .sh-foot .btn.e-del { flex: 0 0 auto; min-width: 0; margin-right: auto; }
 @media (max-width: 420px) { .sh-foot .btn.e-del { padding: 0 14px; } .sh-foot .btn.e-del span { display: none; } }
+
+/* the backup window: tight enough to show everything, two across on a wide screen */
+.imp-list.bk-what { max-height: none; flex: none; }
+.bk-what .imp-row { padding: 7px 12px; }
+.bk-pass .fld { margin: 8px 0 0; }
+@media (min-width: 700px) {
+  #layer .modal .sheet:has(.bk-what) { max-width: 720px; }
+  .bk-what { display: grid; grid-template-columns: 1fr 1fr; }
+  .bk-what .imp-row { border-bottom: 1px solid var(--line); }
+  .bk-what .imp-row:nth-child(odd) { border-right: 1px solid var(--line); }
+  .bk-what .imp-row:last-child, .bk-what .imp-row:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+  .bk-what .imp-t b, .bk-what .imp-t i { white-space: normal; }
+  .bk-pass { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .bk-pass[hidden] { display: none; }
+}

@@ -140,7 +140,7 @@ function startTour(){
   const wide = innerWidth >= 900;
   const all = [
     { sel: "#fab", title: "Add a link", text: "Tap here to save a link. You can also share a page to KlickDock from any app, or copy a link and a small bar will offer to save it." },
-    { sel: "#q", title: "Search", text: "Find anything by title, address, tag or note. Results appear as you type." },
+    { sel: "#search", title: "Search", text: "Find anything by title, address, tag or note. Results appear as you type." },
     ...(wide ? [{ sel: "#side", title: "Your library", text: "Folders, Reading list, Passwords, Dead links and Trash live here. Make folders and drag them into each other." }] : [
       { sel: "#menuBtn", title: "Your library", text: "Tap this button to open your library. Press Next and we will tap it for you." },
       { sel: "#side", title: "Your library", text: "Folders, Reading list, Passwords, Dead links and Trash live here. You can drag folders into each other." }]),
@@ -170,7 +170,7 @@ function startTour(){
       const t2 = document.querySelector(s.sel); if (!t2) { end(); return; }
       const r = t2.getBoundingClientRect(), pad = phoneDrawer ? 0 : 6;
       const L = Math.max(4, r.left - pad), T = Math.max(4, r.top - pad), W = Math.min(innerWidth - 8, r.width + pad * 2), H = Math.min(innerHeight - 8, r.height + pad * 2);
-      const rad = s.sel === "#fab" || s.sel === "#q" ? 999 : phoneDrawer ? 0 : 16;
+      const rad = s.sel === "#fab" || s.sel === "#search" ? 999 : phoneDrawer ? 0 : 16;
       hole.style.cssText = "left:" + L + "px;top:" + T + "px;width:" + W + "px;height:" + H + "px;border-radius:" + rad + "px";
       const last = i === steps.length - 1;
       card.innerHTML = '<div class="t-n">' + (i + 1) + ' of ' + steps.length + '</div><h3>' + esc(s.title) + '</h3><p>' + esc(s.text) + '</p>' +
