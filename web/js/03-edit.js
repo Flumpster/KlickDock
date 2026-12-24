@@ -116,12 +116,6 @@ function openEditor(link, pre){
   let noPg = !!d.noimg;   // the page's picture was removed for this link
   const pageImg = () => !noPg && link && link.img ? link.img : "";
   // a picture from a file is cut to the shape it will be shown in, centred. The Edit button moves, zooms and changes it.
-  function cutTo(im, W, H, mime, qual){
-    const c = document.createElement("canvas"); c.width = W; c.height = H;
-    const g = c.getContext("2d"), k = Math.max(W / im.naturalWidth, H / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
-    g.fillStyle = "#000"; g.fillRect(0, 0, W, H); g.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
-    return c.toDataURL(mime, qual);
-  }
   async function readPic(file){
     const src = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = no; fr.readAsDataURL(file); });
     return loadImg(src);
@@ -167,13 +161,14 @@ function openEditor(link, pre){
   q("#eIcoDel").onclick = () => { d.ico = ""; drawIco(); };
   async function editIco(){
     if (!d.ico) return;
-    const r = await openImageEditor({ src: d.ico, ratio: 1, outW: 192, mime: "image/png", title: "Edit pin icon" });
+    const r = await openImageEditor({ src: d.ico, ratio: 1, outW: 192, mime: "image/png", title: "Edit pin icon", clear: true });
     if (r) { d.ico = r; drawIco(); }
   }
   q("#eIcoEdit").onclick = editIco;
   icoIn.onchange = async () => {
     const f = icoIn.files && icoIn.files[0]; icoIn.value = ""; if (!f) return;
-    try { const im = await readPic(f); d.ico = cutTo(im, 192, 192, "image/png"); drawIco(); } catch (e) { toast("That file isn’t a picture I can use"); }
+    // the whole picture goes to the editor, so the part to keep can be chosen
+    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 1, outW: 192, mime: "image/png", title: "Position your icon", clear: true }); if (r) { d.ico = r; drawIco(); } } catch (e) { toast("That file isn’t a picture I can use"); }
   };
   titleIn.addEventListener("input", paintCover); urlIn.addEventListener("input", paintCover);
   q("#ePicPick").onclick = () => picIn.click();
@@ -204,7 +199,7 @@ function openEditor(link, pre){
   };
   picIn.onchange = async () => {
     const f = picIn.files && picIn.files[0]; picIn.value = ""; if (!f) return;
-    try { const im = await readPic(f); d.pic = cutTo(im, 720, 405, "image/jpeg", 0.85); drawPic(); } catch (e) { toast("That file isn’t a picture I can use"); }
+    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Position your picture" }); if (r) { d.pic = r; drawPic(); } } catch (e) { toast("That file isn’t a picture I can use"); }
   };
   q("#eHue").onclick = e => { const b = e.target.closest("button"); if (!b) return; d.hue = b.dataset.h === "" ? null : +b.dataset.h; paintHue(); drawIco(); q("#eHue").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); };
   q("#eOpen").onclick = e => { const b = e.target.closest("button"); if (!b) return; openIn = b.dataset.v; q("#eOpen").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); hint(); };

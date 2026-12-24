@@ -2,7 +2,7 @@
 function loadImg(src){
   return new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
 }
-// o: { src, ratio (width / height), outW, mime, title }. Resolves with a data URL, or null when cancelled.
+// o: { src, ratio (width / height), outW, mime, title, clear (keep see-through parts) }. Resolves with a data URL, or null when cancelled.
 function openImageEditor(o){
   return new Promise(async res => {
     let im;
@@ -38,7 +38,7 @@ function openImageEditor(o){
     function paint(ctx, scale, guides){
       clamp();
       ctx.save(); ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W0, H0);
+      if (o.clear) ctx.clearRect(0, 0, W0, H0); else { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W0, H0); }
       ctx.save();
       try { ctx.filter = "brightness(" + S.bri + "%) contrast(" + S.con + "%) saturate(" + S.sat + "%)"; } catch (e) {}
       ctx.translate(W0 / 2 + S.ox, H0 / 2 + S.oy); ctx.rotate(S.rot * Math.PI / 2); if (S.flip) ctx.scale(-1, 1);
