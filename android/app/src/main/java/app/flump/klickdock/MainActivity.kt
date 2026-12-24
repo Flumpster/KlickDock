@@ -146,6 +146,7 @@ class MainActivity : Activity() {
         browser = BrowserView(this)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
+        window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claimSides() }
         browser.restore()
         web.postDelayed({ try { browser.prewarm() } catch (e: Exception) { } }, 1500)
         if (browser.isOpen && intent?.action == Intent.ACTION_SEND) browser.hide()   // started by a share: show the library so the add box is seen
@@ -342,6 +343,22 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Some phones with buttons add their own swipe from the side while the buttons are hidden, and take the swipe for it without
+     *  going back. With the buttons hidden Android lets an app keep the whole of an edge, so the sides are claimed here. */
+    private fun claimSides() {
+        if (Build.VERSION.SDK_INT < 29) return
+        val v = window.decorView
+        val w = v.width
+        val h = v.height
+        val want = ArrayList<android.graphics.Rect>()
+        if (navHidden && !gestureNav() && w > 0 && h > 0) {
+            val edge = (32 * resources.displayMetrics.density).toInt()
+            if (buttonSide() != 3) want.add(android.graphics.Rect(0, 0, edge, h))
+            if (buttonSide() != 4) want.add(android.graphics.Rect(w - edge, 0, w, h))
+        }
+        if (v.systemGestureExclusionRects != want) v.systemGestureExclusionRects = want
+    }
+
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
@@ -394,6 +411,7 @@ class MainActivity : Activity() {
             if (on || libFull) f = f or (if (!on && gestureNav()) top else all)
             topHidden = on || libFull
             navHidden = topHidden && (on || !gestureNav())
+            claimSides()
             window.decorView.systemUiVisibility = f
             if (Build.VERSION.SDK_INT >= 28) {
                 val lp = window.attributes
