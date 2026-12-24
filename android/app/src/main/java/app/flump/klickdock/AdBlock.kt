@@ -105,7 +105,16 @@ object AdBlock {
         "sdk.privacy-center.org",
         "ssl.p.jwpcdn.com",
         "widget.intercom.io",
-        "widgets.pinterest.com"
+        "widgets.pinterest.com",
+        // uBlock's lists cancel other lists' blocks on these so sites keep working
+        "ads.tiktok.com",
+        "cdn.onesignal.com",
+        "cdn.optimizely.com",
+        "cmp.inmobi.com",
+        "inmobi.com",
+        "quantcast.com",
+        "sourcepoint.mgr.consensu.org",
+        "st.dynamicyield.com"
     )
     /** Tracking pixels on sites that must keep working, so only the path is blocked. */
     private val OWN_PATHS = listOf("vk.com/rtrg")

@@ -121,6 +121,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var retries = 0
         @Volatile var errLog = ""
         var ident = "?"   // which browser the tab is telling sites it is
+        // addresses the page's own scripts asked for, which look like script loads from here
+        val fetched: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
         val stopped = ArrayList<String>()   // the last addresses blocked or swapped on this page, for Page report
         val errors = ArrayList<String>()   // the page's own last script errors, for Page report
         var pendingTitle: String? = null
@@ -943,7 +945,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var fix=function(){var h=document.head||document.documentElement;if(!h)return;var l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content='width=1280';h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!=='width=1280')l[i].content='width=1280'};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});setTimeout(function(){o.disconnect()},8000)}catch(e){}})();"
     private val CHROME_JS = "try{if(!window.chrome)window.chrome={app:{isInstalled:false},runtime:{}}}catch(e){}"
     // A blocked address on a site that is otherwise allowed can't go through the proxy, and the empty reply counts as loaded to a fetch, so the fetch itself is failed here
-    private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop)return;function bad(u){try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
+    private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop)return;function note(u){try{var x=new URL(u,location.href);x.hash='';if(k.fetched)k.fetched(x.href)}catch(e){}}if(window.XMLHttpRequest)XMLHttpRequest.prototype.open=new Proxy(XMLHttpRequest.prototype.open,{apply:function(f,me,a){note(String(a[1]));return Reflect.apply(f,me,a)}});function bad(u){note(u);try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
     private val REPORT_JS = """(function(){try{var o=[],h=location.hostname,c=window.kdab?String(kdab.css(h)||''):null,a=window.__kdAb,m=function(q){return window.matchMedia&&matchMedia(q).matches};
 o.push('Site: '+h);o.push('Page width: '+innerWidth+'  touch points: '+navigator.maxTouchPoints+'  touch pointer: '+!!m('(pointer: coarse)'));
 o.push('Rules handed to the page: '+(c===null?'no bridge':c.length+' characters'));
@@ -1084,6 +1086,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             fun csp(url: String): String { val h = AdEngine.hostOf(url); return if (adsOn && !humanCheckHost(h) && !siteOff(h, t.priv)) AdBlock.csp(url) else "[]" }
             @JavascriptInterface
             fun repl(host: String): String = if (adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)) AdBlock.replacers(host) else "[]"
+            @JavascriptInterface
+            fun fetched(url: String) { if (t.fetched.size > 600) t.fetched.clear(); t.fetched.add(url) }
             @JavascriptInterface
             fun wall(host: String): Boolean = adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)
         }, "kdab")
@@ -3182,7 +3186,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             t.blocked++
             Shield.count(Shield.ADS)
             // a rule may name a harmless file to hand over, so the page carries on as if the real one had loaded
-            val swap = AdBlock.redirect(u, page, reqType(request))?.let { Standins.get(it) }
+            val fetched = u in t.fetched
+            var name = AdBlock.redirect(u, page, if (fetched) AdEngine.T_XHR else reqType(request))
+            // what the page fetches itself fails outright, unless the lists name a stand-in for this site in particular
+            if (fetched && name == AdBlock.redirect(u, "kd-check.invalid", AdEngine.T_XHR)) name = null
+            val swap = name?.let { Standins.get(it) }
             keep(t.stopped, (if (swap != null) "swapped " else "blocked ") + (request.url.host ?: "") + (request.url.path ?: ""))
             if (swap != null) return swapResponse(request, swap)
             // When the whole host is blocked, the request goes on to the app's own proxy, which drops it, so the page gets a real network error.
