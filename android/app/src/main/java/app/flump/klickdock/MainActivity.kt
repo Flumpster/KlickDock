@@ -1211,6 +1211,12 @@ class MainActivity : Activity() {
         fun setTabsSide(on: Boolean) { runOnUiThread { browser.chooseTabsSide(on) } }
 
         @JavascriptInterface
+        fun devMode(): Boolean = browser.devMode
+
+        @JavascriptInterface
+        fun setDevMode(on: Boolean) { runOnUiThread { browser.chooseDevMode(on) } }
+
+        @JavascriptInterface
         fun clearBrowsing() { runOnUiThread { browser.showClearData(1) } }
 
         @JavascriptInterface

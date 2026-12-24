@@ -314,10 +314,10 @@ textarea.field { min-height: 84px; resize: vertical; }
   .head { gap: 10px; padding-top: 12px; }
   .head .grow { display: none; }
   .head > div:first-child { flex: 1 1 calc(100% - 118px); max-width: calc(100% - 118px); min-width: 0; order: 0; }
-  .head .btn.openall[data-act="select"] { order: 1; align-self: flex-start; margin: 4px 0 0 auto; flex: none; }
+  .head .btn.openall[data-act="select"] { order: 1; align-self: flex-start; position: relative; top: -4px; margin: 4px 0 0 auto; flex: none; }
   .head > div:first-child { flex-basis: calc(100% - 172px); max-width: calc(100% - 172px); }
   body.reordering .head > div:first-child { flex-basis: calc(100% - 232px); max-width: calc(100% - 232px); }
-  .head .btn.reorderbtn { order: 1; align-self: flex-start; margin: 4px 0 0 auto; flex: none; }
+  .head .btn.reorderbtn { order: 1; align-self: flex-start; position: relative; top: -4px; margin: 4px 0 0 auto; flex: none; }
   .head .btn.reorderbtn:not(.on) { width: 32px; padding: 0; justify-content: center; }
   .head .btn.reorderbtn:not(.on) .rlbl { display: none; }
   .head .btn.reorderbtn + .btn[data-act="select"] { margin-left: 0; }
@@ -479,6 +479,10 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 .aboutBtns { display: flex; gap: 8px; flex: none; }
 .aboutHead svg { width: 56px; height: 56px; border-radius: 14px; flex: none; }
 .aboutHead b { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+.dv-switch { margin-left: auto; align-self: flex-start; position: relative; top: -4px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.dv-switch[hidden] { display: none; }
+.dv-switch.dv-out { animation: dv-pop 1s .25s both; }
+@keyframes dv-pop { 35% { transform: scale(1.15); } 100% { transform: scale(0); opacity: 0; } }
 
 /* picture editor and the picture rows in the edit box */
 .ied { display: grid; gap: 12px; }
@@ -700,10 +704,10 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 @media (max-width: 560px) {
   #content .head h1 { font-size: 18px; }
   #content .head .sub { font-size: 13px; }
-  #content .head .seg { align-self: flex-start; }
+  #content .head .seg { align-self: flex-start; position: relative; top: -4px; }
 }
 .head.two.solo::after { display: none; }
-.head.two.solo .btn.openall[data-act="select"] { order: 1; margin: 0; align-self: flex-start; }
+.head.two.solo .btn.openall[data-act="select"] { order: 1; margin: 0; align-self: flex-start; position: relative; top: -4px; }
 .head.two.solo .seg { order: 2; }
 .head.two.nosort { justify-content: flex-end; }
 @media (max-width: 560px) { #content .head.two:not(.solo) .btn.reorderbtn, #content .head.two:not(.solo) .btn.openall, #content .head.two:not(.solo) .sortsel { margin-top: 10px; } }

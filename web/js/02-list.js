@@ -115,7 +115,13 @@ function sideItem(t, id, icon, name, count, extra){
   const on = !query && view.t === t && (t !== "folder" && t !== "tag" || view.id === id);
   return '<button class="side-item' + (on ? " on" : "") + (extra || "") + '" data-view="' + t + '" data-id="' + esc(id || "") + '">' + icon + '<span class="nm">' + esc(name) + '</span>' + (count != null ? '<span class="ct">' + count + '</span>' : "") + '</button>';
 }
+// While a card or folder is being carried the lists are not redrawn. A redraw under the finger (details arriving after a restore, say)
+// left two copies of what was carried, and dropping it saved one copy over something else. The redraw happens after the drop instead.
+let dragEnd = null, dragMissed = false;
+const held = () => dragEnd ? (dragMissed = true) : false;
+function dragOver(){ dragEnd = null; setTimeout(() => { if (dragMissed && !dragEnd) { dragMissed = false; render(); } }, 500); }
 function renderSide(){
+  if (held()) return;
   const L = db.links.filter(l => !isPrivLink(l) || view.id === PRIV);
   const unread = L.filter(l => l.later && !l.read).length;
   const dead = L.filter(isDead).length, moved = L.filter(isMoved).length;
@@ -313,6 +319,7 @@ function backToSpot(spot){
   }
 }
 function renderMain(){
+  if (held()) return;
   if (view.t === "vault") { renderVaultMain(); return; }
   if (view.t === "trash" && !query) { renderTrash(); return; }
   const list = visibleLinks();
@@ -617,9 +624,11 @@ function bindList(){
 function applyOrder(ids){
   const set = new Set(ids), slots = [], byId = new Map(db.links.map(l => [l.id, l]));
   db.links.forEach((l, i) => { if (set.has(l.id)) slots.push(i); });
+  ids = [...set].filter(id => byId.has(id));
   slots.forEach((slot, k) => { db.links[slot] = byId.get(ids[k]); });
 }
 function toggleReorder(){
+  if (dragEnd) dragEnd();
   if (!reordering) {
     clearSel();
     if (db.settings.sort !== "mine") { applyOrder(visibleLinks().map(l => l.id)); db.settings.sort = "mine"; persist(); }
@@ -628,6 +637,7 @@ function toggleReorder(){
   render();
 }
 function toggleFolderReorder(){
+  if (dragEnd) dragEnd();
   if (!folderReordering && !db.settings.folderMine) { db.folders = folderTree().map(x => x.f); db.settings.folderMine = true; persist(); }
   folderReordering = !folderReordering;
   renderSide();
@@ -635,6 +645,7 @@ function toggleFolderReorder(){
 function applyFolderOrder(parent, ids){
   const set = new Set(ids), slots = [], byId = new Map(db.folders.map(f => [f.id, f]));
   db.folders.forEach((f, i) => { if (set.has(f.id)) slots.push(i); });
+  ids = [...set].filter(id => byId.has(id));   // never the same one twice, that would write it over another
   slots.forEach((slot, k) => { db.folders[slot] = byId.get(ids[k]); });
 }
 function initFolderReorder(){
@@ -643,6 +654,7 @@ function initFolderReorder(){
     if (!folderReordering || e.button > 0 || !e.target.closest(".fgrip")) return;   // only the drag icon lifts a folder, so a swipe on the name scrolls
     const el = e.target.closest('[data-view="folder"][data-depth]'); if (!el) return;
     const box = side; e.preventDefault();
+    if (dragEnd) dragEnd();
     // where the folder sits now. Both change as it is carried between levels.
     const depthOf = n => +n.dataset.depth; let par = el.dataset.par, dep = depthOf(el), moved = false;
     const items = () => [...box.querySelectorAll('[data-view="folder"]')];
@@ -738,7 +750,8 @@ function initFolderReorder(){
     };
     const move = ev => { x = ev.clientX; y = ev.clientY; again(); };
     const done = () => {
-      over = true;
+      if (over) return;
+      over = true; dragOver();
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
       cancelAnimationFrame(raf); box.style.scrollBehavior = "";
       el.style.transition = "transform .16s ease"; el.style.transform = "none";
@@ -762,6 +775,7 @@ function initFolderReorder(){
       setTimeout(() => renderSide(), 170);
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", done); window.addEventListener("pointercancel", done);
+    dragEnd = done;
     place();
   });
 }
@@ -908,7 +922,7 @@ function initReorder(){
     const lost = ev => { if (ev !== e && ev.isPrimary) done(ev); };
     const done = ev => {
       if (over || (ev && ev.type !== "pointerdown" && ev.pointerId !== e.pointerId)) return;
-      over = true;
+      over = true; dragOver();
       window.removeEventListener("pointerdown", lost, true);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
       cancelAnimationFrame(raf); c.style.scrollBehavior = ""; c.style.overflowAnchor = ""; $("side").style.scrollBehavior = "";
@@ -953,6 +967,7 @@ function initReorder(){
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", done); window.addEventListener("pointercancel", done);
     window.addEventListener("pointerdown", lost, true);
+    dragEnd = done;
     place();
   });
 }

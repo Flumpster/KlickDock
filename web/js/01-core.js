@@ -140,10 +140,12 @@ function fixLink(l){
   };
 }
 function fixData(j){
-  const folders = (Array.isArray(j.folders) ? j.folders : []).filter(f => f && f.id && f.name).map(f => ({ id: safeId(f.id), name: String(f.name).slice(0, 80), parent: f.parent ? safeId(f.parent) : null, mt: +f.mt || 0 }));
+  // a folder or link listed twice (an old dragging fault did this) is kept once
+  const once = (list, key) => { const seen = new Set(); return list.filter(x => { const k = key(x); return !seen.has(k) && seen.add(k); }); };
+  const folders = once((Array.isArray(j.folders) ? j.folders : []).filter(f => f && f.id && f.name), f => safeId(f.id)).map(f => ({ id: safeId(f.id), name: String(f.name).slice(0, 80), parent: f.parent ? safeId(f.parent) : null, mt: +f.mt || 0 }));
   const ids = new Set(folders.map(f => f.id));
   folders.forEach(f => { if (f.parent && (!ids.has(f.parent) || f.parent === f.id)) f.parent = null; });
-  const links = (Array.isArray(j.links) ? j.links : []).map(fixLink).filter(Boolean);
+  const links = once((Array.isArray(j.links) ? j.links : []).map(fixLink).filter(Boolean), l => l.id + " " + l.url);
   links.forEach(l => { if (l.folder && !ids.has(l.folder)) setFolders(l, fids(l).filter(i => ids.has(i))); else l.xf = l.xf.filter(i => ids.has(i)); });
   return { links, folders };
 }
