@@ -5213,6 +5213,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val bh = text("BLOCKED", 11f, mutedC)
         bh.letterSpacing = 0.08f
         bhead.addView(bh, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bhead.visibility = View.GONE
         box.addView(bhead)
         val blockedBox = LinearLayout(ctx)
         blockedBox.orientation = LinearLayout.VERTICAL
@@ -5221,6 +5222,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val toggleStats = View.OnClickListener {
             val open = blockedBox.visibility != View.VISIBLE
             blockedBox.visibility = if (open) View.VISIBLE else View.GONE
+            bhead.visibility = blockedBox.visibility
             bshow.text = if (open) "Hide stats  ▴" else "Show stats  ▾"
         }
         bhead.setOnClickListener(toggleStats)
