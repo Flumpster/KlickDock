@@ -1926,7 +1926,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // side tabs in dark get a lighter box, so each one stands out from the rail
                 val lift = side && !light && !priv
                 d.setColor(if (on) chipOnC else if (lift) 0xFF2B303C.toInt() else chipC)
-                if (on) d.setStroke(dp(2), accent) else d.setStroke(dp(1), if (lift) 0xFF353B48.toInt() else lineC)
+                if (on) d.setStroke(dp(2), accent) else if (lift) d.setStroke(dp(3) / 2, 0xFF59617A.toInt()) else d.setStroke(dp(1), lineC)
                 t.chip?.background = d
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
@@ -2283,7 +2283,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (!data.startsWith("data:image/")) return null
         return try {
             val bytes = android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT)
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { Bitmap.createScaledBitmap(it, dp(39), dp(39), true) }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { Bitmap.createScaledBitmap(it, dp(37), dp(37), true) }
         } catch (e: Exception) { null }
     }
 
@@ -2306,7 +2306,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun sideMark(b: Bitmap) = object : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         override fun draw(c: Canvas) {
-            val s = dp(39); val x = bounds.exactCenterX() - s / 2f; val y = bounds.exactCenterY() - s / 2f
+            val s = dp(37); val x = bounds.exactCenterX() - s / 2f; val y = bounds.exactCenterY() - s / 2f
             val r = android.graphics.RectF(x, y, x + s, y + s)
             paint.shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).also { sh ->
                 sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(s / b.width.toFloat(), s / b.height.toFloat()); postTranslate(x, y) })
