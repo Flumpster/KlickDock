@@ -194,8 +194,27 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     // the side list is only as tall as its tabs, and never so tall that the new tab button after it is pushed off
     private val rail = object : android.widget.ScrollView(act) {
         override fun onMeasure(w: Int, h: Int) {
-            val room = (View.MeasureSpec.getSize(h) - dp(48)).coerceAtLeast(0)
+            val room = (View.MeasureSpec.getSize(h) - dp(46)).coerceAtLeast(0)
             super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.getMode(h)))
+        }
+
+        // as along the top: tabs slide under the house and the new tab button and fade along their curve
+        private val curve = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private var curveFor = 0
+        override fun dispatchDraw(c: android.graphics.Canvas) {
+            super.dispatchDraw(c)
+            val r = dp(31).toFloat()   // solid to 24, which is half a tab, and faded out by 31
+            if (curve.shader == null || curveFor != barC) {
+                curveFor = barC
+                curve.shader = android.graphics.RadialGradient(0f, 0f, r, intArrayOf(barC, barC, barC and 0x00FFFFFF), floatArrayOf(0f, dp(24) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
+            }
+            // the list's two ends are the middles of the buttons
+            for (y in floatArrayOf(scrollY.toFloat(), (scrollY + height).toFloat())) {
+                c.save()
+                c.translate(width / 2f, y)
+                c.drawCircle(0f, 0f, r, curve)
+                c.restore()
+            }
         }
     }
     private val railMid = LinearLayout(act)   // the side list with its new tab button
@@ -675,9 +694,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             it.setColorFilter(if (it === starBtn && starSaved) starC else inkC)
             it.background = ripple(0)
         }
-        // the house and the new tab button at the two ends of the top tabs are circles, filled and outlined like the address bar (pillC, edgeC).
-        // Down the side only the house is
-        (if (sideMode()) listOf(downBtn) else listOf(downBtn, addBtn)).forEach { b ->
+        // the house and the new tab button at the two ends of the tabs are circles, filled and outlined like the address bar (pillC, edgeC)
+        listOf(downBtn, addBtn).forEach { b ->
             val ring = GradientDrawable()
             ring.shape = GradientDrawable.OVAL
             ring.setColor(pillC)
@@ -1748,7 +1766,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val vp: View = if (sd) rail else strip
                 val loc = IntArray(2); vp.getLocationOnScreen(loc)
                 val vpStart = (if (sd) loc[1] else loc[0]).toFloat()
-                val hidden = if (sd) 0 else dp(UNDER_END)   // both ends of the top strip are under the round buttons
+                val hidden = dp(UNDER_END)   // both ends of the tabs are under the round buttons
                 val vpSize = (if (sd) vp.height else vp.width - 2 * hidden).toFloat()
                 val rel = curRaw - vpStart - hidden
                 val zone = dp(64).toFloat()
@@ -1917,7 +1935,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
                 if (c !== chipShown && holder.isShown && c.width > 0) {
                     chipShown = c
-                    if (side) rail.smoothScrollTo(0, inView(c.top, c.bottom, rail.scrollY, rail.height - rail.paddingTop - rail.paddingBottom, 0, dp(32)))
+                    if (side) rail.smoothScrollTo(0, inView(c.top, c.bottom, rail.scrollY, rail.height, dp(34), 0))
                     else strip.smoothScrollTo(inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(6 + UNDER_END), 0), 0)
                 }
             }
@@ -2000,22 +2018,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             railBox.setPadding(0, gap, dp(2), dp(12))   // the house sits exactly where it does with the tabs on top, and the rail's buttons line up under it
             row.orientation = LinearLayout.VERTICAL
             row.gravity = Gravity.CENTER_HORIZONTAL
-            row.setPadding(0, 0, 0, 0)
+            row.setPadding(0, dp(34), 0, dp(21))   // at rest the first and last tabs stand clear of the two circles
             rail.isVerticalScrollBarEnabled = false
-            rail.isVerticalFadingEdgeEnabled = true
-            rail.setFadingEdgeLength(dp(32))
+            rail.isVerticalFadingEdgeEnabled = false
             railBox.addView(downBtn, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.topMargin = dp(4); it.bottomMargin = dp(9) })
-            railBox.addView(railDiv, LinearLayout.LayoutParams(dp(30), dp(1)).also { it.bottomMargin = dp(10) })
             rail.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             // the plus follows the last tab until the list is full, then stays put while the tabs scroll past
             railMid.orientation = LinearLayout.VERTICAL
             railMid.gravity = Gravity.CENTER_HORIZONTAL
-            railMid.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            railMid.addView(rail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = -dp(23) })   // runs under the plus to its middle
             addBtn.setPadding(dp(10), dp(10), dp(10), dp(10))
-            railMid.addView(addBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
-            railBox.addView(railMid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            railMid.addView(addBtn, LinearLayout.LayoutParams(dp(46), dp(46)))
+            railBox.addView(railMid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = -dp(32) })   // and under the house
             // refresh, close and the menu at the bottom, spaced out so close isn't hit by mistake
-            railBox.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(8) })
+            railBox.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(18) })
             railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(12); it.bottomMargin = dp(12) })
             railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)))
             column.addView(tabLine, column.indexOfChild(bar) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
