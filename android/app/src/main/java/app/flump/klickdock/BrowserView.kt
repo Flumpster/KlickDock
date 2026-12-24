@@ -3060,6 +3060,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
                 request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
                 if (t.popupFrom != null && popupCheck(t, request.url.toString())) return blockedResponse(request, true)
                 val ph = request.url.host ?: ""
+                // Hiding rules and scriptlets are only asked for as the page starts, so just after start-up the page itself waits for the lists
+                if (adsOn && !siteOff(ph, t.priv)) {
+                    if (AdBlock.isLoading()) view.post { noteLoadingLists() }
+                    AdBlock.awaitReady()
+                }
                 if (adsOn && !siteOff(ph, t.priv) && AdBlock.pagePathBlocked(act, ph, request.url.path ?: "")) {
                     val page = "<!doctype html><meta name=viewport content='width=device-width'><title>Blocked by Shields</title><body style='font-family:sans-serif;background:#111;color:#eee;padding:32px'><h2>Blocked by Shields</h2><p>The KlickDock list blocks this address.</p>"
                     return WebResourceResponse("text/html", "utf-8", page.byteInputStream())
@@ -3459,6 +3464,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     private fun chrome(t: Tab) = object : WebChromeClient() {
+        // a video with no picture of its own gets a clear one, not the engine's huge blurry play icon, so the site's thumbnail shows through
+        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             if (t !== current) return
             progress.progress = newProgress

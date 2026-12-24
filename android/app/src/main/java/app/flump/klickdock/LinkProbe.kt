@@ -35,7 +35,7 @@ class LinkProbe(private val act: MainActivity) {
   return /$JUNK_TEXT/i.test(t + ' ' + b);
 })()"""
 
-        private const val LIMIT_MS = 10000L
+        private const val LIMIT_MS = 7000L
         private const val SETTLE_MS = 1500L
     }
 
