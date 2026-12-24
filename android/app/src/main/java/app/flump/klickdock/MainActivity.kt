@@ -322,6 +322,49 @@ class MainActivity : Activity() {
         return id != 0 && resources.getInteger(id) == 2
     }
 
+    // A swipe that brings back a hidden system bar is also handed to the app, so the page scrolled with it. In full screen a swipe
+    // that starts at such an edge and heads inwards is kept from the page. Taps and movement along the edge go through as usual.
+    private var topHidden = false
+    private var navHidden = false
+    private var edgeFrom = 0   // 0 none, 1 top, 2 bottom, 3 left, 4 right
+    private var edgeTaken = false
+    private var edgeX = 0f
+    private var edgeY = 0f
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                edgeTaken = false
+                edgeX = ev.x
+                edgeY = ev.y
+                val edge = 24 * resources.displayMetrics.density
+                val w = window.decorView.width
+                val h = window.decorView.height
+                edgeFrom = when {
+                    topHidden && ev.y <= edge -> 1
+                    navHidden && ev.y >= h - edge -> 2
+                    navHidden && ev.x <= edge -> 3   // the buttons sit at the side when a phone is turned
+                    navHidden && ev.x >= w - edge -> 4
+                    else -> 0
+                }
+            }
+            android.view.MotionEvent.ACTION_MOVE -> if (!edgeTaken && edgeFrom != 0) {
+                val dx = ev.x - edgeX
+                val dy = ev.y - edgeY
+                val inward = when (edgeFrom) { 1 -> dy; 2 -> -dy; 3 -> dx; else -> -dx }
+                val along = kotlin.math.abs(if (edgeFrom <= 2) dx else dy)
+                if (inward > android.view.ViewConfiguration.get(this).scaledTouchSlop / 2f && inward > along) {
+                    edgeTaken = true
+                    val cancel = android.view.MotionEvent.obtain(ev)
+                    cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                }
+            }
+        }
+        return if (edgeTaken) true else super.dispatchTouchEvent(ev)
+    }
+
     @Suppress("DEPRECATION")
     fun setFullscreen(on: Boolean) {
         runOnUiThread {
@@ -332,6 +375,8 @@ class MainActivity : Activity() {
             // With gesture navigation, hiding the bottom too makes Android ask for a second swipe before Back works, so the app's own
             // full screen leaves it alone there. Videos still take the whole screen.
             if (on || libFull) f = f or (if (!on && gestureNav()) top else all)
+            topHidden = on || libFull
+            navHidden = topHidden && (on || !gestureNav())
             window.decorView.systemUiVisibility = f
             if (Build.VERSION.SDK_INT >= 28) {
                 val lp = window.attributes
