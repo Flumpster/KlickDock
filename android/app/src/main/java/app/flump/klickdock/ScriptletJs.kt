@@ -29,8 +29,8 @@ function chain(o,parts,i,leaf){
  var cur;try{cur=o[p]}catch(e){}
  if(cur&&(typeof cur==="object"||typeof cur==="function")){chain(cur,parts,i+1,leaf);return}
  var d=Object.getOwnPropertyDescriptor(o,p);if(d&&d.configurable===false)return;
- var held=cur,was=d&&d.set,get=d&&d.get?d.get:function(){return held};
- try{Object.defineProperty(o,p,{configurable:true,enumerable:true,get:get,set:function(v){if(was)was.call(o,v);else held=v;var n=get.call(o);if(n&&(typeof n==="object"||typeof n==="function"))chain(n,parts,i+1,leaf)}})}catch(e){}
+ var held=cur;
+ try{Object.defineProperty(o,p,{configurable:true,enumerable:true,get:function(){return held},set:function(v){held=v;if(v&&(typeof v==="object"||typeof v==="function"))chain(v,parts,i+1,leaf)}})}catch(e){}
 }
 function prop(path,leaf){try{chain(window,path.split("."),0,leaf)}catch(e){}}
 var S={};
@@ -251,9 +251,7 @@ S.editonset=function(a){
   else ks.forEach(function(k){run(o[k],i+1,false,seen+1)});
   if(deep)Object.keys(o).forEach(function(k){run(o[k],i,true,seen+1)})}
  prop(a[0],function(o,p){var d=Object.getOwnPropertyDescriptor(o,p);if(d&&d.configurable===false)return;var held=o[p];
-  // several rules often name the same object, so an earlier rule's setter is passed on to, not replaced
-  var was=d&&d.set,get=d&&d.get?d.get:function(){return held};
-  try{run(held,0,false,0);Object.defineProperty(o,p,{configurable:true,enumerable:true,get:get,set:function(v){try{run(v,0,false,0)}catch(e){}if(was)was.call(o,v);else held=v}})}catch(e){}});
+  try{run(held,0,false,0);Object.defineProperty(o,p,{configurable:true,enumerable:true,get:function(){return held},set:function(v){try{run(v,0,false,0)}catch(e){}held=v}})}catch(e){}});
 };
 var ALIAS={"set-constant":"setconstant","set":"setconstant","abort-on-property-read":"aopr","aopr":"aopr","abort-on-property-write":"aopw","aopw":"aopw",
 "abort-current-script":"acs","acs":"acs","abort-current-inline-script":"acs","acis":"acs","no-setTimeout-if":"nostif","nostif":"nostif","setTimeout-defuser":"nostif","prevent-setTimeout":"nostif",
