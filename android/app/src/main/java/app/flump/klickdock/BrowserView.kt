@@ -66,13 +66,13 @@ import org.json.JSONObject
 
 private const val PRIVATE_PROFILE = "private"
 
-private data class Eng(val key: String, val name: String, val url: String)
+private data class Eng(val key: String, val name: String, val url: String, val pic: Int)
 private val engines = listOf(
-    Eng("ddg", "DuckDuckGo", "https://duckduckgo.com/?q=%s"),
-    Eng("brave", "Brave Search", "https://search.brave.com/search?q=%s"),
-    Eng("google", "Google", "https://www.google.com/search?q=%s"),
-    Eng("bing", "Bing", "https://www.bing.com/search?q=%s"),
-    Eng("startpage", "Startpage", "https://www.startpage.com/do/search?q=%s")
+    Eng("ddg", "DuckDuckGo", "https://duckduckgo.com/?q=%s", R.drawable.eng_ddg),
+    Eng("brave", "Brave Search", "https://search.brave.com/search?q=%s", R.drawable.eng_brave),
+    Eng("google", "Google", "https://www.google.com/search?q=%s", R.drawable.eng_google),
+    Eng("bing", "Bing", "https://www.bing.com/search?q=%s", R.drawable.eng_bing),
+    Eng("startpage", "Startpage", "https://www.startpage.com/do/search?q=%s", R.drawable.eng_startpage)
 )
 
 /**
@@ -231,6 +231,13 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private var starFor = ""
     private lateinit var closeTabBtn: ImageButton
     private var sideTabs = false
+    val tabsSide: Boolean get() = sideTabs
+    fun chooseTabsSide(on: Boolean) {
+        if (on == sideTabs) return
+        sideTabs = on
+        prefs.edit().putBoolean("side", on).apply()
+        applyTabLayout()
+    }
     private var railTall = 0
     private val findBar = LinearLayout(act)
     private val findBox = EditText(act)
@@ -2805,7 +2812,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun showEngineMenu() {
         val cur = curEngine()
-        showThemedMenu(engBtn, false, engines.map { e -> MItem(e.name, e.key == cur.key) { act.chooseEngine(e.key, e.url); updateNav() } }, "Search with")
+        showThemedMenu(engBtn, false, engines.map { e -> MItem(e.name, e.key == cur.key, pic = e.pic) { act.chooseEngine(e.key, e.url); updateNav() } }, "Search with")
     }
 
     private fun updateNav() {
@@ -2842,7 +2849,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         startView?.let { sv -> if (blank) { sv.visibility = View.VISIBLE; if (content.indexOfChild(sv) != content.childCount - 1) sv.bringToFront() }   // a new tab's page view can be added after it and hide it, so it is brought up again
             if (blank) { Shield.flush(); val n = Shield.week(); sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + (if (n == 0L) "Shield is on" else "$n blocked this week") + "'", null) }
              else if (!blank) sv.visibility = View.GONE }
-        engBtn.text = curEngine().name.take(1) + "  ▾"
+        engBtn.text = "▾"
+        act.getDrawable(curEngine().pic)?.let { d -> d.setBounds(0, 0, dp(20), dp(20)); engBtn.setCompoundDrawablesRelative(d, null, null, null) }
+        engBtn.compoundDrawablePadding = dp(5)
         engBtn.setTextColor(accent)
         engBtn.background = GradientDrawable().also { it.cornerRadius = dp(14).toFloat(); it.setColor(if (light && !priv) 0xFFEFEBE0.toInt() else chipOnC); if (light) it.setStroke(dp(1), lineC) }
         address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(40) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
@@ -3066,7 +3075,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** One row of the app's own menus. */
-    private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val run: () -> Unit)
+    private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val pic: Int = 0, val run: () -> Unit)
 
     /** A menu in the app's colours, so it matches the light and dark switch (the stock popup can't be themed). */
     private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false) {
@@ -3111,6 +3120,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val ic = ImageView(context)
                 ic.setImageResource(it0.icon)
                 ic.setColorFilter(if (it0.enabled) inkC else (mutedC and 0x00FFFFFF) or 0x80000000.toInt())
+                row.addView(ic, LinearLayout.LayoutParams(dp(22), dp(22)).also { lp -> lp.rightMargin = dp(14) })
+            }
+            if (it0.pic != 0) {   // a picture in its own colours
+                val ic = ImageView(context)
+                ic.setImageResource(it0.pic)
                 row.addView(ic, LinearLayout.LayoutParams(dp(22), dp(22)).also { lp -> lp.rightMargin = dp(14) })
             }
             val tv = android.widget.TextView(context)
@@ -5631,12 +5645,14 @@ else setv(ae,c);
 
     var themeMode = "system"
 
-    private fun showClearData() {
+    /** part: 0 is everything (the Shield panel), 1 only the browsing data, 2 only Shield's own. The last two are from Settings. */
+    fun showClearData(part: Int = 0) {
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
         val items = arrayOf("Cookies and site data", "Cache", "Browsing history", "Shield statistics", "Query log")
-        val on = booleanArrayOf(true, true, false, false, false)
-        AlertDialog.Builder(ctx).setTitle("Clear browsing data")
-            .setMultiChoiceItems(items, on) { _, i, v -> on[i] = v }
+        val on = booleanArrayOf(part != 2, part != 2, false, part == 2, part == 2)
+        val rows = when (part) { 1 -> intArrayOf(0, 1, 2); 2 -> intArrayOf(3, 4); else -> intArrayOf(0, 1, 2, 3, 4) }
+        AlertDialog.Builder(ctx).setTitle(if (part == 2) "Clear Shield data" else "Clear browsing data")
+            .setMultiChoiceItems(Array(rows.size) { items[rows[it]] }, BooleanArray(rows.size) { on[rows[it]] }) { _, i, v -> on[rows[i]] = v }
             .setPositiveButton("Clear") { _, _ ->
                 if (on[0]) {
                     CookieManager.getInstance().removeAllCookies(null)
@@ -5649,7 +5665,7 @@ else setv(ae,c);
                 if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; suggest.clearVisited(); history.clear(); prefs.edit().remove("visited").remove("history").apply() }
                 if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
                 if (on[4]) QueryLog.clear()
-                act.toast("Browsing data cleared")
+                act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
             }
             .setNegativeButton("Cancel", null)
             .create().also { it.show(); themeDialog(it) }

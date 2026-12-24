@@ -1336,6 +1336,8 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .vrc-tick input { width: 20px; height: 20px; flex: none; }
 
 /* back arrow on a page opened from another, and the sections in Settings */
+.kset { --atxt: var(--accent); }
+[data-theme="light"] .kset { --atxt: #c27800; }
 .sh-head .kb-back { margin-left: -10px; }
 .sh-head .kb-back[hidden] { display: none; }
 .kset-nav { display: flex; flex-direction: column; gap: 4px; }
@@ -1349,7 +1351,7 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .kset-pane { display: none; }
 .kset-pane.on { display: block; }
 @media (max-width: 719px) {
-  .kset:not(.in) .kset-panes, .kset.in .kset-nav { display: none; }
+  .kset:not(.in) .kset-panes, .kset.in .kset-nav, .kset .kset-wide { display: none; }
 }
 @media (min-width: 720px) {
   .kset { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; min-height: min(420px, 60vh); }
@@ -1361,3 +1363,31 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
   .kset-item.on { background: var(--surface3); }
   .kset-item.on > svg { color: var(--atxt); }
 }
+
+/* Your data in Settings */
+.ksd-h { margin: 14px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--atxt); }
+.ksd-h:first-child { margin-top: 0; }
+.ksd-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.ksd-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); }
+.ksd-row:last-child { border-bottom: 0; }
+.ksd-row > svg { width: 20px; height: 20px; flex: none; color: var(--muted); }
+.ksd-row span { display: grid; gap: 1px; min-width: 0; }
+.ksd-row b { font-size: 14px; font-weight: 600; }
+.ksd-row i { font-style: normal; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.ksd-row.bad b, .ksd-row.bad > svg { color: var(--bad); }
+.ksd-row:active { background: var(--surface3); }
+@media (hover: hover) { .ksd-row:hover { background: var(--surface2); } }
+/* Settings stays one size whichever section is showing, so the window never jumps */
+.sheet.kset-sheet { height: min(780px, 88vh); height: min(780px, 88dvh); }
+/* no spare space under the last setting, so a section only scrolls when it really is too long */
+.kset-sheet .sh-body { padding-bottom: 4px; }
+.kset-pane .fld { margin: 9px 0; }
+.kset-pane > .fld:last-child { margin-bottom: 0; }
+/* every setting's name looks the same, whether it has a switch or a row of choices */
+.kset-pane .fld > label, .kset-pane .fld .lbl { font-size: inherit; font-weight: 600; color: var(--ink); }
+
+/* search engine icons, in the box and in its list */
+.kse-ic { width: 22px; height: 22px; flex: none; display: block; }
+.kse-box { position: relative; }
+.kse-box > span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.kse-box select.field { width: 100%; padding-left: 46px; }

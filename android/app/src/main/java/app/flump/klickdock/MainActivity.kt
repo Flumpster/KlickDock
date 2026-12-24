@@ -1108,6 +1108,19 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun setStartPriv(json: String) { runOnUiThread { browser.setStartPriv(json) } }
 
+        // the browser's own choices that Settings can change too
+        @JavascriptInterface
+        fun tabsSide(): Boolean = browser.tabsSide
+
+        @JavascriptInterface
+        fun setTabsSide(on: Boolean) { runOnUiThread { browser.chooseTabsSide(on) } }
+
+        @JavascriptInterface
+        fun clearBrowsing() { runOnUiThread { browser.showClearData(1) } }
+
+        @JavascriptInterface
+        fun clearShield() { runOnUiThread { browser.showClearData(2) } }
+
         @JavascriptInterface
         fun setEngine(template: String) {
             if (template.startsWith("https://") && template.contains("%s")) searchUrl = template

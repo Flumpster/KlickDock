@@ -1036,17 +1036,30 @@ function vsBind(c){
       toast("Imported " + r.added + (r.skipped ? ", skipped " + r.skipped + " duplicates" : ""));
     } catch (e) { alertBox("Couldn’t import", e.message || "That file couldn’t be read."); }
   };
-  on("#vsExE", async () => {
-    const v = await vPwDialog("Encrypted export", "Choose a password for the file. You need it to open the export again.", ["File password", "Type it again"], "Export", async v => pwWeak(v[0]) || (v[0] !== v[1] ? "The two don’t match." : ""));
-    if (!v) return;
-    const n = await saveTextFile("KlickDock-passwords-encrypted-" + stamp() + ".json", "application/json", await bwExportEncrypted(v[0])); if (n) toast("Saved " + n);
+  on("#vsExE", vaultExportFile);
+  on("#vsDel", vaultDeleteAsk);
+}
+async function vaultExportFile(){
+  const v = await vPwDialog("Encrypted export", "Choose a password for the file. You need it to open the export again.", ["File password", "Type it again"], "Export", async v => pwWeak(v[0]) || (v[0] !== v[1] ? "The two don’t match." : ""));
+  if (!v) return false;
+  const n = await saveTextFile("KlickDock-passwords-encrypted-" + stamp() + ".json", "application/json", await bwExportEncrypted(v[0])); if (n) toast("Saved " + n);
+}
+// From Settings the vault may be shut, so the master password is asked for and it is shut again afterwards.
+async function vaultExportAsk(){
+  if (!vaultExists()) return toast("There are no passwords saved yet");
+  const shut = !VAULT.open;
+  if (!(await vPwDialog("Type your master password", "To be sure it’s you.", ["Master password"], "Next", async v => (await (shut ? vaultUnlockPw(v[0]) : vaultCheckPw(v[0]))) ? "" : "That isn’t the master password."))) return;
+  try { await vaultExportFile(); } finally { if (shut) vaultLock(); }
+}
+async function vaultDeleteAsk(){
+  if (!vaultExists()) return toast("There are no passwords saved yet");
+  if (!(await confirmBox("Delete the vault?", "Every password in it is erased from this device and can’t be brought back unless you have an export.", "Delete everything", true))) return;
+  const env = vaultEnvRead();
+  const v = await vPwDialog("Type your master password", "To be sure it’s you.", ["Master password"], "Delete", async v => {
+    try { await vDec(await vMaster(v[0], unb64(env.salt), env.iter || V_ITER), env.wrap, true); return ""; } catch (e) { return "That isn’t the master password."; }
   });
-  on("#vsDel", async () => {
-    if (!(await confirmBox("Delete the vault?", "Every password in it is erased from this device and can’t be brought back unless you have an export.", "Delete everything", true))) return;
-    const v = await vPwDialog("Type your master password", "To be sure it’s you.", ["Master password"], "Delete", async v => (await vaultCheckPw(v[0])) ? "" : "That isn’t the master password.");
-    if (!v) return;
-    vaultDelete(); VAULT.page = "home"; VAULT.sub = ""; vaultDraw(); toast("Vault deleted");
-  });
+  if (!v) return;
+  vaultDelete(); VAULT.page = "home"; VAULT.sub = ""; vaultDraw(); toast("Vault deleted");
 }
 // A box with one or more password fields. check() gets what was typed and answers "" when it is fine, or what is wrong.
 function vPwDialog(title, text, labels, okLabel, check){

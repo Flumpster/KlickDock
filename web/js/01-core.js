@@ -459,7 +459,8 @@ function pickFromSelect(sel){
   Array.from(sel.options).forEach(o => {
     if (o.disabled || o.hidden) return;
     const on = o.value === sel.value;
-    items.push({ icon: on ? IC.check : '<span class="mi-gap"></span>', label: o.textContent.replace(/\u00a0/g, " ").trim() || o.value, fn: () => {
+    const eng = o.dataset.eng;   // search engines carry their icon, so their tick moves to the end of the row
+    items.push({ icon: eng ? engIcon(eng) : on ? IC.check : '<span class="mi-gap"></span>', small: eng && on ? "✓" : "", label: o.textContent.replace(/\u00a0/g, " ").trim() || o.value, fn: () => {
       if (sel.value === o.value) return;
       sel.value = o.value;
       sel.dispatchEvent(new Event("change", { bubbles: true }));
