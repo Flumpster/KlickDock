@@ -757,6 +757,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         light = on
         applyColors()
         if (changed) {
+            // a page can change colour with the theme without loading again, so the colour read from it before is out of date
+            (normalTabs + privateTabs).forEach { it.pageBg = 0 }
+            shell.setBackgroundColor(0)
+            listOf(400L, 1500L).forEach { wait -> postDelayed({ current?.let { if (it.painted) readPageColour(it) } }, wait) }
             // popups that can't be redrawn in place are closed, so none is left in the old colours
             try { transPw?.dismiss() } catch (e: Exception) { }
             if (menuAgain == null) try { menuPw?.dismiss() } catch (e: Exception) { }
@@ -1415,6 +1419,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         t.web.onResume()
         t.web.requestFocus()
         shell.setBackgroundColor(t.pageBg)
+        if (t.painted) t.web.postDelayed({ if (t === current) readPageColour(t) }, 300)   // it may have changed colour while it was out of sight
         refreshStar()
         progress.visibility = View.INVISIBLE
         showAddress()
