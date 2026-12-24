@@ -2132,7 +2132,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         // drawn 2dp to the right of its space, so the title stays where it is
         d.setBounds(dp(2), 0, dp(26), dp(24))
-        label.compoundDrawablePadding = dp(8)
+        label.compoundDrawablePadding = dp(10)
         label.setCompoundDrawables(d, null, null, null)
     }
 
@@ -2225,6 +2225,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (side) {
             label.maxWidth = Int.MAX_VALUE
             label.gravity = Gravity.CENTER
+            label.includeFontPadding = true
             label.textSize = 20f
             label.setTypeface(null, android.graphics.Typeface.BOLD)
             (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.MATCH_PARENT; it.height = ViewGroup.LayoutParams.MATCH_PARENT; it.weight = 0f }
@@ -2232,7 +2233,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             x?.visibility = View.GONE
         } else {
             label.maxWidth = dp(180)   // the icon and title together
-            label.gravity = Gravity.START
+            // the icon is taller than the words, so they are centred against it
+            label.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            label.includeFontPadding = false
             label.textSize = 14.5f
             label.setTypeface(null, android.graphics.Typeface.NORMAL)
             (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.WRAP_CONTENT; it.height = ViewGroup.LayoutParams.WRAP_CONTENT; it.weight = 0f }
