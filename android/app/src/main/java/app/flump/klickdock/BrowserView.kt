@@ -324,6 +324,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private lateinit var fwdBtn: ImageButton
     private lateinit var reloadBtn: ImageButton
     private val engBtn = android.widget.TextView(act)
+    private val shieldBtn = ImageView(act)   // left of the site's icon: solid while ads are blocked on the page, struck through and grey while not
+    private val shieldLine = View(act)
     private val siteIcon = ImageView(act)   // the page's icon (or a padlock) at the start of the address bar, like Chrome
     private val addrBox = FrameLayout(act)
     private var startView: WebView? = null
@@ -522,6 +524,13 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         siteIcon.visibility = View.GONE
         siteIcon.setOnClickListener { address.requestFocus(); showKeyboard() }
         addrBox.addView(siteIcon, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+        shieldBtn.scaleType = ImageView.ScaleType.CENTER
+        shieldBtn.visibility = View.GONE
+        shieldBtn.setOnClickListener { current?.let { showShield(it) } }
+        fx(shieldBtn, 18)
+        addrBox.addView(shieldBtn, FrameLayout.LayoutParams(dp(38), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START).also { it.leftMargin = dp(2) })
+        shieldLine.visibility = View.GONE
+        addrBox.addView(shieldLine, FrameLayout.LayoutParams(dp(1), dp(20), Gravity.START or Gravity.CENTER_VERTICAL).also { it.leftMargin = dp(40) })
         shareBtn = icon(R.drawable.ic_share, "Share") { current?.let { t -> val u = t.web.url ?: t.url; if (u.startsWith("http")) act.shareText(u, t.title) } }
         // in the side layout this sits inside the address box and, like Firefox, only shows while typing, to clear the box
         closeBtn = icon(R.drawable.ic_close, "Clear") { address.setText(""); address.requestFocus(); showKeyboard() }
@@ -561,6 +570,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         address.setPadding(dp(14), 0, dp(14), 0)
         addrBox.addView(address, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addrBox.bringChildToFront(siteIcon)
+        addrBox.bringChildToFront(shieldBtn)
+        addrBox.bringChildToFront(shieldLine)
         addrBox.bringChildToFront(engBtn)   // it sits on top of the field, so taps reach it
         val editCb = object : android.view.ActionMode.Callback2() {
             // The phone's own floating bar (Search, Translate and so on) is placed from this rectangle, so it is put far off screen where it can't show
@@ -981,7 +992,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             AdBlock.restore(act, o, replace)
         } catch (e: Exception) { }
     }
-    fun setAdblock(on: Boolean) { adsOn = on; prefs.edit().putBoolean("adblock", on).apply(); if (on) { AdBlock.start(act); AdProxy.start(act) } else AdProxy.stop() }
+    fun setAdblock(on: Boolean) { adsOn = on; prefs.edit().putBoolean("adblock", on).apply(); if (on) { AdBlock.start(act); AdProxy.start(act) } else AdProxy.stop(); post { updateNav() } }
     // sites the person turned blocking off for in private tabs. Kept in memory only and gone when private mode ends.
     @Volatile private var privAdsOff: Set<String> = emptySet()
     // Banking mode: sites the person switched it on for, and well-known banks they switched it off for. Private tabs keep theirs in memory only.
@@ -2841,6 +2852,16 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         translateBtn.setColorFilter(if (current?.trLang != null) accent else inkC)
         if (pageUrl != starFor) { starFor = pageUrl; starSaved = false; starId = ""; paintStar(); refreshStar() }
         siteIcon.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
+        shieldBtn.visibility = siteIcon.visibility
+        shieldLine.visibility = siteIcon.visibility
+        val shieldHost = hostOf(pageUrl)
+        val blocking = adsOn && !humanCheckHost(shieldHost) && !siteOff(shieldHost, current?.priv == true) && !isBank(shieldHost, current?.priv == true)
+        shieldBtn.setImageResource(if (blocking) R.drawable.ic_shield_on else R.drawable.ic_shield_off)
+        shieldBtn.setColorFilter(if (blocking) accent else (mutedC and 0x00FFFFFF) or 0xA0000000.toInt())
+        shieldBtn.contentDescription = if (blocking) "Shield is on" else "Shield is off for this page"
+        shieldLine.setBackgroundColor(lineC)
+        // the site's icon moves along to make room
+        (siteIcon.layoutParams as FrameLayout.LayoutParams).let { lp -> val want = if (shieldBtn.visibility == View.VISIBLE) dp(40) else 0; if (lp.leftMargin != want) { lp.leftMargin = want; siteIcon.layoutParams = lp } }
         val ic = current?.let { t -> t.icon?.takeIf { t.iconHost == hostOf(pageUrl) } }
         if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(ic) }
         else { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(if (pageUrl.startsWith("https")) mutedC else 0xFFE5484D.toInt()) }
@@ -2865,7 +2886,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         engBtn.compoundDrawablePadding = dp(5)
         engBtn.setTextColor(accent)
         engBtn.background = GradientDrawable().also { it.cornerRadius = dp(14).toFloat(); it.setColor(if (light && !priv) 0xFFEFEBE0.toInt() else chipOnC); if (light) it.setStroke(dp(1), lineC) }
-        address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(40) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
+        address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(80) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
         address.invalidate()
         backBtn.alpha = if (w != null && w.canGoBack()) 1f else 0.35f
         fwdBtn.alpha = if (w != null && w.canGoForward()) 1f else 0.35f
