@@ -2267,7 +2267,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (!data.startsWith("data:image/")) return null
         return try {
             val bytes = android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT)
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { Bitmap.createScaledBitmap(it, dp(28), dp(28), true) }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { Bitmap.createScaledBitmap(it, dp(39), dp(39), true) }
         } catch (e: Exception) { null }
     }
 
@@ -2275,12 +2275,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun sideMark(b: Bitmap) = object : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         override fun draw(c: Canvas) {
-            val s = dp(28); val x = bounds.exactCenterX() - s / 2f; val y = bounds.exactCenterY() - s / 2f
+            val s = dp(39); val x = bounds.exactCenterX() - s / 2f; val y = bounds.exactCenterY() - s / 2f
             val r = android.graphics.RectF(x, y, x + s, y + s)
             paint.shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).also { sh ->
                 sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(s / b.width.toFloat(), s / b.height.toFloat()); postTranslate(x, y) })
             }
-            c.drawRoundRect(r, dp(7).toFloat(), dp(7).toFloat(), paint)
+            c.drawRoundRect(r, dp(10).toFloat(), dp(10).toFloat(), paint)
         }
         override fun setAlpha(a: Int) { paint.alpha = a }
         override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
@@ -3164,6 +3164,15 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (menuQuick) { p.animationStyle = 0; menuQuick = false }
         pw = p
         menuPw = p
+        // the menu button stays lit while its menu is up
+        if (anchor === moreBtn) {
+            moreBtn.background = GradientDrawable().also { g -> g.cornerRadius = dp(10).toFloat(); g.setColor((accent and 0x00FFFFFF) or 0x24000000); g.setStroke(dp(2), accent) }
+            moreBtn.setColorFilter(accent)
+            p.setOnDismissListener {
+                // a menu that was swapped for another one leaves the button lit
+                if (menuPw === p || menuPw?.isShowing != true) { moreBtn.background = ripple(0); moreBtn.setColorFilter(inkC) }
+            }
+        }
         menuAgain = if (title == null && anchor === moreBtn) { { current?.let { t -> openMenu(t, lastMenuState) } } } else null
         val loc = IntArray(2)
         anchor.getLocationOnScreen(loc)

@@ -660,7 +660,7 @@ function vBindPage(c){
   } else if (pg === "set" && VAULT.sub) vsBind(c);
 }
 function listHtml(){ return vPageHtml(); }
-function vItemMenu(it){
+function vItemMenu(it, btn){
   const L = it.login;
   menuSheet(it.name || "Item", [
     it.type === 1 && L.username ? { icon: IC.copy, label: "Copy username", fn: () => vCopy(L.username, "Username") } : null,
@@ -670,7 +670,7 @@ function vItemMenu(it){
     { icon: IC.edit, label: "Edit", fn: () => itemEdit(it, false) },
     { icon: VIC.star, label: it.fav ? "Remove from favourites" : "Add to favourites", fn: () => { it.fav = !it.fav; vaultSave(); vaultDraw(); } },
     { icon: IC.trash, label: "Delete", danger: true, fn: async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; VAULT.data.items = VAULT.data.items.filter(x => x !== it); await vaultSave(); vaultDraw(); toast("Deleted"); } }
-  ]);
+  ], "", null, btn);
 }
 function vNewItem(t){ const i = vItem(t); if (VAULT.page === "cat" && VAULT.tab.startsWith("f:")) i.folder = VAULT.tab.slice(2); return i; }
 async function vaultClick(e){
@@ -685,7 +685,7 @@ async function vaultClick(e){
   if (act === "sub") { VAULT.sub = b.dataset.s; return vaultDraw(); }
   if (act === "imp") { VAULT.page = "set"; VAULT.sub = "vault"; return vaultDraw(); }
   if (act === "add") return menuSheet("New item", [{ icon: VIC.key, label: "Login", fn: () => itemEdit(vNewItem(1), true) }, { icon: VIC.card, label: "Card", fn: () => itemEdit(vNewItem(3), true) }, { icon: VIC.person, label: "Identity", fn: () => itemEdit(vNewItem(4), true) }, { icon: VIC.noteIc, label: "Secure note", fn: () => itemEdit(vNewItem(2), true) }]);
-  if (act === "menu" && it) { if (it.reprompt && !(await vReprompt())) return; return vItemMenu(it); }
+  if (act === "menu" && it) { if (it.reprompt && !(await vReprompt())) return; return vItemMenu(it, b); }
   if (act === "open" && it) { if (it.reprompt && !(await vReprompt())) return; return itemView(it); }
 }
 document.addEventListener("click", vaultClick, true);
@@ -736,7 +736,7 @@ function itemView(it){
   $("layer").appendChild(wrap);
   const close = () => { clearInterval(timer); wrap.remove(); };
   wrap.querySelector("#edX").onclick = close;
-  wrap.querySelector("#vvMenu").onclick = () => vItemMenu(it);
+  wrap.querySelector("#vvMenu").onclick = e => vItemMenu(it, e.currentTarget);
   wrap.querySelector("#vvEdit").onclick = () => { close(); itemEdit(it, false); };
   wrap.addEventListener("click", e => {
     const b = e.target.closest("[data-do]"); if (!b) return;

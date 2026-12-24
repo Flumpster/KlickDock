@@ -442,7 +442,7 @@ function openAsk(l){
     { icon: IC.ext, label: "Open in external browser", fn: () => openLink(l, "external") }
   ], l.url);
 }
-function linkMenu(l){
+function linkMenu(l, btn){
   menuSheet(l.title || domain(l.url), [
     { icon: IC.tabs, label: "Open in KlickDock", fn: () => openLink(l, "internal") },
     { icon: IC.ext, label: "Open in external browser", fn: () => openLink(l, "external") },
@@ -461,7 +461,7 @@ function linkMenu(l){
     { icon: IC.select, label: "Select", fn: () => startSel(l.id) },
     (!query && view.t !== "recent" && visibleLinks().length > 1) ? { icon: GRIP, label: "Reorder", fn: () => { if (!reordering) toggleReorder(); } } : null,
     { icon: IC.trash, label: "Delete", danger: true, fn: () => withUndo("Link deleted", () => { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); }) }
-  ], l.url);
+  ], l.url, null, btn);
 }
 
 function folderMenu(f, held){
@@ -510,7 +510,7 @@ function bindList(){
     if (!selecting && e.target.closest(".flags")) return;   // a tap on the badges, or the space between them, doesn't open the link
     if (item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;   // launcher tiles: only a little room around the icon and name counts
     const l = byId(item.dataset.id); if (!l) return;
-    if (act && act.dataset.act === "menu") { linkMenu(l); return; }
+    if (act && act.dataset.act === "menu") { linkMenu(l, act); return; }
     if (selecting) toggleSel(l.id); else openLink(l);
   });
   c.addEventListener("change", e => { if (e.target.id === "sortSel") { if (view.t === "recent") db.settings.recentSort = e.target.value; else db.settings.sort = e.target.value; persist(); render(); } });

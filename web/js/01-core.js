@@ -418,7 +418,7 @@ function promptBox(title, label, value, okLabel, hint){
 }
 // A list of actions in a sheet: items are { icon, label, fn, danger, small } or "-" for a divider.
 // With "at" (a button) it drops down from that button like the browser's menu, with lines between the sections and no title.
-function menuSheet(title, items, sub, at){
+function menuSheet(title, items, sub, at, from){
   const m = modal({ title, body: (sub ? '<div class="lnk-head">' + esc(sub) + '</div>' : "") + '<div class="menu-list"></div>' });
   if (at) {
     const r = at.getBoundingClientRect();
@@ -439,6 +439,9 @@ function menuSheet(title, items, sub, at){
     b.onclick = () => { m.close(); if (it.fn) setTimeout(it.fn, 0); };
     list.appendChild(b);
   });
+  // the button that opened the menu stays lit while it is up
+  const lit = from || at;
+  if (lit) { lit.classList.add("km-lit"); const shut = m.close; m.close = v => { lit.classList.remove("km-lit"); shut(v); }; }
   return m;
 }
 // The phone's own drop-down list can't be themed, so every select opens the app's own list instead.
