@@ -121,6 +121,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var retries = 0
         @Volatile var errLog = ""
         var ident = "?"   // which browser the tab is telling sites it is
+        // the last few page loads for Page report: what was sent with each, and whether the page came back as tablet or desktop
+        val loads = ArrayList<PageLoad>()
+        var loadCount = 0
+        var resetZoom = false   // Desktop site was just switched, so the old zoom is thrown away once the page is back
         // addresses the page's own scripts asked for, which look like script loads from here
         val fetched: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
         val stopped = ArrayList<String>()   // the last addresses blocked or swapped on this page, for Page report
@@ -296,6 +300,45 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     // blocked pages the person chose to open anyway, for as long as the app runs
     private val docOk: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private val docKey = java.util.UUID.randomUUID().toString()
+    class PageLoad(val n: Int, val at: String, val where: String, val sent: List<String>) { @Volatile var said = "not said" }
+    /** A value short enough to be harmless is shown. A longer or private one becomes its length and a mark that changes when the value does. */
+    private fun hidden(name: String, v: String): String {
+        val secret = Regex("sess|token|auth|sid|uid|guid|secret|csrf|xsrf|mail|user|login|pass", RegexOption.IGNORE_CASE).containsMatchIn(name)
+        return if (secret || v.length > 24) "(" + v.length + " characters, mark " + Integer.toHexString(v.hashCode()).takeLast(4) + ")" else v
+    }
+    private fun noteLoad(t: Tab, r: WebResourceRequest) {
+        try {
+            val sent = ArrayList<String>()
+            sent.add("tab: " + (if (t.desktop) "desktop site" else "mobile site") + ", identity " + t.ident + ", ads " + (if (adsOn && !siteOff(r.url.host ?: "", t.priv)) "blocked" else "allowed"))
+            sent.add("method: " + r.method + (if (r.isRedirect) ", after a redirect" else "") + (if (r.hasGesture()) ", from a tap" else ""))
+            r.requestHeaders.entries.sortedBy { it.key.lowercase() }.forEach { val k = it.key; sent.add(k + ": " + (if (k.equals("cookie", true) || k.equals("authorization", true)) "(see cookies)" else if (k.equals("referer", true)) it.value.substringBefore('?').take(80) else it.value)) }
+            if (t.priv) sent.add("cookies: not read in private tabs")
+            else (CookieManager.getInstance().getCookie(r.url.toString()) ?: "").split(';').map { it.trim() }.filter { it.isNotEmpty() }.sorted().forEach { val k = it.substringBefore('='); sent.add("cookie " + k + " = " + hidden(k, it.substringAfter('=', ""))) }
+            synchronized(t.loads) {
+                t.loadCount++
+                t.loads.add(PageLoad(t.loadCount, java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.UK).format(java.util.Date()), (r.url.host ?: "") + (r.url.path ?: "").take(60), sent))
+                if (t.loads.size > 6) t.loads.removeAt(0)
+            }
+        } catch (e: Exception) { }
+    }
+    /** The first load in full, then only what each later one changed. */
+    private fun loadHistory(t: Tab): String = synchronized(t.loads) {
+        val sb = StringBuilder("\n\nLast page loads in this tab, oldest first")
+        var before: PageLoad? = null
+        t.loads.forEach { l ->
+            sb.append("\n\nLoad ").append(l.n).append(" at ").append(l.at).append("  page said: ").append(l.said).append('\n').append(l.where)
+            val b = before
+            if (b == null) l.sent.forEach { sb.append('\n').append(it) }
+            else {
+                val gone = b.sent - l.sent.toSet(); val new = l.sent - b.sent.toSet()
+                if (gone.isEmpty() && new.isEmpty()) sb.append("\nsent the same as the load before")
+                gone.forEach { sb.append("\n- ").append(it) }; new.forEach { sb.append("\n+ ").append(it) }
+            }
+            before = l
+        }
+        if (t.loads.isEmpty()) sb.append("\nnone")
+        sb.toString()
+    }
     private fun keep(l: ArrayList<String>, v: String) { synchronized(l) { l.add(v.take(160)); if (l.size > 25) l.removeAt(0) } }
 
     // colours follow the library's light and dark switch
@@ -949,8 +992,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val WIDTH_JS = """(function(){try{if(window.top!==window)return;var l=[],t0=Date.now(),said='',script=false;window.__kdW=l;
 function note(w){if(l.length<12)l.push(w+': '+innerWidth+' wide'+(window.matchMedia&&matchMedia('(max-width: 1279px)').matches?', counts as narrow':'')+', '+(Date.now()-t0)+'ms')}
 note('start');
+try{if(navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues)navigator.userAgentData.getHighEntropyValues(['architecture','bitness','model','platformVersion','uaFullVersion','fullVersionList','formFactors','wow64']).then(function(v){window.__kdHints=JSON.stringify(v)})}catch(e){}
 var o=new MutationObserver(function(){var d=document.documentElement;if(!d)return;if(!script&&document.getElementsByTagName('script').length){script=true;note('first script')}
-var m=String(d.className).match(/(^| )(tablet|desktop|mobile)( |$)/);if(m&&m[2]!==said){said=m[2];note('page said '+said)}});
+var m=String(d.className).match(/(^| )(tablet|desktop|mobile)( |$)/);if(m&&m[2]!==said){said=m[2];note('page said '+said);try{if(window.kdab&&kdab.said)kdab.said(said)}catch(e){}}});
 o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
 document.addEventListener('DOMContentLoaded',function(){note('page read')});
 addEventListener('load',function(){note('loaded');setTimeout(function(){o.disconnect()},3000)})}catch(e){}})();"""
@@ -977,6 +1021,15 @@ var w=v;for(var k=0;k<5&&w.parentElement&&w.parentElement!==document.body;k++){w
 var vr=v.getBoundingClientRect(),got=[];[0.15,0.5,0.85].forEach(function(fx){[0.5,0.92].forEach(function(fy){var x=document.elementFromPoint(vr.left+vr.width*fx,vr.top+vr.height*fy);if(x&&x!==v){var t=nm(x)+(x.parentElement?' < '+nm(x.parentElement):'');if(got.indexOf(t)<0){got.push(t);o.push('over it: '+t)}}})})}
 o.push('');o.push('Right side of the screen');var seen=[];[0.3,0.5,0.7,0.9].forEach(function(fy){var x=document.elementFromPoint(innerWidth*0.84,innerHeight*fy),p=[],first=x;for(var k=0;k<8&&x&&x!==document.body&&x.nodeType===1;k++,x=x.parentElement)p.push(nm(x));var t=p.join(' < ');if(t&&seen.indexOf(t)<0){seen.push(t);o.push('');o.push(t);if(first&&first.children.length)o.push('holds: '+Array.prototype.slice.call(first.children,0,8).map(nm).join(' | '))}});
 o.push('');o.push('As the page started'+(performance.getEntriesByType('navigation')[0]?' ('+performance.getEntriesByType('navigation')[0].type+')':''));o.push(window.__kdW&&window.__kdW.length?window.__kdW.join(String.fromCharCode(10)):'not recorded');
+o.push('');o.push('More of what the page sees');
+o.push('hints in full: '+(window.__kdHints||'none'));
+var vv=window.visualViewport,vm=document.querySelector('meta[name=viewport]'),cn=navigator.connection;
+o.push('window: '+innerWidth+'x'+innerHeight+'  outer: '+outerWidth+'x'+outerHeight+'  available: '+screen.availWidth+'x'+screen.availHeight+'  zoom: '+(vv?vv.scale.toFixed(2):'?'));
+o.push('turned: '+(screen.orientation?screen.orientation.type:'?')+'  viewport tag: '+(vm?vm.content:'none'));
+o.push(['(hover: none)','(pointer: coarse)','(pointer: fine)','(any-hover: hover)','(orientation: landscape)','(prefers-color-scheme: dark)','(display-mode: standalone)'].map(function(q){return q+' '+!!m(q)}).join('  '));
+o.push('languages: '+(navigator.languages||[]).join(',')+'  vendor: '+navigator.vendor+'  cores: '+navigator.hardwareConcurrency+'  memory: '+navigator.deviceMemory);
+o.push('connection: '+(cn?cn.effectiveType:'?')+'  history: '+history.length+'  service worker: '+!!(navigator.serviceWorker&&navigator.serviceWorker.controller)+'  webdriver: '+!!navigator.webdriver+'  window.chrome: '+!!window.chrome);
+o.push('came from: '+(document.referrer?document.referrer.split('?')[0].slice(0,80):'nowhere'));
 o.push('');o.push('Saved by the site');
 var hide=/sess|token|auth|sid|uid|guid|secret|csrf|xsrf|mail|user|login|pass/i,show=function(k,v){v=String(v);return String(k).slice(0,60)+' = '+(hide.test(k)||v.length>24?'('+v.length+' characters)':v)};
 var ck=[];try{document.cookie.split(';').forEach(function(c){c=c.trim();if(!c)return;var i=c.indexOf('=');ck.push(i<0?show(c,''):show(c.slice(0,i),c.slice(i+1)))})}catch(_){}
@@ -1093,6 +1146,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             fun desk(): Boolean = t.desktop
             @JavascriptInterface
             fun pc(): Boolean = t.ident == "pc"
+            @JavascriptInterface
+            fun said(s: String) { synchronized(t.loads) { t.loads.lastOrNull()?.said = s.take(20) } }
             @JavascriptInterface
             fun dnt(host: String): Boolean = Shield.dntOn && !humanCheckHost(host)
             @JavascriptInterface
@@ -3044,6 +3099,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.add(MItem("# View") { })
         items.add(MItem("Desktop site", t.desktop, icon = R.drawable.ic_menu_desktop) {
             t.desktop = !t.desktop
+            t.resetZoom = true
             identityFor(t, t.web.url ?: t.url)
             chromeLike(t.web)
             t.web.reload()
@@ -3070,9 +3126,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val page = try { org.json.JSONTokener(res).nextValue().toString() } catch (e: Exception) { "The page gave no answer" }
             val ver = try { act.packageManager.getPackageInfo(act.packageName, 0).versionName } catch (e: Throwable) { "?" }
             val head = "KlickDock " + ver + "\nShield for this site: " + (if (adsOn && !siteOff(host, t.priv)) "on" else "off") + "  lists still loading: " + AdBlock.isLoading() +
-                "  blocked on this page: " + t.blocked + "\nDesktop site: " + t.desktop + "  identity: " + t.ident + "  sites kept off the PC identity: " + pcSites().joinToString(" ").ifEmpty { "none" } + "\n\n"
+                "  blocked on this page: " + t.blocked + "\nDesktop site: " + t.desktop + "  identity: " + t.ident + "  sites kept off the PC identity: " + pcSites().joinToString(" ").ifEmpty { "none" } +
+                "\nHTTPS-only: " + Shield.httpsOn + "  strip tracking: " + Shield.stripOn + "  Do Not Track: " + Shield.dntOn + "  block 3rd-party cookies: " + Shield.thirdOff + "  reduce fingerprinting: " + Shield.fpOn + "  private tab: " + t.priv + "\n\n"
             fun list(name: String, l: ArrayList<String>) = synchronized(l) { "\n\n" + name + "\n" + (if (l.isEmpty()) "none" else l.joinToString("\n")) }
-            val full = head + page + list("Stopped on this page", t.stopped) + list("Page script errors", t.errors)
+            val full = head + page + list("Stopped on this page", t.stopped) + list("Page script errors", t.errors) + loadHistory(t)
             val body = txt(context, full, 12.5f, inkC).also { it.setTextIsSelectable(true) }
             sheet(context, "Page report", "Copy it and send it in", body, "Copy", true) { act.copyText(full); it.dismiss() }
         }
@@ -3175,6 +3232,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (request.isForMainFrame) {
                 if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false }
                 synchronized(t.stopped) { t.stopped.clear() }; synchronized(t.errors) { t.errors.clear() }
+                if (request.url.scheme == "http" || request.url.scheme == "https") noteLoad(t, request)
                 t.blocked = 0   // a new page starts here, ahead of every request it makes, so the page count can't be wiped late by the page-started callback
                 request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
                 if (t.popupFrom != null && popupCheck(t, request.url.toString())) return blockedResponse(request, true)
@@ -3257,6 +3315,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         override fun onPageFinished(view: WebView, url: String) {
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
+            if (t.resetZoom) { t.resetZoom = false; view.postDelayed({ view.zoomBy(0.1f) }, 300) }   // all the way out, which is how a fresh page sits
             if (adsOn) view.evaluateJavascript(AD_JS, null)
             if (t.trLang != null && url.startsWith("http") && hostOf(url) == t.trHost) translateStep(t, ++t.trRun)
             if (url.startsWith("http")) readPageLang(t, view, url)
