@@ -4209,7 +4209,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val v = TextView(ctx)
         v.text = label; v.textSize = if (small) 13.5f else 15f; v.gravity = Gravity.CENTER
         v.setTypeface(null, android.graphics.Typeface.BOLD)
-        if (small) v.setPadding(dp(14), dp(7), dp(14), dp(7)) else v.setPadding(dp(18), dp(10), dp(18), dp(10))
+        if (small) v.setPadding(dp(14), dp(8), dp(14), dp(8)) else v.setPadding(dp(18), dp(10), dp(18), dp(10))
         v.background = GradientDrawable().also {
             it.cornerRadius = dp(22).toFloat()
             if (filled) it.setColor(accent) else { it.setColor(Color.TRANSPARENT); it.setStroke(dp(1), tint(accent, 0x8C)) }
@@ -4237,6 +4237,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (selected) { if (android.os.Build.VERSION.SDK_INT >= 28) v.typeface = android.graphics.Typeface.create(null, 800, false) else v.setTypeface(null, android.graphics.Typeface.BOLD) }
         else v.setTypeface(null, android.graphics.Typeface.NORMAL)
         v.textSize = 13.5f
+        // always as wide as it is when bold, so picking one doesn't shove the others sideways
+        val bold = android.graphics.Paint(v.paint)
+        bold.typeface = if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.Typeface.create(null, 800, false) else android.graphics.Typeface.DEFAULT_BOLD
+        v.minWidth = kotlin.math.ceil(bold.measureText(v.text.toString())).toInt() + v.paddingLeft + v.paddingRight
     }
 
     private fun field(ctx: Context, hint: String, text: String = ""): EditText {
@@ -4630,14 +4634,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val btns = LinearLayout(ctx)
         btns.orientation = LinearLayout.HORIZONTAL
         btns.gravity = Gravity.CENTER_VERTICAL
-        btns.addView(pill(ctx, "+ Add list", true) {
+        btns.addView(pill(ctx, "+ Add list", true, true) {
             val choices = LinearLayout(ctx); choices.orientation = LinearLayout.VERTICAL
             var sh: android.app.Dialog? = null
             choices.addView(choiceCard(ctx, "Choose from the list", "Ready-made blocklists, the same ones AdGuard Home offers") { sh?.dismiss(); showCatalog { fill() } }, cardLp())
             choices.addView(choiceCard(ctx, "Add a custom list", "Type the address of a list of your own") { sh?.dismiss(); addCustom() }, cardLp())
             sh = sheet(ctx, "New filter list", "", choices, null)
         })
-        btns.addView(pill(ctx, "Check for updates", false) {
+        btns.addView(pill(ctx, "Check for updates", false, true) {
             flash("Checking the lists")
             AdBlock.update(act) { ok, bad -> act.runOnUiThread { flash(if (bad == 0) "All lists are up to date" else "$ok updated, $bad couldn\u2019t be downloaded"); fill() } }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
@@ -4710,7 +4714,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         addCard.addView(modeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
         val addRow = LinearLayout(ctx); addRow.orientation = LinearLayout.HORIZONTAL; addRow.gravity = Gravity.CENTER_VERTICAL
         addRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addRow.addView(pill(ctx, "Add", true) {
+        addRow.addView(pill(ctx, "Add", true, true) {
             val h = input.text.toString().trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').substringBefore(':')
             if (h.isEmpty() || !h.contains('.')) { flash("Type a host name, like ads.example.com") }
             else AdBlock.userHost(act, h, addMode == 0) { act.runOnUiThread { input.setText(""); drawCards(); flash(if (addMode == 0) h + " is blocked now" else h + " is allowed now") } }
@@ -4783,7 +4787,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         ed.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         ed.setHorizontallyScrolling(true)
         c.addView(ed, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        c.addView(pill(ctx, "Apply", true) {
+        c.addView(pill(ctx, "Apply", true, true) {
             flash("Applying the rules")
             AdBlock.setUserRules(act, ed.text.toString()) { act.runOnUiThread { flash("Rules applied"); drawCards() } }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(14) })
@@ -4870,7 +4874,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                     rc.addView(txt(ctx, if (isBlocked) "A general filter pattern blocks it." else "No list has a rule for this host.", 14.5f, inkC).also { it.setPadding(0, dp(2), 0, 0) })
                 }
                 val hostOnly = host.substringBefore('?').substringBefore(':')
-                rc.addView(pill(ctx, if (isBlocked) "Unblock this host" else "Block this host", true) {
+                rc.addView(pill(ctx, if (isBlocked) "Unblock this host" else "Block this host", true, true) {
                     AdBlock.userHost(act, hostOnly, !isBlocked) { act.runOnUiThread { flash(if (isBlocked) hostOnly + " is allowed now" else hostOnly + " is blocked now"); run2() } }
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12) })
                 rc.background = roundBg(cardC, 16, tint(col, 0x80))
@@ -4884,7 +4888,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             AdBlock.check(act, h) { answer -> act.runOnUiThread { show(answer, h.lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/')) } }
         }
         run2 = { run() }
-        row.addView(pill(ctx, "Check", true) { run() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
+        row.addView(pill(ctx, "Check", true, true) { run() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
         c.addView(row)
         outer.addView(c, cardLp())
         if (!adsOn) outer.addView(txt(ctx, "Ad blocking is switched off, so nothing is blocked right now. This shows what the lists would do.", 12.5f, mutedC).also { it.setPadding(dp(4), 0, dp(4), dp(10)) })
