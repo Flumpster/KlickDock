@@ -3149,7 +3149,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.forEach { it0 ->
             // a label starting with # begins a new section, shown as a thin line so the menu stays short
             if (it0.label.startsWith("#")) {
-                if (col.childCount > 0) col.addView(divider(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
+                if (col.childCount > 0) col.addView(View(context).also { it.setBackgroundColor(splitC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
                 return@forEach
             }
             if (mid) {
@@ -3425,11 +3425,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
         val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
         val bank = isBank(ph, t.priv)
-        items.add(MItem("Banking mode", bank, ph.isNotEmpty() && url.startsWith("https"), icon = R.drawable.ic_lock) { setBank(t, ph, !bank); act.toast(if (bank) "Banking mode off" else "Banking mode on for " + bankKey(ph)) })
-        if (adsOn && !bank) {
+        // above Banking mode, so a tap that lands a little high only opens the Shield panel. It stays in Banking mode, greyed, so nothing moves or goes missing.
+        if (adsOn) {
             val off = ph.isNotEmpty() && siteOff(ph, t.priv)
-            items.add(MItem("Block ads on this site", !off, ph.isNotEmpty(), icon = R.drawable.ic_menu_block) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
+            items.add(MItem("Block ads on this site", !off, ph.isNotEmpty() && !bank, icon = R.drawable.ic_menu_block) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
         }
+        items.add(MItem("Banking mode", bank, ph.isNotEmpty() && url.startsWith("https"), icon = R.drawable.ic_lock) { setBank(t, ph, !bank); act.toast(if (bank) "Banking mode off" else "Banking mode on for " + bankKey(ph)) })
         // stays in the menu with Shield off, which is when a page often needs looking at
         if (testBuild && !bank) items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
         items.add(MItem("# View") { })
