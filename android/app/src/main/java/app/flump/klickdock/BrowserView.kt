@@ -2041,19 +2041,31 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** A site icon that fills its square gets rounded corners. One with a see-through background or a round shape is left alone. */
     private fun softIcon(b: Bitmap): Bitmap = softIcons.get(b) ?: run {
         val w = b.width; val h = b.height
-        // the middle of each side, and a little way in from each corner (a circle doesn't reach that far)
-        val x = w * 12 / 100; val y = h * 12 / 100; val r = w - 1 - x; val bt = h - 1 - y
-        val boxy = listOf(w / 2 to 0, w / 2 to h - 1, 0 to h / 2, w - 1 to h / 2, x to y, r to y, x to bt, r to bt)
-            .all { (px, py) -> android.graphics.Color.alpha(b.getPixel(px, py)) > 230 }
+        // measured round the part that shows, as some icons have a faint or empty rim
+        val px = IntArray(w * h); b.getPixels(px, 0, w, 0, 0, w, h)
+        var l = w; var t = h; var r = -1; var bt = -1
+        for (i in px.indices) if (px[i] ushr 24 > 128) {
+            val cx = i % w; val cy = i / w
+            if (cx < l) l = cx; if (cx > r) r = cx; if (cy < t) t = cy; if (cy > bt) bt = cy
+        }
+        val bw = r - l + 1; val bh = bt - t + 1
+        if (bw < w * 3 / 4 || bh < h * 3 / 4) return@run b
+        // just inside each side, and a little way in from each corner (a circle doesn't reach that far)
+        val ex = bw * 4 / 100; val ey = bh * 4 / 100; val x = bw * 12 / 100; val y = bh * 12 / 100
+        val boxy = listOf(l + bw / 2 to t + ey, l + bw / 2 to bt - ey, l + ex to t + bh / 2, r - ex to t + bh / 2,
+            l + x to t + y, r - x to t + y, l + x to bt - y, r - x to bt - y)
+            .all { (cx, cy) -> px[cy * w + cx] ushr 24 > 200 }
         if (!boxy) return@run b
         // a tiny icon is enlarged first so its corners come out smooth
         val tw = maxOf(w, dp(48)); val th = tw * h / w
+        val sx = tw / w.toFloat(); val sy = th / h.toFloat()
         val out = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         paint.shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).also { sh ->
-            sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(tw / w.toFloat(), th / h.toFloat()) })
+            sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(sx, sy) })
         }
-        Canvas(out).drawRoundRect(android.graphics.RectF(0f, 0f, tw.toFloat(), th.toFloat()), tw * 0.3f, th * 0.3f, paint)
+        val round = bw * sx * 0.28f
+        Canvas(out).drawRoundRect(android.graphics.RectF(l * sx, t * sy, (r + 1) * sx, (bt + 1) * sy), round, round, paint)
         out
     }.also { softIcons.put(b, it) }
 
@@ -2438,7 +2450,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         } catch (e: Exception) { null }
     }
 
-    /** A chosen icon at the start of a top tab, cut to a circle. */
+    /** A chosen icon at the start of a top tab, with rounded corners like the library cards. */
     private fun roundMark(b: Bitmap) = object : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         override fun draw(c: Canvas) {
@@ -2446,7 +2458,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             paint.shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).also { sh ->
                 sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(s / b.width, s / b.height); postTranslate(bounds.left.toFloat(), bounds.top.toFloat()) })
             }
-            c.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), s / 2f, paint)
+            c.drawRoundRect(android.graphics.RectF(bounds), s * 0.28f, s * 0.28f, paint)
         }
         override fun setAlpha(a: Int) { paint.alpha = a }
         override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
