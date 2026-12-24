@@ -275,7 +275,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
                 val md = when (id) {
                     "google" -> chromeMeta(t.desktop)
-                    "pc" -> UserAgentMetadata.Builder(chromeMeta(true)).setPlatform("Linux").setPlatformVersion("").setModel("").setMobile(false).build()
+                    "pc" -> UserAgentMetadata.Builder(chromeMeta(true)).setPlatform("Linux").setPlatformVersion("").setModel("").setMobile(false).setArchitecture("x86").setBitness(64).build()   // a PC says what processor it has when a site asks
                     else -> UserAgentMetadata.Builder().build()
                 }
                 WebSettingsCompat.setUserAgentMetadata(st, md)
