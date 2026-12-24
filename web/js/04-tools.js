@@ -54,7 +54,7 @@ function pwField(id){ return '<div class="pw-wrap"><input class="field" id="' + 
 function pwEyes(root){ root.querySelectorAll(".pw-eye").forEach(b => b.onclick = () => { const i = b.parentNode.querySelector("input"), on = i.type === "password"; i.type = on ? "text" : "password"; b.innerHTML = on ? VIC.eyeoff : VIC.eye; b.setAttribute("aria-label", on ? "Hide password" : "Show password"); }); }
 // A mistake under a password box. When the two don't match it is also said in a toast, since the line can sit below the keyboard.
 function pwError(el, msg){ el.textContent = msg; el.hidden = false; if (/match/.test(msg)) toast(msg); }
-// A box asking for the passphrase. With again = true it asks twice and wants at least 8 characters.
+// A box asking for the passphrase. With again = true it asks twice and holds the new one to pwWeak.
 function askPass(title, text, again, okLabel){
   return new Promise(res => {
     let val = null;
@@ -65,7 +65,7 @@ function askPass(title, text, again, okLabel){
       '<span class="err" id="pwErr" hidden></span>',
       actions: [{ label: "Cancel", value: null }, { label: okLabel || (again ? "Save backup" : "Open backup"), cls: "pri", fn: mm => {
         const a = mm.body.querySelector("#pwA").value, b = again ? mm.body.querySelector("#pwB").value : a, er = mm.body.querySelector("#pwErr");
-        const bad = !a ? "Type a passphrase." : again && a.length < 8 ? "Use at least 8 characters." : a !== b ? "The two don’t match." : "";
+        const bad = !a ? "Type a passphrase." : (again && pwWeak(a)) || (a !== b ? "The two don’t match." : "");
         if (bad) { pwError(er, bad); return false; }
         val = a;
       } }] });
@@ -324,7 +324,7 @@ function backupChoice(send){
       if (enc) {
         if (!(window.crypto && crypto.subtle)) { er.textContent = "This device can’t encrypt a backup here."; er.hidden = false; return false; }
         const a = mm.body.querySelector("#pwA").value, b = mm.body.querySelector("#pwB").value;
-        const bad = !a ? "Type a passphrase." : a.length < 8 ? "Use at least 8 characters." : a !== b ? "The two don’t match." : "";
+        const bad = !a ? "Type a passphrase." : pwWeak(a) || (a !== b ? "The two don’t match." : "");
         if (bad) { pwError(er, bad); return false; }
         if (want.priv && !privOpen) {
           const r = await ask("unlock", [], () => ({ ok: true }), 300000);

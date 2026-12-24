@@ -264,8 +264,23 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         private val selPath = android.graphics.Path()
         private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         init { highlightColor = Color.TRANSPARENT }
+        private val fadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT) }
         /** Draws the selection highlight with rounded corners in the theme colour (the system one is a plain square block). */
         override fun onDraw(canvas: Canvas) {
+            // the address fades along a curve round the first button on the right, instead of being chopped off
+            val mic = ::micBtn.isInitialized && micBtn.visibility == View.VISIBLE
+            val from = if (mic) 18 else if (::translateBtn.isInitialized && translateBtn.visibility == View.VISIBLE) 60 else if (::starBtn.isInitialized && starBtn.visibility == View.VISIBLE) 20 else 0
+            if (from == 0) { drawText(canvas); return }
+            val save = canvas.saveLayer(scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), null)
+            drawText(canvas)
+            // the mic sits further past the end of the text than the star does, so its curve is a little wider
+            val r0 = dp(if (mic) 22 else 18).toFloat(); val r1 = r0 + dp(14)
+            val x = (scrollX + width - dp(from)).toFloat(); val y = height / 2f
+            fadePaint.shader = android.graphics.RadialGradient(x, y, r1, intArrayOf(Color.BLACK, Color.BLACK, Color.TRANSPARENT), floatArrayOf(0f, r0 / r1, 1f), android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawCircle(x, y, r1, fadePaint)
+            canvas.restoreToCount(save)
+        }
+        private fun drawText(canvas: Canvas) {
             val lay = layout
             val a = selectionStart; val b = selectionEnd
             if (lay != null && a >= 0 && b > a) {
@@ -291,6 +306,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val typing = address.hasFocus()
         val micOn = typing && (t.isNullOrEmpty() || (address.selectionStart == 0 && address.selectionEnd == t.length))
         micBtn.visibility = if (micOn) View.VISIBLE else View.GONE
+        address.invalidate()   // the fade at the end follows the button beside it
         closeBtn.visibility = if (typing && !micOn) View.VISIBLE else View.GONE
     }
     private lateinit var addBtn: ImageButton
@@ -1647,7 +1663,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val chip = LinearLayout(act)
         chip.orientation = LinearLayout.HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
-        chip.setPadding(dp(12), 0, dp(4), 0)
+        chip.setPadding(dp(8), 0, dp(4), 0)
         val label = TextView(act)
         label.maxLines = 1
         label.ellipsize = TextUtils.TruncateAt.END
@@ -2100,7 +2116,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             label.textSize = 14.5f
             label.setTypeface(null, android.graphics.Typeface.NORMAL)
             (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.WRAP_CONTENT; it.height = ViewGroup.LayoutParams.WRAP_CONTENT; it.weight = 0f }
-            t.chip?.setPadding(dp(12), 0, dp(4), 0)
+            t.chip?.setPadding(dp(8), 0, dp(4), 0)
             x?.visibility = View.VISIBLE
         }
     }
@@ -2829,7 +2845,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         engBtn.text = curEngine().name.take(1) + "  ▾"
         engBtn.setTextColor(accent)
         engBtn.background = GradientDrawable().also { it.cornerRadius = dp(14).toFloat(); it.setColor(if (light && !priv) 0xFFEFEBE0.toInt() else chipOnC); if (light) it.setStroke(dp(1), lineC) }
-        address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(40) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(84) else if (starBtn.visibility == View.VISIBLE) dp(44) else dp(14), 0)
+        address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(40) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
+        address.invalidate()
         backBtn.alpha = if (w != null && w.canGoBack()) 1f else 0.35f
         fwdBtn.alpha = if (w != null && w.canGoForward()) 1f else 0.35f
         reloadBtn.setImageResource(if (progress.visibility == View.VISIBLE) R.drawable.ic_close else R.drawable.ic_reload)

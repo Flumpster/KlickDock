@@ -1327,3 +1327,10 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
   .bk-pass { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .bk-pass[hidden] { display: none; }
 }
+
+/* forgotten master password */
+.vuforgot { display: block; margin: 14px auto 0; padding: 6px 10px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
+.vrc-code { padding: 14px 8px; border: 1px dashed var(--line); border-radius: 14px; text-align: center; font: 700 18px/1.5 monospace; letter-spacing: 1px; overflow-wrap: anywhere; user-select: all; }
+.vrc-warn { margin: 6px 0 0; color: var(--bad); font-weight: 700; line-height: 1.45; }
+.vrc-tick { display: flex; gap: 10px; align-items: center; margin: 12px 0 6px; line-height: 1.4; }
+.vrc-tick input { width: 20px; height: 20px; flex: none; }

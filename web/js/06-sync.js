@@ -101,7 +101,7 @@ function syPick(l, r, b, fresh){
 // ---- the passwords ----
 // The vault stays locked by its own master password inside the synced file. When both devices changed it, the items can only be
 // combined while it is unlocked here. Until then neither copy is touched.
-const syVaultSig = e => e ? syHash({ salt: e.salt, iter: e.iter, wrap: e.wrap, data: e.data }) : "";
+const syVaultSig = e => e ? syHash({ salt: e.salt, iter: e.iter, wrap: e.wrap, data: e.data, rec: e.rec }) : "";
 async function syVault(theirs, st){
   const mine = await vaultBackupEnv(), base = st.base || {};
   const done = (env, write) => ({ env, write, sig: syVaultSig(env), items: VAULT.open && VAULT.data ? syMap(VAULT.data.items, syHash) : base.vitems, note: "" });
@@ -123,6 +123,8 @@ async function syVault(theirs, st){
       const now2 = await vaultBackupEnv();
       // a master password changed on the other device comes across with it
       if (syHash(now2.wrap) === base.vwrap && syHash(theirs.wrap) !== base.vwrap) Object.assign(now2, { salt: theirs.salt, iter: theirs.iter, wrap: theirs.wrap });
+      // and so does a new recovery code
+      if (theirs.rec && (!now2.rec || (syHash(now2.rec) === base.vrec && syHash(theirs.rec) !== base.vrec))) now2.rec = theirs.rec;
       return done(now2, now2);
     }
   }
@@ -294,7 +296,7 @@ async function syRun(manual, again){
       priv: out.priv ? syMap(out.priv, syLinkSig) : (st.base && st.base.priv),
       settings: Object.keys(out.settings).reduce((o, k) => { o[k] = syHash(out.settings[k]); return o; }, {}),
       shield: out.shield ? syHash(out.shield) : undefined,
-      vault: vault.sig, vitems: vault.items, vwrap: vault.env && !vault.held ? syHash(vault.env.wrap) : (st.base && st.base.vwrap)
+      vault: vault.sig, vitems: vault.items, vwrap: vault.env && !vault.held ? syHash(vault.env.wrap) : (st.base && st.base.vwrap), vrec: vault.env && vault.env.rec && !vault.held ? syHash(vault.env.rec) : (st.base && st.base.vrec)
     }
   });
   sySave(end);
@@ -317,7 +319,7 @@ async function syTurnOn(){
       if (!pass) return;
       try { await decryptText(raw, pass); break; } catch (e) {}
     }
-  } else pass = await askPass("Choose a sync password", "Everything is locked with it before it leaves this device, so use at least 8 characters. Nobody can recover it if you forget it.", true, "Turn on sync");
+  } else pass = await askPass("Choose a sync password", "Everything is locked with it before it leaves this device, so use at least 10 characters. Nobody can recover it if you forget it.", true, "Turn on sync");
   if (!pass) return;
   const old = syState();
   sySave({ on: true, pass: syPassSeal(pass), base: old.base && old.fid === (file && file.id) ? old.base : null, fid: file && file.id });

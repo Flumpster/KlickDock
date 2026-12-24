@@ -59,6 +59,8 @@ function entropyBits(pw, o){
   if (/^(.)\1+$/.test(pw) || /^(?:password|qwerty|123456|letmein|admin)/i.test(pw)) bits = Math.min(bits, 12);
   return Math.round(bits);
 }
+// The one rule for every new password: the vault, encrypted export, backups and sync. Returns what is wrong, or nothing.
+function pwWeak(a){ return a.length < 10 ? "Use at least 10 characters." : entropyBits(a) < 40 ? "That one is easy to guess. Make it longer or add a few words." : ""; }
 // Four steps, filled up to the level: Weak 1, Fair 2, Good 3, Strong 4.
 function meterBar(name){ const n = ["Weak", "Fair", "Good", "Strong"].indexOf(name) + 1; let h = '<i class="vm l' + n + '">'; for (let i = 1; i <= 4; i++) h += '<b' + (i <= n ? ' class="on"' : '') + '></b>'; return h + '</i>'; }
 function strengthOf(bits){ return bits < 40 ? ["Weak", "bad"] : bits < 60 ? ["Fair", "warn"] : bits < 80 ? ["Good", "good"] : ["Strong", "ok"]; }
@@ -152,6 +154,55 @@ function vaultLock(){ VAULT.page = "home"; VAULT.sub = "";
   VAULT.open = false; VAULT.key = null; VAULT.raw = null; VAULT.data = null; VAULT.q = "";
   nat("vaultClear");
   if (window.vaultDraw) vaultDraw();
+}
+// ---- recovery code: a second lock on the vault key, for a forgotten master password. It goes where the vault goes ----
+const V_RC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0, O, 1 or I, which get mixed up on paper
+const vRcClean = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+async function vaultMakeCode(){
+  let code = ""; for (let i = 0; i < 20; i++) code += V_RC[randInt(V_RC.length)];
+  const salt = crypto.getRandomValues(new Uint8Array(16)), k = await vMaster(code, salt, V_ITER);
+  vaultWrite(Object.assign({}, VAULT.env, { rec: Object.assign({ salt: b64(salt), iter: V_ITER }, await vEnc(k, VAULT.raw)) }));
+  vaultPush();
+  return code.match(/.{5}/g).join("-");
+}
+async function vaultUnlockCode(code){
+  const env = vaultEnvRead(); if (!env || !env.rec) return false;
+  try {
+    const k = await vMaster(vRcClean(code), unb64(env.rec.salt), env.rec.iter || V_ITER);
+    await vaultOpenWith(await vDec(k, env.rec, true), env);
+    return true;
+  } catch (e) { return false; }
+}
+async function vaultShowCode(){
+  if (!VAULT.open) return;
+  const code = await vaultMakeCode();
+  await new Promise(res => modal({ title: "Your recovery code", onClose: res,
+    body: '<p class="muted" style="margin:6px 0 10px">Write this down and keep it somewhere safe. If you forget your master password, it lets you set a new one. It is only shown now.</p><div class="vrc-code">' + code + '</div>',
+    actions: [{ label: "Copy", fn: () => { vCopy(code, "Recovery code"); return false; } }, { label: "I’ve saved it", cls: "pri" }] }));
+  if (VAULT.open) vaultDraw();
+}
+// From the lock screen: the recovery code, or wipe the vault and start again
+async function vaultForgotLocked(){
+  const env = vaultEnvRead(); if (!env) return;
+  const how = await new Promise(res => modal({ title: "Forgot master password?", cancelValue: null, onClose: res,
+    body: '<p class="muted" style="margin:6px 0 8px">' + (env.rec ? "Use your recovery code to set a new password and keep everything." : "This vault has no recovery code.") + (env.quick && NATIVE ? " You can also unlock with your phone’s lock, then set a new one under Account security." : "") + ' Starting again wipes every saved password.</p>',
+    actions: [{ label: "Cancel", value: null }, { label: "Start again", value: "wipe", cls: "danger" }].concat(env.rec ? [{ label: "Use recovery code", value: "code", cls: "pri" }] : []) }));
+  if (how === "code") {
+    const v = await vPwDialog("Use your recovery code", "Type the code, then choose a new master password.", ["Recovery code", "New password", "New password again"], "Change", async v => pwWeak(v[1]) || (v[1] !== v[2] ? "The new ones don’t match." : (await vaultUnlockCode(v[0])) ? "" : "That recovery code isn’t right."));
+    if (!v || !VAULT.open) return;
+    await vaultChangePw(v[1]); render(); toast("Master password changed"); tieQuick();
+    await vaultShowCode();   // a used code is replaced
+  } else if (how === "wipe") vaultStartAgain();
+}
+function vaultStartAgain(){
+  const m = modal({ title: "Wipe all saved passwords?", body:
+    '<p class="vrc-warn">Every saved password, card and secure note will be wiped. This can’t be undone.</p>' +
+    '<p class="muted" style="margin:8px 0">If Google Drive sync is on, they are removed from the synced copy too. Your links are not touched.</p>' +
+    '<label class="vrc-tick"><input type="checkbox" id="vrcOk"><span>I understand my saved passwords will be wiped</span></label><span class="err" id="vrcErr" hidden></span>',
+    actions: [{ label: "Cancel" }, { label: "Wipe passwords", cls: "pri danger-pri", fn: mm => {
+      if (!mm.body.querySelector("#vrcOk").checked) { const er = mm.body.querySelector("#vrcErr"); er.textContent = "Tick the box to confirm."; er.hidden = false; return false; }
+      vaultDelete(); VAULT.page = "home"; VAULT.sub = ""; render(); toast("Vault wiped");
+    } }] });
 }
 // ---- vault in backups: only the locked vault goes in, still behind its own master password ----
 async function vaultBackupEnv(){
@@ -525,7 +576,7 @@ function setupHtml(){
     '<div class="vuf"><label for="vmA">Master password</label><input class="vuin" id="vmA" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><div class="vmeter" id="vmM"></div>' +
     '<div class="vuf"><label for="vmB">Type it again</label><input class="vuin" id="vmB" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div>' +
     '<span class="err" id="vmE" hidden></span><div class="acts"><button class="btn pri" id="vmGo">Create vault</button></div></div>' +
-    '<div class="vnote">You need this password on a new phone or to restore a backup. Forget it and only your phone’s lock on this device can set a new one.</div></div>';
+    '<div class="vnote">You need this password on a new phone or to restore a backup. Forget it and you need your recovery code, or your phone’s lock on this device, to set a new one.</div></div>';
 }
 function vEyes(c){ c.querySelectorAll(".vueye").forEach(b => b.onclick = () => { const i = b.parentNode.querySelector("input"), on = i.type === "password"; i.type = on ? "text" : "password"; b.innerHTML = on ? VIC.eyeoff : VIC.eye; b.setAttribute("aria-label", on ? "Hide password" : "Show password"); }); }
 function bindSetup(c){
@@ -533,12 +584,13 @@ function bindSetup(c){
   pwMeter(c.querySelector("#vmA"), c.querySelector("#vmM"));
   c.querySelector("#vmGo").onclick = async () => {
     const a = c.querySelector("#vmA").value, b = c.querySelector("#vmB").value, er = c.querySelector("#vmE");
-    const bad = a.length < 10 ? "Use at least 10 characters." : a !== b ? "The two don’t match." : entropyBits(a) < 40 ? "That one is easy to guess. Make it longer or add a few words." : "";
+    const bad = pwWeak(a) || (a !== b ? "The two don’t match." : "");
     if (bad) { pwError(er, bad); return; }
     const btn = c.querySelector("#vmGo"); btn.disabled = true; btn.textContent = "Creating…";
     await vaultCreate(a); render();
     toast("Vault created");
-    tieQuick();
+    await tieQuick();
+    await vaultShowCode();
   };
 }
 // The phone's own lock is the everyday way in, the same as the Private folder. The master password stays underneath for a new phone,
@@ -554,14 +606,14 @@ async function vaultForgotPw(){
   const env = vaultEnvRead(); if (!NATIVE || !env || !env.quick) return toast("Works in the app only");
   const r = await ask("vaultQuickGet", [env.quick], null, 120000);
   if (!r || !r.raw || !VAULT.open) return toast("Not changed");
-  const v = await vPwDialog("Set a new master password", "Your old one stops working on this phone.", ["New password", "New password again"], "Change", async v => v[0].length < 10 ? "Use at least 10 characters." : v[0] !== v[1] ? "The new ones don’t match." : "");
+  const v = await vPwDialog("Set a new master password", "Your old one stops working on this phone.", ["New password", "New password again"], "Change", async v => pwWeak(v[0]) || (v[0] !== v[1] ? "The new ones don’t match." : ""));
   if (v && VAULT.open) { await vaultChangePw(v[0]); toast("Master password changed"); }
 }
 function lockedHtml(){
   const env = vaultEnvRead();
   return '<div class="empty vform"><div class="vushield">' + vShield("lock") + '</div><h2>Welcome back</h2><p>Your vault is locked. Type your master password to open it.</p><div class="vucard">' +
     '<div class="vuf"><label for="vuPw">Master password</label><input class="vuin" id="vuPw" type="password" autocomplete="off" data-lpignore="true" data-1p-ignore="true" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><span class="err" id="vuE" hidden></span>' +
-    '<div class="acts"><button class="btn pri" id="vuGo">Unlock</button>' + (env && env.quick && NATIVE ? '<button class="btn" id="vuQ">' + VIC.finger + '<span>Fingerprint, face or PIN</span></button>' : "") + '</div></div><p class="vufoot">' + IC.lock + 'Stored only on this device</p></div>';
+    '<div class="acts"><button class="btn pri" id="vuGo">Unlock</button>' + (env && env.quick && NATIVE ? '<button class="btn" id="vuQ">' + VIC.finger + '<span>Fingerprint, face or PIN</span></button>' : "") + '</div><button type="button" class="vuforgot" id="vuForgot">Forgot master password?</button></div><p class="vufoot">' + IC.lock + 'Stored only on this device</p></div>';
 }
 function bindLocked(c){
   vEyes(c);
@@ -576,6 +628,7 @@ function bindLocked(c){
     wait = now() + 1500; fail("That isn’t the master password."); pw.select();
   };
   go.onclick = unlock;
+  c.querySelector("#vuForgot").onclick = vaultForgotLocked;
   pw.addEventListener("keydown", e => { if (e.key === "Enter") unlock(); });
   const q = c.querySelector("#vuQ");
   if (q) q.onclick = async () => { if (await vaultUnlockQuick()) render(); else fail("Couldn’t unlock that way. Type your master password."); };
@@ -914,7 +967,7 @@ function vsHtml(sub){
   const sel = (id, label, cur, opts, hint) => '<div class="vsr"><label for="' + id + '">' + label + '</label><select class="field" id="' + id + '">' + opts.map(o => '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? " selected" : "") + '>' + o[1] + '</option>').join("") + '</select>' + (hint ? '<div class="hint muted">' + hint + '</div>' : "") + '</div>';
   const btn = (id, ic, t, cls) => '<button class="vrow vplain' + (cls ? " " + cls : "") + '" id="' + id + '">' + ic + '<span class="lb">' + t + '</span></button>';
   const note = t => '<p class="vnote2">' + t + '</p>';
-  if (sub === "sec") { const cur = s.vaultLock || "same"; return ((NATIVE || window.__DEMO) ? vSecH("Unlock options") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsQ", "Unlock with fingerprint, face or PIN", "Opens the vault with your phone’s lock. The master password is still needed on a new phone.", !!env.quick) + '</div>' + (env.quick || window.__DEMO ? btn("vsForgot", IC.edit, "Forgot master password?") : "") + '</div>' : "") + vSecH("Session timeout") + '<div class="vgrp">' +
+  if (sub === "sec") { const cur = s.vaultLock || "same"; return ((NATIVE || window.__DEMO) ? vSecH("Unlock options") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsQ", "Unlock with fingerprint, face or PIN", "Opens the vault with your phone’s lock. The master password is still needed on a new phone.", !!env.quick) + '</div>' + (env.quick || window.__DEMO ? btn("vsForgot", IC.edit, "Forgot master password?") : "") + '</div>' : "") + vSecH("Recovery") + '<div class="vgrp">' + btn("vsRec", IC.edit, env.rec ? "New recovery code" : "Make a recovery code") + '</div>' + vSecH("Session timeout") + '<div class="vgrp">' +
     sel("vsLock", "Session timeout", cur, [["same", "Same as the private folder"], ["leave", "Immediately"], ["1", "1 minute"], ["5", "5 minutes"], ["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"], ["240", "4 hours"], ["restart", "On app restart"], ["custom", "Custom"]]) +
     (cur === "custom" ? sel("vsCust", "Custom timeout", s.vaultCustom || 600, [[2, "2 minutes"], [10, "10 minutes"], [45, "45 minutes"], [120, "2 hours"], [360, "6 hours"], [480, "8 hours"], [600, "10 hours"], [720, "12 hours"], [1440, "24 hours"]]) : "") +
     sel("vsAct", "Session timeout action", s.vaultAct || "lock", [["lock", "Lock"], ["close", "Lock and turn off quick unlock"]]) + '</div>' +
@@ -959,10 +1012,14 @@ function vsBind(c){
   if (q("#vsBlock")) q("#vsBlock").onchange = e => { s.vaultBlock = [...new Set(e.target.value.split(/[\s,]+/).map(vHost).filter(Boolean))]; persist(); e.target.value = s.vaultBlock.join("\n"); vaultOpts(); };
   if (q("#vsClip")) q("#vsClip").onchange = e => { s.vaultClip = +e.target.value; persist(); };
   on("#vsForgot", vaultForgotPw);
+  on("#vsRec", async () => {
+    if (VAULT.env.rec && !(await confirmBox("New recovery code?", "Your old code stops working.", "Make new code"))) return;
+    vaultShowCode();
+  });
   on("#vsLockNow", () => { vaultLock(); toast("Vault locked"); });
   on("#vsOut", () => { const q = VAULT.env && VAULT.env.quick; vaultLock(); if (q) vaultQuickOff(); toast("Logged out. Only your master password opens it now."); });
   on("#vsPw", async () => {
-    const v = await vPwDialog("Change master password", "You will use the new one from now on.", ["Current password", "New password", "New password again"], "Change", async v => !(await vaultCheckPw(v[0])) ? "The current password is wrong." : v[1].length < 10 ? "Use at least 10 characters." : v[1] !== v[2] ? "The new ones don’t match." : "");
+    const v = await vPwDialog("Change master password", "You will use the new one from now on.", ["Current password", "New password", "New password again"], "Change", async v => !(await vaultCheckPw(v[0])) ? "The current password is wrong." : pwWeak(v[1]) || (v[1] !== v[2] ? "The new ones don’t match." : ""));
     if (v) { await vaultChangePw(v[1]); toast("Master password changed"); }
   });
   on("#vsFold", foldersDialog);
@@ -980,7 +1037,7 @@ function vsBind(c){
     } catch (e) { alertBox("Couldn’t import", e.message || "That file couldn’t be read."); }
   };
   on("#vsExE", async () => {
-    const v = await vPwDialog("Encrypted export", "Choose a password for the file. You need it to open the export again.", ["File password", "Type it again"], "Export", async v => v[0].length < 10 ? "Use at least 10 characters." : v[0] !== v[1] ? "The two don’t match." : "");
+    const v = await vPwDialog("Encrypted export", "Choose a password for the file. You need it to open the export again.", ["File password", "Type it again"], "Export", async v => pwWeak(v[0]) || (v[0] !== v[1] ? "The two don’t match." : ""));
     if (!v) return;
     const n = await saveTextFile("KlickDock-passwords-encrypted-" + stamp() + ".json", "application/json", await bwExportEncrypted(v[0])); if (n) toast("Saved " + n);
   });
