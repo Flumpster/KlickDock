@@ -47,11 +47,11 @@ function settingsDialog(start){
   const saving = SHOW_NAT ? toggleHtml("sClip", "Offer to save copied links", "Shows a suggestion when you copy a web address and open KlickDock", s.clip) : "";
   const priv = SHOW_NAT ? toggleHtml("sPriv", "Show the private folder", "Shows a locked Private folder at the bottom of Folders. Hiding it locks it first.", s.showPriv !== false) + toggleHtml("sPrivPins", "Private folder pins", "Shows the private folder’s pinned links on the new tab page in private mode. Off by default.", !!s.privPins) + '<div class="fld"><label for="sLock">Ask for your fingerprint or PIN</label><select class="field" id="sLock"><option value="always"' + (s.lockWhen === "always" ? " selected" : "") + '>Every time</option><option value="away"' + (s.lockWhen === "away" ? " selected" : "") + '>After a few minutes away</option><option value="restart"' + (s.lockWhen === "restart" ? " selected" : "") + '>Only when the app restarts</option></select><div class="hint muted" style="font-size:12.5px;margin-top:6px">Applies to private browsing and the private folder. Private tabs are closed and cleared when the lock comes due.</div></div>' : "";
   const inTrash = () => (db.trash || []).length ? plural(db.trash.length, "deleted link") + " to empty" : "Nothing in it";
-  const row = (k, icon, title, sub, cls) => '<button type="button" class="ksd-row' + (cls || "") + '" data-s="' + k + '">' + icon + '<span><b>' + title + '</b><i>' + sub + '</i></span></button>';
+  const row = (k, icon, title, sub, cls, off) => '<button type="button" class="ksd-row' + (cls || "") + '" data-s="' + k + '"' + (off ? " disabled" : "") + '>' + icon + '<span><b>' + title + '</b><i>' + sub + '</i></span></button>';
   const group = (title, rows) => rows ? '<div class="ksd-h">' + title + '</div><div class="ksd-list">' + rows + '</div>' : "";
   const data =
     group("Keep it safe", (SHOW_NAT ? row("sync", IC.refresh, "Google Drive sync", "The same links and passwords on every device") : "") + row("backup", IC.download, "Backup and restore", "Save, send or import a file")) +
-    group("Clear", (SHOW_NAT ? row("clear", IC.clock, "Browsing data", "Cookies, cache and history") + row("shield", IC.lock, "Shield data", "Statistics and query log") : "") + row("trash", IC.trash, "Trash", inTrash())) +
+    group("Clear", (SHOW_NAT ? row("clear", IC.clock, "Browsing data", "Cookies, cache and history") + row("shield", IC.lock, "Shield data", "Statistics and query log") : "") + row("trash", IC.trash, "Trash", inTrash(), "", !(db.trash || []).length)) +
     group("Passwords", vaultExists() || window.__DEMO ? row("pwexp", VIC.key, "Export passwords", "To a file, encrypted") + row("pwdel", IC.trash, "Delete all passwords", "Removes the vault from this device", " bad") : "") +
     group("Start over", row("wipe", IC.alert, "Reset everything", "Back to how it was when installed", " bad"));
   const secs = [
@@ -83,7 +83,10 @@ function settingsDialog(start){
   show();
   bindSeg(m.body, "sTheme", v => { s.theme = v; persist(); applyTheme(); });
   bindSeg(m.body, "sOpen", v => { s.openMode = v; persist(); });
-  bindSeg(m.body, "sSplash", v => setSplashChoice(v));
+  // the launch sound has nothing to play with when the animation is off for good
+  const soundOff = () => { const b = m.body.querySelector("#sSplashSound"), off = db.settings.splash === "off"; b.disabled = off; b.closest(".sw").classList.toggle("ks-off", off); };
+  bindSeg(m.body, "sSplash", v => { setSplashChoice(v); soundOff(); });
+  soundOff();
   bindToggle(m.body, "sSplashSound", on => { s.splashSound = on; persist(); });
   bindToggle(m.body, "sPinIcons", on => { s.pinCards = !on; persist(); render(); });
   if (SHOW_NAT) {
@@ -105,7 +108,7 @@ function settingsDialog(start){
     else if (b.dataset.s === "shield") nat("clearShield");
     else if (b.dataset.s === "trash") {
       if (!(db.trash || []).length) return toast("The trash is already empty");
-      await trashAct("emptyAll"); b.querySelector("i").textContent = inTrash();
+      await trashAct("emptyAll"); b.querySelector("i").textContent = inTrash(); b.disabled = !(db.trash || []).length;
     }
     else if (b.dataset.s === "pwexp") vaultExportAsk();
     else if (b.dataset.s === "pwdel") vaultDeleteAsk();

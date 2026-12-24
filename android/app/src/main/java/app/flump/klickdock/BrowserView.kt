@@ -517,11 +517,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         engBtn.textSize = 15f
         engBtn.setTypeface(null, android.graphics.Typeface.BOLD)
         engBtn.contentDescription = "Search engine"
-        engBtn.setPadding(dp(10), 0, dp(10), 0)
+        engBtn.setPadding(dp(8), 0, dp(8), 0)
         engBtn.visibility = View.GONE
         engBtn.setOnClickListener { showEngineMenu() }
         fx(engBtn, 100)
-        addrBox.addView(engBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START).also { it.setMargins(dp(4), dp(4), 0, dp(4)) })
+        addrBox.addView(engBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START).also { it.setMargins(dp(6), dp(6), 0, dp(6)) })
         siteIcon.scaleType = ImageView.ScaleType.FIT_CENTER
         siteIcon.setPadding(dp(11), dp(11), dp(11), dp(11))
         siteIcon.contentDescription = "Site"
@@ -2981,8 +2981,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(if (siteIcon.background != null) 79 else 73) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
         address.invalidate()
-        backBtn.alpha = if (w != null && w.canGoBack()) 1f else 0.35f
-        fwdBtn.alpha = if (w != null && w.canGoForward()) 1f else 0.35f
+        backBtn.isEnabled = w != null && w.canGoBack()   // faded and no tap flash when there is nowhere to go
+        fwdBtn.isEnabled = w != null && w.canGoForward()
+        backBtn.alpha = if (backBtn.isEnabled) 1f else 0.35f
+        fwdBtn.alpha = if (fwdBtn.isEnabled) 1f else 0.35f
         reloadBtn.setImageResource(if (progress.visibility == View.VISIBLE) R.drawable.ic_close else R.drawable.ic_reload)
     }
 
@@ -3245,7 +3247,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (it0.icon != 0) {
                 val ic = ImageView(context)
                 ic.setImageResource(it0.icon)
-                ic.setColorFilter(if (it0.enabled) inkC else (mutedC and 0x00FFFFFF) or 0x80000000.toInt())
+                ic.setColorFilter(if (it0.enabled) inkC else mutedC)
+                if (!it0.enabled) ic.alpha = 0.5f
                 row.addView(ic, LinearLayout.LayoutParams(dp(22), dp(22)).also { lp -> lp.rightMargin = dp(14) })
             }
             if (it0.pic != 0) {   // a picture in its own colours
@@ -3274,9 +3277,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 box.textSize = 15f
                 val bg = GradientDrawable()
                 bg.cornerRadius = dp(6).toFloat()
-                if (it0.on) { bg.setColor(accent); box.text = "\u2713"; box.setTextColor(0xFF1B1204.toInt()) }
+                if (it0.on && it0.enabled) { bg.setColor(accent); box.text = "\u2713"; box.setTextColor(0xFF1B1204.toInt()) }
                 else { bg.setColor(Color.TRANSPARENT); bg.setStroke(dp(2), mutedC) }
                 box.background = bg
+                if (!it0.enabled) box.alpha = 0.5f   // an option that can't be used is empty and faded like its words
                 val lp = LinearLayout.LayoutParams(dp(22), dp(22))
                 lp.leftMargin = dp(16)
                 row.addView(box, lp)
@@ -5800,8 +5804,10 @@ else setv(ae,c);
         val items = arrayOf("Cookies and site data", "Cache", "Browsing history", "Shield statistics", "Query log")
         val on = booleanArrayOf(part != 2, part != 2, false, part == 2, part == 2)
         val rows = when (part) { 1 -> intArrayOf(0, 1, 2); 2 -> intArrayOf(3, 4); else -> intArrayOf(0, 1, 2, 3, 4) }
+        // Clear is only offered while something is ticked
+        fun offerClear(d: AlertDialog) = d.getButton(AlertDialog.BUTTON_POSITIVE)?.let { it.isEnabled = on.any { v -> v }; it.alpha = if (it.isEnabled) 1f else 0.4f }
         AlertDialog.Builder(ctx).setTitle(if (part == 2) "Clear Shield data" else "Clear browsing data")
-            .setMultiChoiceItems(Array(rows.size) { items[rows[it]] }, BooleanArray(rows.size) { on[rows[it]] }) { _, i, v -> on[rows[i]] = v }
+            .setMultiChoiceItems(Array(rows.size) { items[rows[it]] }, BooleanArray(rows.size) { on[rows[it]] }) { d, i, v -> on[rows[i]] = v; offerClear(d as AlertDialog) }
             .setPositiveButton("Clear") { _, _ ->
                 if (on[0]) {
                     CookieManager.getInstance().removeAllCookies(null)
@@ -5819,7 +5825,7 @@ else setv(ae,c);
                 act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
             }
             .setNegativeButton("Cancel", null)
-            .create().also { it.show(); themeDialog(it) }
+            .create().also { it.show(); themeDialog(it); offerClear(it) }
     }
 
     private fun dialog(url: String, message: String, cancelable: Boolean, input: EditText?, ok: () -> Unit, cancel: () -> Unit) {

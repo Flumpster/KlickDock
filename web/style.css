@@ -1395,6 +1395,8 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .ksd-row i { font-style: normal; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
 .ksd-row.bad b, .ksd-row.bad > svg { color: var(--bad); }
 .ksd-row:active { background: var(--surface3); }
+.ksd-row:disabled { opacity: .45; background: none; pointer-events: none; }
+.sw.ks-off { opacity: .45; pointer-events: none; }
 @media (hover: hover) { .ksd-row:hover { background: var(--surface2); } }
 /* Settings stays one size whichever section is showing, so the window never jumps */
 .sheet.kset-sheet { height: min(780px, 88vh); height: min(780px, 88dvh); }
