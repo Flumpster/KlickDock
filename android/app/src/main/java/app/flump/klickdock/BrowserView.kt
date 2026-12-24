@@ -1893,6 +1893,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         railBox.visibility = if (side) View.VISIBLE else View.GONE
         railLine.visibility = View.GONE
         if (side) {
+            bar.setPadding(dp(4), dp(4), dp(4), dp(4))
             bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn())   // refresh and the menu live on the rail
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
@@ -1915,10 +1916,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             column.addView(tabLine, column.indexOfChild(bar) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
         } else {
             railBox.setPadding(0, 0, 0, 0)
+            bar.setPadding(dp(12), dp(4), dp(4), dp(4))   // the back arrow stands off the screen edge, in line with the house above
             bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn()); bar.addView(reloadBtn, btn())
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
-            topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.setMargins(dp(6), 0, dp(2), 0) })
+            topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.setMargins(dp(14), 0, dp(2), 0) })
             bar.addView(moreBtn, btn())
             // the plus follows the last tab until the row is full, then stays at the end while the tabs scroll past
             topRow.addView(addBtn, LinearLayout.LayoutParams(dp(36), dp(36)).also { it.setMargins(dp(2), 0, dp(8), 0) })
