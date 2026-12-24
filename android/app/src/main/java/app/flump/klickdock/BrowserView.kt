@@ -43,6 +43,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
+import androidx.webkit.WebStorageCompat
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -989,6 +990,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     // the PC identity says x86_64, so the page must not be told this is an Android processor, or it can take us for a tablet
     private val PC_JS = "(function(){try{if(!window.kdab||!kdab.pc||!kdab.pc())return;Object.defineProperty(Navigator.prototype,'platform',{get:function(){return 'Linux x86_64'},configurable:true,enumerable:true})}catch(e){}})();"
     // notes for Page report: how wide the page looked as it started, and when it said tablet or desktop
+    // Page report and everything noted for it is for test builds only, since it holds cookies and what was sent with each page
+    private val testBuild: Boolean by lazy { try { act.packageManager.getPackageInfo(act.packageName, 0).versionName?.contains("-test") == true } catch (e: Exception) { false } }
     private val WIDTH_JS = """(function(){try{if(window.top!==window)return;var l=[],t0=Date.now(),said='',script=false;window.__kdW=l;
 function note(w){if(l.length<12)l.push(w+': '+innerWidth+' wide'+(window.matchMedia&&matchMedia('(max-width: 1279px)').matches?', counts as narrow':'')+', '+(Date.now()-t0)+'ms')}
 note('start');
@@ -1188,7 +1191,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PRIVACY_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, DESK_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PC_JS, setOf("*")) } catch (e: Exception) { }
-        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, WIDTH_JS, setOf("*")) } catch (e: Exception) { }
+        try { if (testBuild && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, WIDTH_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ProcJs.JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.JS, setOf("*")) } catch (e: Exception) { }
         var wanted = ""   // the token of the one file that was asked for
@@ -3095,7 +3098,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             items.add(MItem("Block ads on this site", !off, ph.isNotEmpty(), icon = R.drawable.ic_menu_block) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
         }
         // stays in the menu with Shield off, which is when a page often needs looking at
-        items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
+        if (testBuild) items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
         items.add(MItem("# View") { })
         items.add(MItem("Desktop site", t.desktop, icon = R.drawable.ic_menu_desktop) {
             t.desktop = !t.desktop
@@ -3232,7 +3235,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (request.isForMainFrame) {
                 if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false }
                 synchronized(t.stopped) { t.stopped.clear() }; synchronized(t.errors) { t.errors.clear() }
-                if (request.url.scheme == "http" || request.url.scheme == "https") noteLoad(t, request)
+                if (request.url.scheme == "http" || request.url.scheme == "https") { if (testBuild) noteLoad(t, request) }
                 t.blocked = 0   // a new page starts here, ahead of every request it makes, so the page count can't be wiped late by the page-started callback
                 request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
                 if (t.popupFrom != null && popupCheck(t, request.url.toString())) return blockedResponse(request, true)
@@ -5366,6 +5369,8 @@ else setv(ae,c);
                     CookieManager.getInstance().removeAllCookies(null)
                     CookieManager.getInstance().flush()
                     WebStorage.getInstance().deleteAllData()
+                    // the call above leaves a site's background worker and its stored files behind, this one takes everything like Chrome does
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) try { WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { } } catch (e: Exception) { }
                 }
                 if (on[1]) (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
                 if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; suggest.clearVisited(); history.clear(); prefs.edit().remove("visited").remove("history").apply() }
