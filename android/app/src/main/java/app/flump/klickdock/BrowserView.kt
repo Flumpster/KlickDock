@@ -1966,9 +1966,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
             if (side) {
-                val letter = if (markFor(t.url) != null) "" else (hostOf(t.url).ifEmpty { "+" }).take(1).uppercase()
-                if (t.label?.text?.toString() != letter) t.label?.text = letter
-                t.label?.setTextColor(tabColor(t))
+                t.label?.setTextColor(tabColor(t))   // tabMark gives it a picture, or the letter
             } else {
                 if (t.label?.text?.toString() != title) t.label?.text = title
                 t.label?.setTextColor(if (on) inkC else mutedC)
@@ -2011,8 +2009,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val chosen = markFor(t.url)
         if (side) {
             t.markKey = ""; label.setCompoundDrawables(null, null, null, null)
-            if (chosen != null) label.text = ""
-            label.background = chosen?.let { sideMark(it) }
+            // the chosen picture, or else the site's own icon at the same size. A letter only while there is neither
+            val own = t.icon?.takeIf { t.iconHost == hostOf(t.url) }
+            val text = if (chosen != null || own != null) "" else hostOf(t.url).ifEmpty { "+" }.take(1).uppercase()
+            if (label.text?.toString() != text) label.text = text
+            label.background = (chosen ?: own)?.let { sideMark(it) }
             return
         }
         label.background = null
@@ -2364,7 +2365,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
 
-    /** A chosen icon in the middle of a side tab, with rounded corners. */
+    /** An icon in the middle of a side tab, with rounded corners. */
     private fun sideMark(b: Bitmap) = object : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         override fun draw(c: Canvas) {
