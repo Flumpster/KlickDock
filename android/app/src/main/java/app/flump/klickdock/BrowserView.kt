@@ -113,6 +113,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var bareHttp: String? = null
         var icon: Bitmap? = null   // the page's own small icon, shown at the start of the address bar
         var iconHost = ""
+        var iconWait = false   // a page is loading and may still bring an icon, so the tab spins and doesn't show a letter yet
+        var iconRun = 0
+        var spinner: android.graphics.drawable.Drawable? = null
         var pageBg = 0   // the colour at the bottom left of the page, painted behind the side rail so the gap under its curve matches the page
         // the error page is a built-in page, so reload must load the real address again
         var errorShown = false
@@ -1364,6 +1367,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         w.webChromeClient = chrome(t)
         w.setDownloadListener { u, ua, cd, mime, _ ->
             pageWorks(t, u)   // a link that hands over a file works too
+            settleIcon(t)     // no page is coming, so there is no icon to wait for
             if (u.startsWith("blob:")) { wanted = java.util.UUID.randomUUID().toString(); w.evaluateJavascript(PageExtras.blobJs(u, wanted), null) }
             else act.handleDownload(u, ua, cd, mime, jarFor(t))
         }
@@ -1406,7 +1410,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun loadIfNeeded(t: Tab) {
         if (t.loaded) return
         t.loaded = true
-        if (t.url.isNotEmpty()) t.web.loadUrl(cleanUrl(t, t.url))
+        if (t.url.isNotEmpty()) { awaitIcon(t, t.url); t.web.loadUrl(cleanUrl(t, t.url)) }
     }
 
     private fun privacyHeaders(): Map<String, String> = if (Shield.dntOn) mapOf("DNT" to "1", "Sec-GPC" to "1") else emptyMap()
@@ -2003,6 +2007,61 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
     }
 
+    /** Each site's own icon, remembered so a tab has it from the start of a load and not only once the page hands it over. */
+    private val siteIcons = HashMap<String, Bitmap?>()
+    private fun siteIconFile(host: String) = java.io.File(java.io.File(act.cacheDir, "siteicons"), Uri.encode(host) + ".png")
+    private fun iconOf(t: Tab, host: String): Bitmap? {
+        t.icon?.takeIf { t.iconHost == host }?.let { return it }
+        if (host.isEmpty()) return null
+        // a miss is remembered too, so the disk is only asked once
+        if (!siteIcons.containsKey(host)) siteIcons[host] = try { android.graphics.BitmapFactory.decodeFile(siteIconFile(host).path) } catch (e: Exception) { null }
+        return siteIcons[host]
+    }
+    /** Nothing seen in a private tab is kept. */
+    private fun keepIcon(host: String, icon: Bitmap, priv: Boolean) {
+        if (priv || host.isEmpty() || siteIcons[host]?.sameAs(icon) == true) return
+        siteIcons[host] = icon
+        try {
+            val f = siteIconFile(host)
+            f.parentFile?.mkdirs()
+            f.outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } catch (e: Exception) { }
+    }
+    private fun forgetIcons() {
+        siteIcons.clear()
+        try { java.io.File(act.cacheDir, "siteicons").deleteRecursively() } catch (e: Exception) { }
+    }
+
+    /** The ring a tab shows while a site seen for the first time is loading. */
+    private fun spinRing(size: Int) = object : android.graphics.drawable.Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
+        private val box = android.graphics.RectF()
+        override fun draw(c: Canvas) {
+            val r = size / 2f
+            box.set(bounds.exactCenterX() - r, bounds.exactCenterY() - r, bounds.exactCenterX() + r, bounds.exactCenterY() + r)
+            paint.color = (mutedC and 0x00FFFFFF) or 0x40000000
+            c.drawOval(box, paint)
+            paint.color = accent
+            c.drawArc(box, (android.os.SystemClock.uptimeMillis() % 800) * 0.45f, 100f, false, paint)
+            invalidateSelf()   // keeps turning for as long as it is on screen
+        }
+        override fun setAlpha(a: Int) { }
+        override fun setColorFilter(f: android.graphics.ColorFilter?) { }
+        @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+    private fun awaitIcon(t: Tab, url: String) {
+        if (!url.startsWith("http")) return
+        t.iconRun++
+        t.iconWait = true
+        tabMark(t, sideMode())
+    }
+    /** The load is over. An icon can arrive just after the page does, so the letter is held back a moment. */
+    private fun settleIcon(t: Tab) {
+        if (!t.iconWait) return
+        val run = t.iconRun
+        t.web.postDelayed({ if (run == t.iconRun && t.iconWait) { t.iconWait = false; tabMark(t, sideMode()) } }, 800)
+    }
+
     /** The site's icon at the start of a top tab, or its first letter while there is none. Always the same size, so a tab doesn't change width when the icon arrives. */
     private fun tabMark(t: Tab, side: Boolean) {
         val label = t.label ?: return
@@ -2010,21 +2069,24 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (side) {
             t.markKey = ""; label.setCompoundDrawables(null, null, null, null)
             // the chosen picture, or else the site's own icon at the same size. A letter only while there is neither
-            val own = t.icon?.takeIf { t.iconHost == hostOf(t.url) }
-            val text = if (chosen != null || own != null) "" else hostOf(t.url).ifEmpty { "+" }.take(1).uppercase()
+            val own = iconOf(t, hostOf(t.url))
+            val pic = chosen ?: own
+            val spin = pic == null && t.iconWait
+            val text = if (pic != null || spin) "" else hostOf(t.url).ifEmpty { "+" }.take(1).uppercase()
             if (label.text?.toString() != text) label.text = text
-            label.background = (chosen ?: own)?.let { sideMark(it) }
+            label.background = if (spin) t.spinner ?: spinRing(dp(22)).also { t.spinner = it } else pic?.let { sideMark(it) }
             return
         }
         label.background = null
         val host = hostOf(t.url)
-        val icon = chosen ?: t.icon?.takeIf { t.iconHost == host }
+        val icon = chosen ?: iconOf(t, host)
         val letter = host.ifEmpty { "+" }.take(1).uppercase()
         val tint = tabColor(t)
-        val key = "${icon?.generationId} $letter $tint"
+        val spin = icon == null && t.iconWait
+        val key = "${icon?.generationId} $letter $tint $spin"
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
-        val d: android.graphics.drawable.Drawable = if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon) else object : android.graphics.drawable.Drawable() {
+        val d: android.graphics.drawable.Drawable = if (spin) spinRing(dp(18)) else if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon) else object : android.graphics.drawable.Drawable() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(17).toFloat() }
             override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
             override fun setAlpha(a: Int) { paint.alpha = a }
@@ -2758,6 +2820,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         t.bareHttp = if (bare) "http://" + c.removePrefix("https://") else null
         t.loaded = true
         t.retries = 0
+        awaitIcon(t, c)
         t.web.loadUrl(c, privacyHeaders())
         showAddress()
         updateNav()
@@ -2881,7 +2944,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         shieldBtn.setColorFilter(if (blocking) accent else (mutedC and 0x00FFFFFF) or 0xA0000000.toInt())
         shieldBtn.contentDescription = if (blocking) "Shield is on" else "Shield is off for this page"
         shieldLine.setBackgroundColor(splitC)
-        val ic = current?.let { t -> t.icon?.takeIf { t.iconHost == hostOf(pageUrl) } }
+        val ic = current?.let { t -> iconOf(t, hostOf(pageUrl)) }
         if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(ic) }
         else { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(if (pageUrl.startsWith("https")) mutedC else 0xFFE5484D.toInt()) }
         // Banking mode shows a white padlock on a green round badge in place of the site's icon
@@ -3642,6 +3705,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // the tab keeps its name while a page on the same site loads, so the chip doesn't flick to the address and back
                 if (hostOf(url) != hostOf(t.url)) t.title = ""
                 t.url = url; t.errorShown = false; t.errGen = null   // a new address is loading, so the old error page is gone
+                awaitIcon(t, url)
             }
             if (t === current) { showAddress(); updateNav() }
             redrawChips()
@@ -3656,6 +3720,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
         override fun onPageFinished(view: WebView, url: String) {
             if (t === current) pullSpin.loaded()
+            settleIcon(t)
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
             if (t.resetZoom) { t.resetZoom = false; view.postDelayed({ view.zoomBy(0.1f) }, 300) }   // all the way out, which is how a fresh page sits
@@ -4009,6 +4074,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
         override fun onProgressChanged(view: WebView, newProgress: Int) {
+            if (newProgress >= 100) settleIcon(t)
             if (t !== current) return
             progress.progress = newProgress
             val was = progress.visibility
@@ -4021,6 +4087,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
             if (icon == null) return
             t.icon = icon; t.iconHost = hostOf(view.url ?: t.url)
+            keepIcon(t.iconHost, icon, t.priv)
             if (t === current) updateNav()
             tabMark(t, sideMode())
         }
@@ -5736,6 +5803,8 @@ else setv(ae,c);
                 }
                 if (on[1]) (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
                 if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); prefs.edit().remove("visited").remove("history").apply() }
+                // the remembered tab icons show which sites were visited, so they go with any of these
+                if (on[0] || on[1] || on[2]) forgetIcons()
                 if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
                 if (on[4]) QueryLog.clear()
                 act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
