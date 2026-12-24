@@ -1973,7 +1973,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val key = "${icon?.generationId} $letter $tint"
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
-        val d: android.graphics.drawable.Drawable = if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon) else object : android.graphics.drawable.Drawable() {
+        val d: android.graphics.drawable.Drawable = if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon) else object : android.graphics.drawable.Drawable() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(14).toFloat() }
             override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
             override fun setAlpha(a: Int) { paint.alpha = a }
@@ -2040,7 +2040,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             // refresh, close and the menu at the bottom, spaced out so close isn't hit by mistake
             railBox.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(18) })
             railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(12); it.bottomMargin = dp(12) })
-            railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)))
+            railBox.clipToPadding = false
+            railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.bottomMargin = -dp(12) })   // the three sit low, so the menu clears its button
             column.addView(tabLine, column.indexOfChild(bar) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
         } else {
             railBox.setPadding(0, 0, 0, 0)
@@ -2269,6 +2270,21 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val bytes = android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT)
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { Bitmap.createScaledBitmap(it, dp(39), dp(39), true) }
         } catch (e: Exception) { null }
+    }
+
+    /** A chosen icon at the start of a top tab, cut to a circle. */
+    private fun roundMark(b: Bitmap) = object : android.graphics.drawable.Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        override fun draw(c: Canvas) {
+            val s = bounds.width().toFloat()
+            paint.shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).also { sh ->
+                sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(s / b.width, s / b.height); postTranslate(bounds.left.toFloat(), bounds.top.toFloat()) })
+            }
+            c.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), s / 2f, paint)
+        }
+        override fun setAlpha(a: Int) { paint.alpha = a }
+        override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
+        @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     /** A chosen icon in the middle of a side tab, with rounded corners. */
@@ -3156,7 +3172,28 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         // the cut and copy menu is only as wide as its words, the other menus keep their usual width
         val w = if (mid) { col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); col.measuredWidth.coerceIn(dp(60), sw - dp(24)) } else minOf(maxOf(dp(if (items.any { it.icon != 0 }) 266 else 230), sw / 4), sw - dp(24))
         frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
-        val h = frame.measuredHeight
+        var h = frame.measuredHeight
+        // the main menu never covers its own button: under it with tabs on top, above it with tabs at the side
+        var clearY = -1
+        if (anchor === moreBtn && title == null && !center && at == null) {
+            val spot = IntArray(2)
+            anchor.getLocationOnScreen(spot)
+            val below = spot[1] + anchor.height + dp(4)
+            val room = if (sideMode()) spot[1] - dp(6) - dp(8) else sh - below - dp(8)
+            if (h > room) {
+                // a little tighter first, and it only scrolls if that is still not enough
+                val rows = (0 until col.childCount).map { col.getChildAt(it) }.filter { it.layoutParams.height >= dp(40) }
+                if (rows.isNotEmpty()) {
+                    val cut = (h - room + rows.size - 1) / rows.size
+                    rows.forEach { r -> r.layoutParams.height = maxOf(dp(36), r.layoutParams.height - cut) }
+                    col.requestLayout(); scroll.requestLayout()
+                    frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
+                    h = frame.measuredHeight
+                }
+                h = minOf(h, room)
+            }
+            clearY = if (sideMode()) spot[1] - h - dp(6) else below
+        }
         val p = android.widget.PopupWindow(frame, w, h, !keepFocus)
         p.isOutsideTouchable = true
         p.setBackgroundDrawable(null)
@@ -3187,6 +3224,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             x = x.coerceIn(dp(8), sw - w - dp(8))
             var y = loc[1] + ah + dp(4)
             if (y + h > sh - dp(8)) y = (loc[1] - h - dp(4)).coerceAtLeast(dp(8))
+            if (clearY >= 0) y = clearY
             menuLastXY[0] = x; menuLastXY[1] = y
             val from = menuGlideFrom; menuGlideFrom = null
             if (from != null) {
