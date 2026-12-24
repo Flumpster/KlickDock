@@ -92,6 +92,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var loaded = false
         var shot: Bitmap? = null   // a small picture of the page, taken when the tab is left, used by the drag card
         var painted = false   // the page has drawn something: until then the view shows the app colour, not a stark white
+        var shownW = 0          // how wide the page was when it was last on screen
         var desktop = false
         var chip: LinearLayout? = null
         var label: TextView? = null
@@ -1458,15 +1459,38 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         } catch (e: Throwable) { }
     }
 
+    private var covering: Tab? = null
+    private fun dropCover() {
+        val c = covering ?: return
+        covering = null
+        c.web.translationZ = 0f
+        if (c !== current) c.web.visibility = View.INVISIBLE
+    }
+    private fun holdCover(old: Tab, next: Tab) {
+        covering = old
+        old.web.translationZ = 1f
+        val done = Runnable { if (covering === old && current === next) dropCover() }
+        next.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) { next.web.postDelayed(done, 48) }
+        })
+        next.web.postDelayed(done, 400)   // never held for long, even if the page doesn't answer
+    }
+
     private fun select(t: Tab) {
         pullSpin.hide()
         if (t !== current) closeFind()
         hideAf()
         current?.let { if (it !== t) snap(it) }
+        dropCover()
+        // a page last seen at another width draws the old one for a moment, so the tab being left stays over it until it has caught up
+        val prev = current?.takeIf { it !== t && tabs.contains(it) && it.web.visibility == View.VISIBLE && it.web.width > 0 }
+        prev?.let { it.shownW = it.web.width }
+        val cover = prev?.takeIf { t.painted && t.shownW != it.web.width }
         t.shot?.recycle(); t.shot = null   // the tab you are on is drawn live, its saved picture isn't needed
         current = t
         chipShown = null
-        tabs.forEach { it.web.visibility = if (it === t) View.VISIBLE else View.INVISIBLE }   // invisible rather than gone, so a hidden page is already the right width when it is picked
+        tabs.forEach { it.web.visibility = if (it === t || it === cover) View.VISIBLE else View.INVISIBLE }   // invisible rather than gone, so a hidden page is already the right width when it is picked
+        cover?.let { holdCover(it, t) }
         if (isOpen) loadIfNeeded(t)
         t.web.onResume()
         t.web.requestFocus()
@@ -1673,6 +1697,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         address.clearFocus()
         hideKeyboard()
         val old = tabs
+        dropCover()
+        current?.let { if (it.web.width > 0) it.shownW = it.web.width }
         old.forEach { it.web.visibility = View.INVISIBLE }
         val keep = current
         current = otherCurrent
