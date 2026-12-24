@@ -291,6 +291,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         identityFor(t, url)
         t.web.reload()
     }
+    // blocked pages the person chose to open anyway, for as long as the app runs
+    private val docOk: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    private val docKey = java.util.UUID.randomUUID().toString()
     private fun keep(l: ArrayList<String>, v: String) { synchronized(l) { l.add(v.take(160)); if (l.size > 25) l.removeAt(0) } }
 
     // colours follow the library's light and dark switch
@@ -1078,6 +1081,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             @JavascriptInterface
             fun proc(host: String): String = if (adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)) AdBlock.proc(host) else "[]"
             @JavascriptInterface
+            fun csp(url: String): String { val h = AdEngine.hostOf(url); return if (adsOn && !humanCheckHost(h) && !siteOff(h, t.priv)) AdBlock.csp(url) else "[]" }
+            @JavascriptInterface
+            fun repl(host: String): String = if (adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)) AdBlock.replacers(host) else "[]"
+            @JavascriptInterface
             fun wall(host: String): Boolean = adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)
         }, "kdab")
         // the page can only say that a login field was tapped or a login form was sent. It never gets a password back.
@@ -1093,6 +1100,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, AD_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.VIDEO_AD_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PATH_JS, setOf("*")) } catch (e: Exception) { }
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, NetJs.JS, setOf("*")) } catch (e: Exception) { }
         // uBlock Origin style scriptlets run before the page's own scripts
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ScriptletJs.JS, setOf("*")) } catch (e: Exception) { }
         // walls that say "ads blocker detected" are taken off the page by what they say, whatever their class names are
@@ -1172,6 +1180,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         var x = u
         identityFor(t, u)
         t.httpOriginal = null; t.upgraded = null
+        val h = AdEngine.hostOf(u)
+        if (adsOn && h.isNotEmpty() && !humanCheckHost(h) && !siteOff(h, t.priv)) {
+            // a link that only passes you on goes straight to where it was heading
+            AdBlock.skip(x)?.let { x = it; Shield.count(Shield.ADS) }
+            if (Shield.stripOn) AdBlock.removeParams(x, "", AdEngine.T_DOC)?.let { x = it; Shield.count(Shield.PARAMS) }
+        }
         if (Shield.stripOn) Shield.stripTracking(x)?.let { x = it; Shield.count(Shield.PARAMS) }
         if (Shield.httpsOn) Shield.upgrade(x)?.let { t.httpOriginal = x; t.upgraded = it; x = it; Shield.count(Shield.HTTPS) }
         return x
@@ -3119,6 +3133,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 if (u.host == "retry") { if (u.getQueryParameter("m") != null) t.retries = 0; t.errorShown = false; view.post { t.web.loadUrl(cleanUrl(t, retryAddr(t)), privacyHeaders()) } }
                 else if (u.host == "external") { act.openExternal(t.url, false) }
                 else if (u.host == "log") { act.saveTextFile("KlickDock-error-log.txt", "KlickDock error log, " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.UK).format(java.util.Date()) + "\n\n" + t.errLog + (if (lastProbe.isNotEmpty()) "\n\n" + lastProbe else "")) }
+                else if (u.host == "docok") { if (u.getQueryParameter("k") == docKey) { docOk.add(AdEngine.hostOf(t.url)); view.post { t.web.loadUrl(t.url) } } }
                 else if (u.host == "sslok") { hostOf(t.url).let { if (it.isNotEmpty()) sslOk.add(it) }; view.post { t.web.loadUrl(t.url) } }
                 else if (u.host == "http") { Shield.allowHttp(hostOf(t.url)); t.httpTried = hostOf(t.url); val plain = "http://" + t.url.substringAfter("://"); t.httpOriginal = null; t.upgraded = null; t.url = plain; view.post { t.web.loadUrl(plain) } }
                 return true
@@ -3142,6 +3157,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 if (adsOn && !siteOff(ph, t.priv)) {
                     if (AdBlock.isLoading()) view.post { noteLoadingLists() }
                     AdBlock.awaitReady()
+                }
+                if (adsOn && !siteOff(ph, t.priv) && ph.lowercase() !in docOk && AdBlock.docBlocked(request.url.toString())) {
+                    val page = "<!doctype html><meta name=viewport content='width=device-width'><title>Blocked by Shields</title><body style='font-family:sans-serif;background:#111;color:#eee;padding:32px'><h2>Blocked by Shields</h2><p>A filter list says this page is unsafe or only there for ads.</p><p style='word-break:break-all;opacity:.7'>" + android.text.TextUtils.htmlEncode(ph) + "</p><p><a style='color:#8ab4f8' href='kd://docok?k=" + docKey + "'>Open it anyway</a></p>"
+                    return WebResourceResponse("text/html", "utf-8", page.byteInputStream())
                 }
                 if (adsOn && !siteOff(ph, t.priv) && AdBlock.pagePathBlocked(act, ph, request.url.path ?: "")) {
                     val page = "<!doctype html><meta name=viewport content='width=device-width'><title>Blocked by Shields</title><body style='font-family:sans-serif;background:#111;color:#eee;padding:32px'><h2>Blocked by Shields</h2><p>The KlickDock list blocks this address.</p>"

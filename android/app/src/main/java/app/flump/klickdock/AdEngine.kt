@@ -2,7 +2,7 @@ package app.flump.klickdock
 
 // A small ad and tracker blocker that reads the same filter lists as uBlock Origin and EasyList.
 // It handles the network rules (the part that stops ads and trackers loading) and the simple hiding rules.
-// Scriptlets, redirects and the procedural hiding rules are skipped. This file has no Android code in it.
+// It also reads scriptlets, redirects, procedural hiding and the rules that rewrite addresses. This file has no Android code in it.
 class AdEngine {
     companion object {
         const val T_SCRIPT = 1
@@ -18,6 +18,7 @@ class AdEngine {
         const val T_WS = 1024
         private val REGEX_OPTS = Regex("/\\$(?=~?[a-z0-9])")
         const val T_ALL = 2047
+        const val T_DOC = 4096   // the page itself, only for the rules that act on an address
         const val R_HIT = 1
         const val R_ALLOW = 2
         const val R_BLOCKED = 4
@@ -31,6 +32,8 @@ class AdEngine {
         const val F_1P = 16       // only first-party requests
         const val F_IMPORTANT = 32
 
+        // options whose value may itself hold "$" or commas, so where the options start can't be found by the last "$"
+        private val VALUE_OPTS = Regex("\\$(?=(?:~?[\\w-]+(?:=[^,/]*)?,)*(?:replace|urlskip|removeparam|csp)=)")
         private val SECOND = setOf("co", "com", "org", "net", "gov", "ac", "edu", "or", "ne", "go")
 
         fun registrable(host: String): String {
@@ -61,7 +64,7 @@ class AdEngine {
             "script" to T_SCRIPT, "image" to T_IMAGE, "stylesheet" to T_CSS, "css" to T_CSS,
             "xmlhttprequest" to T_XHR, "xhr" to T_XHR, "subdocument" to T_FRAME, "frame" to T_FRAME,
             "font" to T_FONT, "media" to T_MEDIA, "object" to T_OBJECT, "other" to T_OTHER,
-            "ping" to T_PING, "websocket" to T_WS, "popup" to T_POPUP
+            "ping" to T_PING, "websocket" to T_WS, "popup" to T_POPUP, "popunder" to T_POPUP
         )
     }
 
@@ -98,6 +101,11 @@ class AdEngine {
     private val noRedirects = ArrayList<Redirect>()
     class Redirect(val rule: Rule, val name: String, val priority: Int)
     private val genericOff = HashSet<String>()
+    // rules that act on an address or its answer rather than blocking a file: removeparam, urlskip, csp, replace and document
+    class Side(val rule: Rule, val value: String)
+    private val side = HashMap<String, ArrayList<Side>>()
+    private val sideOff = HashMap<String, ArrayList<Side>>()
+    private val procOff = HashMap<String, HashSet<String>>()
     private val hideOff = HashSet<String>()
     private val badFilters = HashSet<String>()
     // only uBlock Origin's own lists may use the scripts that can write any value or click things
@@ -158,17 +166,12 @@ class AdEngine {
     }
 
     private fun addLine(line: String) {
-        // hiding rules
-        var k = line.indexOf("##")
-        var exception = false
-        if (k < 0) { k = line.indexOf("#@#"); exception = k >= 0 }
-        if (k >= 0 && !line.contains("#?#") && !line.contains("#$#") && !line.contains("#%#")) {
-            val domains = line.substring(0, k)
-            val sel = line.substring(k + (if (exception) 3 else 2)).trim()
-            addCosmetic(domains, sel, exception)
-            return
+        // hiding rules. "#?#" marks one that needs a script, "#@#" and "#@?#" are exceptions.
+        for ((mark, exception) in MARKS) {
+            val k = line.indexOf(mark)
+            if (k >= 0) { addCosmetic(line.substring(0, k), line.substring(k + mark.length).trim(), exception); return }
         }
-        if (line.contains("#?#") || line.contains("#$#") || line.contains("#%#") || line.contains("#@?#") || line.contains("#@$#") || line.contains("$$")) return
+        if (line.contains("#$#") || line.contains("#%#") || line.contains("#@$#") || line.contains("$$")) return
         addNetwork(line)
     }
 
@@ -176,31 +179,30 @@ class AdEngine {
         if (sel.isEmpty()) return
         if (sel.startsWith("+js(") && sel.endsWith(")")) { addScriptlet(domains, sel.substring(4, sel.length - 1).trim(), exception); return }
         if (sel.startsWith("+js")) return
-        // procedural filters (:has-text, :upward, :remove) are run by a script on the page, the rest of them are skipped
+        // "^" rules cut something out of the page before it runs. Here a script is emptied, and anything else removed.
+        if (sel.startsWith("^")) {
+            val body = sel.substring(1)
+            if (domains.isEmpty() || body.startsWith("responseheader")) return
+            val script = HTML_SCRIPT.find(body)
+            if (script != null && !script.groupValues[1].contains(":has-text(")) addScriptlet(domains, "rmnt, script, " + script.groupValues[1].replace(",", "\\,"), exception)
+            else addProc(domains, "$body:remove()", exception)
+            return
+        }
         var s2 = sel
-        if (s2.contains(":-abp-contains(")) s2 = s2.replace(":-abp-contains(", ":has-text(")
-        if (s2.contains(":contains(")) s2 = s2.replace(":contains(", ":has-text(")
-        if (s2.contains(":xpath") || s2.contains(":matches-") || s2.contains(":watch-attr") || s2.contains(":min-text-length") ||
-            s2.contains(":-abp-") || s2.contains(":nth-ancestor") || s2.contains(":others") ||
-            s2.contains(":if(") || s2.contains(":if-not(") || s2.contains(":not(:has-text") || s2.startsWith("^") ||
-            (s2.contains("^") && !s2.contains("^="))) return
+        s2 = s2.replace(":-abp-contains(", ":has-text(").replace(":contains(", ":has-text(").replace(":-abp-has(", ":has(").replace(":nth-ancestor(", ":upward(")
+        if (s2.contains(":-abp-") || s2.contains(":matches-prop(") || s2.contains(":if(") || s2.contains(":if-not(")) return
         val act = REMOVE_OP.find(s2)
         if (act != null) {
             val base = s2.substring(0, act.range.first)
             val arg = act.groupValues[2].trim('"', '\'')
-            if (domains.isNotEmpty() && base.isNotEmpty() && !base.contains(":has-text(") && !base.contains(":upward(") && !arg.startsWith("/"))
+            if (domains.isEmpty() || base.isEmpty()) return
+            if (!PROC.containsMatchIn(base) && !arg.startsWith("/"))
                 addScriptlet(domains, "remove-" + act.groupValues[1] + ", " + arg + ", " + base.replace(",", "\\,"), exception)
+            else addProc(domains, s2, exception)
             return
         }
-        if (s2.contains(":has-text(") || s2.contains(":upward(") || s2.contains(":remove(")) {
-            if (exception || domains.isEmpty()) return
-            if (s2.contains("{") || s2.contains("}")) return
-            for (h in domains.split(',').map { it.trim().lowercase() }) {
-                if (h.isEmpty() || h.startsWith("~") || !domainOk(h)) continue
-                procSpecific.getOrPut(h) { ArrayList() }.add(s2)
-            }
-            return
-        }
+        if (PROC.containsMatchIn(s2)) { if (!s2.contains(":style(")) addProc(domains, s2, exception); return }
+        if (s2.contains("^") && !s2.contains("^=")) return
         if (sel.contains("\\")) return
         // a rule is kept ready to write out: "selector{...}"
         val k = sel.indexOf(":style(")
@@ -229,6 +231,14 @@ class AdEngine {
         if (!exception) for (h in all) if (h.startsWith("~")) specificOff.getOrPut(h.substring(1)) { HashSet() }.add(rule)
     }
 
+    private fun addProc(domains: String, sel: String, exception: Boolean) {
+        if (domains.isEmpty()) return
+        for (h in domains.split(',').map { it.trim().lowercase() }) {
+            if (h.isEmpty() || h.startsWith("~") || !domainOk(h)) continue
+            if (exception) procOff.getOrPut(h) { HashSet() }.add(sel) else procSpecific.getOrPut(h) { ArrayList() }.add(sel)
+        }
+    }
+
     private fun addScriptlet(domains: String, body: String, exception: Boolean) {
         val name = body.substringBefore(',').trim().removeSuffix(".js")
         if (!exception && !trusted && (name.startsWith("trusted-") || name == "rpnt" || name == "replace-node-text")) return
@@ -249,7 +259,8 @@ class AdEngine {
         // A regex rule's options start after its closing slash. They can end in a slash or hold a $ of their own (ipaddress=/...$/),
         // and reading the whole line as one regex turns every | in the options into "or", which blocks almost anything.
         val re0 = if (line.startsWith("/")) REGEX_OPTS.find(line) else null
-        val d = if (re0 != null) re0.range.first + 1 else line.lastIndexOf('$')
+        val v0 = if (re0 == null) VALUE_OPTS.find(line) else null
+        val d = if (re0 != null) re0.range.first + 1 else v0?.range?.first ?: line.lastIndexOf('$')
         if (d >= 0 && (re0 != null || !(line.startsWith("/") && line.endsWith("/")))) {
             opts = line.substring(d + 1)
             line = line.substring(0, d)
@@ -260,6 +271,7 @@ class AdEngine {
         var neg = 0
         var inc: Array<String>? = null
         var exc: Array<String>? = null
+        val sides = ArrayList<Pair<String, String>>()
         var redirect: String? = null
         var priority = 0
         var redirectOnly = false
@@ -267,9 +279,15 @@ class AdEngine {
         var notTo: Array<String>? = null
         if (allow && opts != null && addHideOff(line, opts)) return
         if (opts != null) {
-            for (o0 in opts.split(',')) {
+            for (o0 in splitOpts(opts)) {
                 var o = o0.trim().lowercase()
                 if (o.isEmpty()) continue
+                val key = o.substringBefore('=')
+                if (key == "removeparam" || key == "urlskip" || key == "csp" || key == "replace") {
+                    // only uBlock Origin's own lists may rewrite what a site sends
+                    if (key == "replace" && !allow && !trusted) return
+                    sides.add(key to o0.trim().substringAfter('=', "")); continue
+                }
                 val no = o.startsWith("~")
                 if (no) o = o.substring(1)
                 when {
@@ -277,7 +295,8 @@ class AdEngine {
                     o == "first-party" || o == "1p" -> flags = flags or (if (no) F_3P else F_1P)
                     o == "important" -> flags = flags or F_IMPORTANT
                     o == "match-case" -> { }
-                    o == "all" -> { if (!no) types = T_ALL }
+                    o == "all" -> { if (!no) { types = T_ALL; sides.add("document" to "") } }
+                    (o == "document" || o == "doc") && !no -> sides.add("document" to "")
                     o.startsWith("domain=") || o.startsWith("from=") -> {
                         val a = ArrayList<String>(); val b = ArrayList<String>()
                         for (x in o.substring(o.indexOf('=') + 1).split('|')) { if (x.startsWith("~")) b.add(x.substring(1)) else if (x.isNotEmpty()) a.add(x) }
@@ -304,9 +323,31 @@ class AdEngine {
                 }
             }
         }
+        // "$doc" on its own blocks only the page, so it must not turn into a rule for every file
+        val onlySide = types == 0 && neg == 0 && sides.isNotEmpty()
+        // the same "doc" option blocks a page on its own, and otherwise only says where another rule applies
+        val isDoc = sides.any { it.first == "document" }
+        if (isDoc && sides.any { it.first != "document" }) sides.removeAll { it.first == "document" }
+        val sideTypes = when { types == 0 && neg == 0 && !isDoc -> T_ALL or T_DOC; types == 0 && neg != 0 -> (T_ALL and neg.inv()) or T_DOC; else -> types or (if (isDoc) T_DOC else 0) }
         if (types == 0) types = T_ALL
         if (neg != 0) types = types and neg.inv()
         if (types == 0) return
+
+        if (sides.isNotEmpty()) {
+            var pat = line
+            var f = flags
+            var re: Regex? = null
+            if (isRegex) re = try { Regex(line.substring(1, line.length - 1), RegexOption.IGNORE_CASE) } catch (e: Exception) { return }
+            else {
+                if (pat.startsWith("||")) { f = f or F_HOST; pat = pat.substring(2) }
+                else if (pat.startsWith("|")) { f = f or F_START; pat = pat.substring(1) }
+                if (pat.endsWith("|")) { f = f or F_END; pat = pat.dropLast(1) }
+            }
+            val r = Rule(if (re != null) "" else pat.lowercase(), f, sideTypes, inc, exc, re).also { it.to = to; it.notTo = notTo }
+            for ((k, v) in sides) (if (allow) sideOff else side).getOrPut(k) { ArrayList() }.add(Side(r, v))
+            // "$all" also blocks files, everything else here is done
+            if (onlySide || sides.any { it.first != "document" }) return
+        }
 
         // a stand-in rule is kept on the side. "redirect=" also blocks, "redirect-rule=" only answers for what is blocked anyway.
         fun standIn(r: Rule) { val name = redirect ?: return; (if (allow) noRedirects else redirects).add(Redirect(r, name, priority)) }
@@ -483,6 +524,9 @@ class AdEngine {
         for (i in 0 until p.size - end) keys.add(p.subList(i, p.size - end).joinToString(".") + ".*")
         return keys
     }
+    private val MARKS = listOf("#@?#" to true, "#?#" to false, "#@#" to true, "##" to false)
+    private val PROC = Regex(":(has-text|upward|remove|xpath|matches-attr|matches-path|matches-media|matches-css|matches-css-before|matches-css-after|others|watch-attr|min-text-length)\\(")
+    private val HTML_SCRIPT = Regex("^script:has-text\\((.*)\\)$")
     private val REMOVE_OP = Regex(":remove-(attr|class)\\(([^)]*)\\)$")
     private val SECOND_LEVEL = setOf("co", "com", "net", "org", "gov", "edu", "ac", "or", "ne")
 
@@ -644,9 +688,165 @@ class AdEngine {
     /** The procedural hiding rules for a page, as a JSON list of strings. */
     @Synchronized
     fun proc(host0: String): String {
+        val keys = hostKeys(host0.lowercase())
+        val off = HashSet<String>()
+        for (k in keys) procOff[k]?.let { off.addAll(it) }
         val sb = StringBuilder("[")
         var n = 0
-        for (k in hostKeys(host0.lowercase())) procSpecific[k]?.let { for (s in it) { if (n++ > 0) sb.append(','); sb.append(jsonStr(s)) } }
+        for (k in keys) procSpecific[k]?.let { for (s in it) { if (s in off) continue; if (n++ > 0) sb.append(','); sb.append(jsonStr(s)) } }
         return sb.append(']').toString()
+    }
+
+    // ---------- rules that act on an address or its answer ----------
+
+    private fun splitOpts(s: String): List<String> {
+        val out = ArrayList<String>()
+        var i = 0
+        var start = 0
+        while (i < s.length) {
+            // "replace=/a,b/c/g": the commas between the slashes are part of the value
+            val slashes = if (s.startsWith("replace=/", i)) 3 else if (s.startsWith("removeparam=/", i)) 2 else 0
+            if (slashes > 0) {
+                var n = 0
+                var j = s.indexOf('/', i)
+                while (j < s.length) { if (s[j] == '\\') { j += 2; continue }; if (s[j] == '/' && ++n == slashes) break; j++ }
+                i = j + 1; continue
+            }
+            if (s[i] == '\\') { i += 2; continue }
+            if (s[i] == ',') { out.add(s.substring(start, i)); start = i + 1 }
+            i++
+        }
+        if (start < s.length) out.add(s.substring(start))
+        return out
+    }
+
+    /** The side rules of one kind that apply to an address, with the excepted ones taken away. */
+    private fun sideFor(kind: String, url: String, pageHost: String, type: Int): List<Side> {
+        val all = side[kind] ?: return emptyList()
+        val u = url.lowercase()
+        val host = hostOf(u)
+        if (host.isEmpty()) return emptyList()
+        val page = pageHost.ifEmpty { host }
+        val third = registrable(host) != registrable(page)
+        val hit = all.filter { matches(it.rule, u, host, page, third, type) }
+        if (hit.isEmpty()) return hit
+        val off = sideOff[kind]?.filter { matches(it.rule, u, host, page, third, type) } ?: return hit
+        return hit.filter { h -> off.none { it.value.isEmpty() || it.value == h.value } }
+    }
+
+    /** True for a page that a "$document" rule says should not be opened at all. */
+    fun docBlocked(url: String): Boolean = sideFor("document", url, "", T_DOC).isNotEmpty()
+
+    /** [url] with the query parts that "removeparam" rules name taken out, or null when nothing changes. */
+    fun removeParams(url: String, pageHost: String, type: Int): String? {
+        val q = url.indexOf('?')
+        if (q < 0) return null
+        val rules = sideFor("removeparam", url, pageHost, type)
+        if (rules.isEmpty()) return null
+        val hash = url.indexOf('#', q).let { if (it < 0) url.length else it }
+        val before = url.substring(q + 1, hash).split('&')
+        var parts = before
+        for (r in rules) {
+            var v = r.value
+            val not = v.startsWith("~")
+            if (not) v = v.substring(1)
+            val re = if (v.length > 2 && v.startsWith("/")) try {
+                Regex(v.substring(1, v.lastIndexOf('/')), if (v.endsWith("i")) setOf(RegexOption.IGNORE_CASE) else emptySet())
+            } catch (e: Exception) { continue } else null
+            parts = parts.filter { p ->
+                val named = when { v.isEmpty() -> true; re != null -> re.containsMatchIn(p); else -> p.substringBefore('=') == v }
+                named == not
+            }
+        }
+        if (parts.size == before.size) return null
+        return url.substring(0, q) + (if (parts.isEmpty()) "" else "?" + parts.joinToString("&")) + url.substring(hash)
+    }
+
+    /** Where a redirecting link is really going, for "urlskip" rules, or null. */
+    fun skip(url: String): String? {
+        for (r in sideFor("urlskip", url, "", T_DOC)) {
+            var v: String? = url
+            for (step in r.value.split(' ').filter { it.isNotEmpty() }) v = v?.let { skipStep(it, step) }
+            val out = v ?: continue
+            if (out != url && (out.startsWith("http://") || out.startsWith("https://")) && hostOf(out).contains('.') && out.none { it <= ' ' }) return out
+        }
+        return null
+    }
+
+    private fun decode(s: String): String? = try { java.net.URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") } catch (e: Exception) { null }
+
+    private fun skipStep(v: String, step: String): String? {
+        val query = v.substringAfter('?', "").substringBefore('#')
+        return when {
+            step.startsWith("?") -> query.split('&').firstOrNull { it.substringBefore('=') == step.substring(1) }?.substringAfter('=', "")?.let { decode(it) }
+            step.startsWith("&") -> step.substring(1).toIntOrNull()?.let { n -> query.split('&').getOrNull(n - 1)?.substringBefore('=') }?.let { decode(it) }
+            step.length > 2 && step.startsWith("/") && step.endsWith("/") -> try {
+                Regex(step.substring(1, step.length - 1)).find(v)?.let { it.groupValues.getOrNull(1) ?: it.value }
+            } catch (e: Exception) { null }
+            step == "+https" -> if (v.contains("://")) v else "https://$v"
+            step == "-base64" || step == "-safebase64" -> base64(v)
+            step == "-uricomponent" -> decode(v)
+            else -> null
+        }
+    }
+
+    private fun base64(s: String): String? {
+        val abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val out = java.io.ByteArrayOutputStream()
+        var bits = 0
+        var n = 0
+        for (c0 in s.trimEnd('=')) {
+            val c = if (c0 == '-') '+' else if (c0 == '_') '/' else c0
+            val k = abc.indexOf(c)
+            if (k < 0) return null
+            bits = (bits shl 6) or k
+            n += 6
+            if (n >= 8) { n -= 8; out.write((bits shr n) and 255) }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
+
+    /** The content security policies to put on a page. */
+    fun csp(url: String): String {
+        val v = sideFor("csp", url, "", T_DOC).map { it.value }.filter { it.isNotEmpty() }.distinct()
+        return v.joinToString(",", "[", "]") { jsonStr(it) }
+    }
+
+    /** The "replace" rules that could apply on a page, as [address regex, search regex, flags, replacement]. */
+    fun replacers(pageHost: String): String {
+        val off = sideOff["replace"].orEmpty()
+        val out = ArrayList<String>()
+        for (r in side["replace"].orEmpty()) {
+            val rule = r.rule
+            if (rule.types and T_XHR == 0) continue
+            if (rule.inc != null && !domainIn(pageHost, rule.inc)) continue
+            if (rule.exc != null && domainIn(pageHost, rule.exc)) continue
+            if (off.any { (it.value.isEmpty() || it.value == r.value) && (it.rule.inc == null || domainIn(pageHost, it.rule.inc)) && it.rule.pat == rule.pat }) continue
+            val v = r.value
+            if (!v.startsWith("/")) continue
+            val cut = ArrayList<Int>()
+            var i = 0
+            while (i < v.length) { if (v[i] == '\\') { i += 2; continue }; if (v[i] == '/') cut.add(i); i++ }
+            if (cut.size < 3) continue
+            fun plain(x: String) = x.replace("\\,", ",").replace("\\/", "/")
+            val search = plain(v.substring(1, cut[1]))
+            val put = plain(v.substring(cut[1] + 1, cut[2])).replace("\\$", "$")
+            out.add(listOf(addressRegex(rule), search, v.substring(cut[2] + 1).filter { it in "gimsu" }, put).joinToString(",", "[", "]") { jsonStr(it) })
+        }
+        return out.joinToString(",", "[", "]")
+    }
+
+    private fun addressRegex(r: Rule): String {
+        r.re?.let { return it.pattern }
+        val sb = StringBuilder()
+        if (r.flags and F_HOST != 0) sb.append("^[a-z-]+://([^/?#]*\\.)?") else if (r.flags and F_START != 0) sb.append('^')
+        for (c in r.pat) when {
+            c == '*' -> sb.append(".*")
+            c == '^' -> sb.append("(?:[^a-zA-Z0-9_.%-]|$)")
+            c in "\\.+?()[]{}|$" -> sb.append('\\').append(c)
+            else -> sb.append(c)
+        }
+        if (r.flags and F_END != 0) sb.append('$')
+        return sb.toString()
     }
 }

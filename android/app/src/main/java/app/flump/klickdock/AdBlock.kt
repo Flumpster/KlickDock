@@ -196,6 +196,12 @@ object AdBlock {
         return try { e.redirect(url, pageHost, type) } catch (x: Throwable) { null }
     }
 
+    fun docBlocked(url: String): Boolean = engine?.let { e -> try { e.docBlocked(url) } catch (x: Throwable) { false } } ?: false
+    fun removeParams(url: String, pageHost: String, type: Int): String? = engine?.let { e -> try { e.removeParams(url, pageHost, type) } catch (x: Throwable) { null } }
+    fun skip(url: String): String? = engine?.let { e -> try { e.skip(url) } catch (x: Throwable) { null } }
+    fun csp(url: String): String = engine?.let { e -> try { e.csp(url) } catch (x: Throwable) { null } } ?: "[]"
+    fun replacers(host: String): String = engine?.let { e -> try { e.replacers(host) } catch (x: Throwable) { null } } ?: "[]"
+
     fun css(host: String): String {
         val e = engine ?: return ""
         return try { e.css(host) } catch (x: Throwable) { "" }
