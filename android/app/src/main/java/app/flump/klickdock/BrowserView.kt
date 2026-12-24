@@ -120,7 +120,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var errGen: (() -> String)? = null   // draws the error page again, so a theme change shows at once
         var retries = 0
         @Volatile var errLog = ""
-        var googleId = false
+        var ident = "?"   // which browser the tab is telling sites it is
+        val stopped = ArrayList<String>()   // the last addresses blocked or swapped on this page, for Page report
+        val errors = ArrayList<String>()   // the page's own last script errors, for Page report
         var pendingTitle: String? = null
         // the address a page load started from, before any redirect. A retry starts again from here, like typing it in again does
         @Volatile var firstUrl = ""
@@ -255,16 +257,41 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     /** Google's sign-in pages refuse a web view, so only on those pages the tab takes on the Chrome look. */
     private val GOOGLE_ID = setOf("accounts.google.com", "accounts.youtube.com", "myaccount.google.com")
 
-    /** Switches the tab to the Chrome look on Google sign-in pages and back to the plain identity elsewhere. */
+    /** Picks what the tab tells a site it is. Desktop site says it is a Linux PC, as other browsers on a tablet do, except on sites where Cloudflare has checked us, which get the plain tablet identity. Google sign-in pages get the Chrome look. */
     private fun identityFor(t: Tab, url: String) {
         val host = try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" }
-        val g = host in GOOGLE_ID
-        if (t.googleId == g) return
-        t.googleId = g
+        val id = if (host in GOOGLE_ID) "google" else if (!t.desktop) "phone" else if (noPc(host)) "tablet" else "pc"
+        if (t.ident == id) return
+        t.ident = id
         val st = t.web.settings
-        st.userAgentString = if (g) cleanUa(WebSettings.getDefaultUserAgent(act)) else if (t.desktop) desktopUa() else defaultUa
-        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) WebSettingsCompat.setUserAgentMetadata(st, if (g) chromeMeta(t.desktop) else UserAgentMetadata.Builder().build()) } catch (e: Exception) { }
+        st.userAgentString = when (id) { "google" -> cleanUa(WebSettings.getDefaultUserAgent(act)); "pc" -> pcUa(); "tablet" -> tabletUa(); else -> defaultUa }
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+                val md = when (id) {
+                    "google" -> chromeMeta(t.desktop)
+                    "pc" -> UserAgentMetadata.Builder(chromeMeta(true)).setPlatform("Linux").setPlatformVersion("").setModel("").setMobile(false).build()
+                    else -> UserAgentMetadata.Builder().build()
+                }
+                WebSettingsCompat.setUserAgentMetadata(st, md)
+            }
+        } catch (e: Exception) { }
     }
+
+    private fun pcSites(): Set<String> = prefs.getStringSet("nopc", null) ?: emptySet()
+    private fun noPc(host: String): Boolean {
+        val h = host.removePrefix("www.")
+        return h.isNotEmpty() && pcSites().any { h == it || h.endsWith(".$it") }
+    }
+    /** Cloudflare doesn't accept the PC identity, so when a site turns out to use its check, that site is remembered and loaded again as the tablet. */
+    private fun dropPc(t: Tab, url: String) {
+        if (t.ident != "pc") return
+        val h = (try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" }).removePrefix("www.")
+        if (h.isEmpty()) return
+        prefs.edit().putStringSet("nopc", HashSet(pcSites()).apply { add(h) }).apply()
+        identityFor(t, url)
+        t.web.reload()
+    }
+    private fun keep(l: ArrayList<String>, v: String) { synchronized(l) { l.add(v.take(160)); if (l.size > 25) l.removeAt(0) } }
 
     // colours follow the library's light and dark switch
     // private mode has its own violet look, in light and dark
@@ -923,6 +950,16 @@ for(var i=0;i<l.length&&n<20;i++){var e=l[i],r=e.getBoundingClientRect();if(r.wi
 var p=[],x=e;for(var k=0;k<6&&x&&x!==document.body&&x.nodeType===1;k++,x=x.parentElement){var d=x.tagName.toLowerCase();if(x.id)d+='#'+x.id;var cl=(x.getAttribute('class')||'').trim();if(cl)d+='.'+cl.split(/ +/).slice(0,3).join('.');var at=x.attributes;for(var q=0;q<at.length;q++)if(at[q].name.indexOf('data-')===0&&p.length<6){var v=at[q].value;if(v&&v.length<40)d+='['+at[q].name+'='+v+']'}p.push(d)}
 var src='';try{if(e.src){var u=new URL(e.src,location.href);src=u.host+u.pathname.slice(0,60)}}catch(_){}
 n++;o.push('');o.push(n+'. '+Math.round(r.width)+'x'+Math.round(r.height)+' at '+Math.round(r.top)+' '+src);o.push(p.join(' < '))}
+var nm=function(x){var d=x.tagName.toLowerCase();if(x.id)d+='#'+x.id;var cl=(x.getAttribute('class')||'').trim();if(cl)d+='.'+cl.split(/ +/).slice(0,6).join('.');var at=x.attributes;for(var q=0;q<at.length;q++)if(at[q].name.indexOf('data-')===0){var v=at[q].value;if(v&&v.length<40)d+='['+at[q].name+'='+v+']'}var r=x.getBoundingClientRect();return d+' '+Math.round(r.width)+'x'+Math.round(r.height)};
+var host=function(s){try{var u=new URL(s,location.href);return u.protocol==='blob:'?'blob':u.host+u.pathname.slice(0,60)}catch(_){return 'none'}};
+var ud=navigator.userAgentData;o.push('');o.push('What the page sees');o.push(navigator.userAgent);o.push('platform: '+navigator.platform+'  hints: '+(ud?ud.platform+', mobile '+ud.mobile:'none'));
+o.push('screen: '+screen.width+'x'+screen.height+' at '+devicePixelRatio+'  hover: '+!!m('(hover: hover)')+'  fine pointer: '+!!m('(any-pointer: fine)')+'  ontouchstart: '+('ontouchstart' in window));
+o.push('html: '+(document.documentElement.className||'').toString().slice(0,200));o.push('body: '+((document.body&&document.body.className)||'').toString().slice(0,200));
+o.push('');o.push('Videos');var vs=document.querySelectorAll('video');if(!vs.length)o.push('none');
+for(var vi=0;vi<vs.length&&vi<4;vi++){var v=vs[vi];o.push('');o.push(nm(v)+'  paused '+v.paused+'  ready '+v.readyState+'  network '+v.networkState+'  error '+(v.error?v.error.code:'none')+'  controls '+v.controls+'  autoplay '+v.autoplay);o.push('source: '+(v.currentSrc?host(v.currentSrc):'none')+'  poster: '+(v.poster?host(v.poster):'none'));
+var w=v;for(var k=0;k<5&&w.parentElement&&w.parentElement!==document.body;k++){w=w.parentElement;o.push('in '+nm(w))}
+var vr=v.getBoundingClientRect(),got=[];[0.15,0.5,0.85].forEach(function(fx){[0.5,0.92].forEach(function(fy){var x=document.elementFromPoint(vr.left+vr.width*fx,vr.top+vr.height*fy);if(x&&x!==v){var t=nm(x)+(x.parentElement?' < '+nm(x.parentElement):'');if(got.indexOf(t)<0){got.push(t);o.push('over it: '+t)}}})})}
+o.push('');o.push('Right side of the screen');var seen=[];[0.3,0.5,0.7,0.9].forEach(function(fy){var x=document.elementFromPoint(innerWidth*0.84,innerHeight*fy),p=[],first=x;for(var k=0;k<8&&x&&x!==document.body&&x.nodeType===1;k++,x=x.parentElement)p.push(nm(x));var t=p.join(' < ');if(t&&seen.indexOf(t)<0){seen.push(t);o.push('');o.push(t);if(first&&first.children.length)o.push('holds: '+Array.prototype.slice.call(first.children,0,8).map(nm).join(' | '))}});
 return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be read: '+err}})()"""
     // The hiding rules go in as an adopted style sheet, which a page's security policy can't refuse and which isn't an element the page can clear away. Older engines get a plain style tag.
     private val AD_JS = "(function(){try{if(!location.hostname)return;function go(){var had=window.__kdAb;if(had){if(document.adoptedStyleSheets.indexOf(had)<0)document.adoptedStyleSheets=[].concat(Array.from(document.adoptedStyleSheets),had);return}if(document.getElementById('kd-ab'))return;var c=window.kdab?kdab.css(location.hostname):'';if(!c)return;try{var h=new CSSStyleSheet();h.replaceSync(c);document.adoptedStyleSheets=[].concat(Array.from(document.adoptedStyleSheets),h);Object.defineProperty(window,'__kdAb',{value:h})}catch(e){var s=document.createElement('style');s.id='kd-ab';s.textContent=c;document.documentElement.appendChild(s)}}if(document.documentElement)go();else{var o=new MutationObserver(function(){if(document.documentElement){o.disconnect();go()}});o.observe(document,{childList:true})}}catch(e){}})();"
@@ -941,8 +978,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun chromeMajor(): String = Regex("Chrome/(\\d+)").find(defaultUa)?.groupValues?.get(1) ?: "124"
 
-    /** Desktop mode keeps the same real identity as always (Android, this device) in Chrome's tablet form, so Cloudflare's checks see nothing made up. The desktop layout comes from a wide viewport instead. */
-    private fun desktopUa(): String =
+    private fun pcUa(): String =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor()}.0.0.0 Safari/537.36"
+
+    /** The real identity (Android, this device) in Chrome's tablet form. The desktop layout comes from a wide viewport. */
+    private fun tabletUa(): String =
         "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor()}.0.0.0 Safari/537.36"
 
     /** Makes the tab look like Chrome to sites. Google's sign-in refuses a web view, and tells by the X-Requested-With header (our package name), the client hint brands (Android WebView) and a missing window.chrome. */
@@ -1004,7 +1044,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         s.allowContentAccess = false
         // new tabs start as desktop sites when the setting says so, and the tab menu can still flip one tab
         t.desktop = prefs.getBoolean("deskdef", true)
-        s.userAgentString = if (t.desktop) desktopUa() else defaultUa
+        identityFor(t, "")
         chromeLike(w)
         s.mediaPlaybackRequiresUserGesture = true
         if (!priv) {
@@ -2964,7 +3004,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.add(MItem("# View") { })
         items.add(MItem("Desktop site", t.desktop, icon = R.drawable.ic_menu_desktop) {
             t.desktop = !t.desktop
-            t.web.settings.userAgentString = if (t.desktop) desktopUa() else defaultUa
+            identityFor(t, t.web.url ?: t.url)
             chromeLike(t.web)
             t.web.reload()
         })
@@ -2990,9 +3030,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val page = try { org.json.JSONTokener(res).nextValue().toString() } catch (e: Exception) { "The page gave no answer" }
             val ver = try { act.packageManager.getPackageInfo(act.packageName, 0).versionName } catch (e: Throwable) { "?" }
             val head = "KlickDock " + ver + "\nShield for this site: " + (if (adsOn && !siteOff(host, t.priv)) "on" else "off") + "  lists still loading: " + AdBlock.isLoading() +
-                "  blocked on this page: " + t.blocked + "\nDesktop site: " + t.desktop + "\n\n"
-            val body = txt(context, head + page, 12.5f, inkC).also { it.setTextIsSelectable(true) }
-            sheet(context, "Page report", "Copy it and send it in", body, "Copy", true) { act.copyText(head + page); it.dismiss() }
+                "  blocked on this page: " + t.blocked + "\nDesktop site: " + t.desktop + "  identity: " + t.ident + "  sites kept off the PC identity: " + pcSites().joinToString(" ").ifEmpty { "none" } + "\n\n"
+            fun list(name: String, l: ArrayList<String>) = synchronized(l) { "\n\n" + name + "\n" + (if (l.isEmpty()) "none" else l.joinToString("\n")) }
+            val full = head + page + list("Stopped on this page", t.stopped) + list("Page script errors", t.errors)
+            val body = txt(context, full, 12.5f, inkC).also { it.setTextIsSelectable(true) }
+            sheet(context, "Page report", "Copy it and send it in", body, "Copy", true) { act.copyText(full); it.dismiss() }
         }
     }
 
@@ -3066,9 +3108,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val scheme = (u.scheme ?: "").lowercase()
             if (scheme == "http" || scheme == "https") {
                 if (request.isForMainFrame && request.method == "GET") {
-                    val idBefore = t.googleId
+                    val idBefore = t.ident
                     val c = cleanUrl(t, u.toString())
-                    if (c != u.toString() || t.googleId != idBefore) { view.post { view.loadUrl(c) }; return true }
+                    if (c != u.toString() || t.ident != idBefore) { view.post { view.loadUrl(c) }; return true }
                 }
                 if (request.isForMainFrame && request.isRedirect) t.trace = (if (t.trace.isEmpty()) t.firstUrl else t.trace) + "  ->  " + u
                 return false
@@ -3088,8 +3130,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (!request.isForMainFrame && t.ident == "pc" && request.url.host == "challenges.cloudflare.com") view.post { dropPc(t, t.url) }
             if (request.isForMainFrame) {
                 if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false }
+                synchronized(t.stopped) { t.stopped.clear() }; synchronized(t.errors) { t.errors.clear() }
                 t.blocked = 0   // a new page starts here, ahead of every request it makes, so the page count can't be wiped late by the page-started callback
                 request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
                 if (t.popupFrom != null && popupCheck(t, request.url.toString())) return blockedResponse(request, true)
@@ -3120,6 +3164,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             Shield.count(Shield.ADS)
             // a rule may name a harmless file to hand over, so the page carries on as if the real one had loaded
             val swap = AdBlock.redirect(u, page, reqType(request))?.let { Standins.get(it) }
+            keep(t.stopped, (if (swap != null) "swapped " else "blocked ") + (request.url.host ?: "") + (request.url.path ?: ""))
             if (swap != null) return swapResponse(request, swap)
             // When the whole host is blocked, the request goes on to the app's own proxy, which drops it, so the page gets a real network error.
             val h = request.url.host
@@ -3230,7 +3275,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-            if (request.isForMainFrame) { t.failedUrl = request.url.toString(); t.httpFail = true }
+            if (request.isForMainFrame) {
+                t.failedUrl = request.url.toString(); t.httpFail = true
+                if (errorResponse.responseHeaders?.any { it.key.equals("cf-mitigated", true) } == true) dropPc(t, request.url.toString())
+            }
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -3501,6 +3549,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     private fun chrome(t: Tab) = object : WebChromeClient() {
+        override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+            if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) keep(t.errors, m.message())
+            return false
+        }
         // a video with no picture of its own gets a clear one, not the engine's huge blurry play icon, so the site's thumbnail shows through
         override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
