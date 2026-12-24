@@ -153,7 +153,8 @@ class AdEngine {
         if (s2.contains(":contains(")) s2 = s2.replace(":contains(", ":has-text(")
         if (s2.contains(":xpath") || s2.contains(":matches-") || s2.contains(":watch-attr") || s2.contains(":min-text-length") ||
             s2.contains(":style(") || s2.contains(":-abp-") || s2.contains(":nth-ancestor") || s2.contains(":others") ||
-            s2.contains(":if(") || s2.contains(":if-not(") || s2.contains(":not(:has-text") || s2.contains("^")) return
+            s2.contains(":if(") || s2.contains(":if-not(") || s2.contains(":not(:has-text") || s2.startsWith("^") ||
+            (s2.contains("^") && !s2.contains("^="))) return
         if (s2.contains(":has-text(") || s2.contains(":upward(") || s2.contains(":remove(")) {
             if (exception || domains.isEmpty()) return
             if (s2.contains("{") || s2.contains("}")) return
