@@ -3149,7 +3149,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.forEach { it0 ->
             // a label starting with # begins a new section, shown as a thin line so the menu stays short
             if (it0.label.startsWith("#")) {
-                if (col.childCount > 0) col.addView(View(context).also { it.setBackgroundColor(splitC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
+                if (col.childCount > 0) col.addView(View(context).also { it.setBackgroundColor(if (!priv && !light) 0xFF474E5E.toInt() else splitC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
                 return@forEach
             }
             if (mid) {
@@ -3219,22 +3219,23 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (it0.picks != null) {
                 val seg = LinearLayout(context)
                 seg.orientation = LinearLayout.HORIZONTAL
-                seg.setPadding(dp(3), dp(3), dp(3), dp(3))
-                seg.background = GradientDrawable().also { g -> g.cornerRadius = dp(20).toFloat(); g.setColor(cardC); g.setStroke(dp(1), lineC) }
+                seg.setPadding(dp(2), dp(2), dp(2), dp(2))
+                seg.background = GradientDrawable().also { g -> g.cornerRadius = dp(16).toFloat(); g.setColor(cardC); g.setStroke(dp(1), lineC) }
                 val cells = ArrayList<ImageView>()
                 var cur = it0.pickCur
                 fun paintSeg() = cells.forEachIndexed { n, v ->
                     val on = n == cur
                     v.setColorFilter(if (on) accent else mutedC)
-                    v.background = if (on) GradientDrawable().also { g -> g.cornerRadius = dp(17).toFloat(); g.setColor((accent and 0x00FFFFFF) or 0x24000000); g.setStroke(dp(1), (accent and 0x00FFFFFF) or 0x8C000000.toInt()) } else null
+                    v.background = if (on) GradientDrawable().also { g -> g.shape = GradientDrawable.OVAL; g.setColor((accent and 0x00FFFFFF) or 0x24000000); g.setStroke(dp(1), (accent and 0x00FFFFFF) or 0x8C000000.toInt()) } else null
                 }
                 it0.picks.forEachIndexed { n, res ->
                     val v = ImageView(context)
                     v.setImageResource(res)
-                    v.scaleType = ImageView.ScaleType.CENTER
+                    v.scaleType = ImageView.ScaleType.FIT_CENTER
+                    v.setPadding(dp(5), dp(5), dp(5), dp(5))
                     v.setOnClickListener { cur = n; paintSeg(); it0.pickRun?.invoke(n) }
                     cells.add(v)
-                    seg.addView(v, LinearLayout.LayoutParams(dp(38), dp(34)).also { lp -> if (n > 0) lp.leftMargin = dp(2) })
+                    seg.addView(v, LinearLayout.LayoutParams(dp(28), dp(28)).also { lp -> if (n > 0) lp.leftMargin = dp(2) })
                 }
                 paintSeg()
                 row.addView(seg)
