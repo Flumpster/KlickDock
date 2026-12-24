@@ -2118,7 +2118,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
             @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
         }
-        d.setBounds(0, 0, dp(24), dp(24))
+        // drawn 2dp to the right of its space, so the title stays where it is
+        d.setBounds(dp(2), 0, dp(26), dp(24))
         label.compoundDrawablePadding = dp(8)
         label.setCompoundDrawables(d, null, null, null)
     }
