@@ -777,6 +777,8 @@ function initReorder(){
     // the finger is tied to the list area, because the item underneath gets swapped when it changes section
     try { c.setPointerCapture(e.pointerId); } catch (x) {}
     let x = e.clientX, y = e.clientY, raf = 0, lock = 0, over = false;   // over: the card was let go, nothing may run after that
+    let still = false, sx = 0, sy = 0;   // still: the list is scrolling, so the box moves at once with no slide. sx, sy: where the finger was at the last move
+    c.style.overflowAnchor = "none";   // or the page shifts itself when the box is moved
     // What follows the finger: list rows keep a small pill, icon tiles a full-size copy, cards a mini copy of the card.
     // The item itself stays in the list as an empty slot in the shape of the section it is over, so nothing has to change shape under the finger.
     const pill = el.classList.contains("row");
@@ -806,23 +808,29 @@ function initReorder(){
       document.body.appendChild(tray);
     }
     const place = () => { if (pill) { chip.style.transform = "translate(" + (x - 26) + "px," + (y - 22) + "px)"; return; } chip.style.transform = "translate(" + (x - cw * S / 2) + "px," + (y - chh * S / 2) + "px) scale(" + S + ")"; };
-    // everything else slides to its new place
+    // everything else slides to its new place. Only what can be seen is animated, a big library is far too slow otherwise
     const flip = (mutate) => {
+      sx = x; sy = y;
+      if (still) { mutate(); lock = 0; return; }
       const kids = [...(strip ? strip.children : []), ...(items ? items.children : [])].filter(k => k !== el && k.dataset && k.dataset.id);
       if (!strip) kids.push(...[...box.children].filter(k => k !== el && k.dataset && k.dataset.id && !kids.includes(k)));
+      const seen = r => r.bottom > -100 && r.top < window.innerHeight + 100;
       const first = new Map(kids.map(k => [k, k.getBoundingClientRect()]));
       mutate();
-      kids.forEach(k => { k.style.transition = "none"; k.style.transform = "none"; });
-      const last = new Map(kids.map(k => [k, k.getBoundingClientRect()]));
+      kids.forEach(k => { if (k.style.transform) { k.style.transition = "none"; k.style.transform = "none"; } });
+      const move = [];
       kids.forEach(k => {
-        const a = first.get(k), b = last.get(k), dx = a.left - b.left, dy = a.top - b.top;
-        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) k.style.transform = "translate(" + dx + "px," + dy + "px)";
+        const a = first.get(k), b = k.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+        if ((Math.abs(dx) > 1 || Math.abs(dy) > 1) && (seen(a) || seen(b))) move.push([k, dx, dy]);
       });
+      move.forEach(([k, dx, dy]) => { k.style.transition = "none"; k.style.transform = "translate(" + dx + "px," + dy + "px)"; });
       void c.offsetWidth;
-      kids.forEach(k => { if (k.style.transform !== "none") { k.style.transition = "transform .24s cubic-bezier(.3,.7,.2,1)"; k.style.transform = "none"; } });
-      setTimeout(() => kids.forEach(k => { k.style.transition = ""; k.style.transform = ""; }), 280);
+      move.forEach(([k]) => { k.style.transition = "transform .24s cubic-bezier(.3,.7,.2,1)"; k.style.transform = "none"; });
+      const n = ++flips;
+      setTimeout(() => { if (n === flips) kids.forEach(k => { k.style.transition = ""; k.style.transform = ""; }); }, 280);
       lock = performance.now() + 200;
     };
+    let flips = 0;
     const reorder = target => flip(() => {
       const all = [...box.children];
       if (all.indexOf(el) < all.indexOf(target)) target.after(el); else target.before(el);
@@ -834,7 +842,7 @@ function initReorder(){
       tmp.innerHTML = toStrip ? (db.settings.pinCards ? cardHtml : tileHtml)(l0) : (mode === "list" ? rowHtml : mode === "grid" ? tileHtml : cardHtml)(l0);
       const ne = tmp.firstElementChild; if (!ne) return;
       ne.insertAdjacentHTML("afterbegin", '<span class="grip" aria-label="Drag to move">' + GRIP + '</span>');
-      ne.classList.add("slot", "slotin");
+      ne.classList.add("slot"); if (!still) ne.classList.add("slotin");
       flip(() => {
         if (target) {
           const tr = target.getBoundingClientRect(), before = y < tr.top + tr.height * 0.35 || (y < tr.bottom - tr.height * 0.35 && x < tr.left + tr.width / 2);
@@ -851,6 +859,7 @@ function initReorder(){
       raf = 0;
       if (over) return;
       const r = c.getBoundingClientRect(), Z = 90, overTray = tray && y > tray.getBoundingClientRect().top, edge = !overTray && x >= r.left && x <= r.right && (y < r.top + Z || y > r.bottom - Z);
+      const was = c.scrollTop;
       c.style.scrollBehavior = "auto";   // the page has smooth scrolling, which made every small step of this crawl
       // the closer the finger is to the edge, the faster the page scrolls (gentle at the edge of the zone, about the old speed at the very edge)
       const nowT = performance.now(), dt = Math.min(48, nowT - (lastT || nowT - 16.7)); lastT = nowT;
@@ -866,9 +875,16 @@ function initReorder(){
       }
       if (!edge && !sideEdge) lastT = 0;
       place();
-      if (performance.now() >= lock) {
+      still = c.scrollTop !== was;
+      // a fast drag does not wait for the last slide to finish
+      const now = performance.now(), far = now >= lock - 140 && Math.hypot(x - sx, y - sy) > 48;
+      if (still || now >= lock || far) {
+        // while scrolling, the box is kept mostly in view: near an edge it is aimed a little further in than the finger
+        const inset = still ? Math.min(el.offsetHeight * 0.6, r.height / 4) : 0, py = still ? Math.max(r.top + inset, Math.min(r.bottom - inset, y)) : y;
         chip.style.visibility = "hidden";
-        const under = document.elementFromPoint(x, y);
+        let under = document.elementFromPoint(x, py);
+        // between two cards there is nothing to aim at, so look just beside the finger
+        if (still && !(under && under.closest("[data-id]"))) for (const [ox, oy] of [[0, -18], [0, 18], [-18, 0], [18, 0]]) { const u = document.elementFromPoint(x + ox, py + oy); if (u && u.closest("[data-id]")) { under = u; break; } }
         chip.style.visibility = "";
         const t = under && under.closest("[data-id]"), cont = cross && under && under.closest("#pinStrip, #items");
         // over a folder (sidebar or tray): the card waits to be dropped in it, and the list stays as it is
@@ -895,7 +911,7 @@ function initReorder(){
       over = true;
       window.removeEventListener("pointerdown", lost, true);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
-      cancelAnimationFrame(raf); c.style.scrollBehavior = ""; $("side").style.scrollBehavior = "";
+      cancelAnimationFrame(raf); c.style.scrollBehavior = ""; c.style.overflowAnchor = ""; $("side").style.scrollBehavior = "";
       try { c.releasePointerCapture(e.pointerId); } catch (x) {}
       const idsOf = b => b ? [...b.children].filter(k => k.dataset && k.dataset.id).map(k => k.dataset.id) : [];
       // the private folder only takes links while it is unlocked
