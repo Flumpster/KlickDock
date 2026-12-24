@@ -67,6 +67,8 @@ class AdEngine {
 
     class Rule(val pat: String, val flags: Int, val types: Int, val inc: Array<String>?, val exc: Array<String>?, val re: Regex? = null) {
         val parts: List<String> = pat.split('*')
+        var to: Array<String>? = null   // "to=" and "denyallow=": which sites the request may or may not go to
+        var notTo: Array<String>? = null
     }
 
     private val blockHost = HashMap<String, ArrayList<Rule>>()
@@ -90,13 +92,20 @@ class AdEngine {
     private val scrOff = HashMap<String, HashSet<String>>()
     var ruleCount = 0
         private set
+    // "@@||site^$generichide" and "$elemhide" turn hiding off for a site
+    private val genericOff = HashSet<String>()
+    private val hideOff = HashSet<String>()
+    private val badFilters = HashSet<String>()
+    // only uBlock Origin's own lists may use the scripts that can write any value or click things
+    private var trusted = false
 
     fun isEmpty() = ruleCount == 0 && genericCount == 0 && specific.isEmpty() && scr.isEmpty()
 
     // ---------- reading lists ----------
 
     /** [bare] is for lists the person added themselves: lines that are just a domain name block that site. Hosts file lines ("0.0.0.0 example.com") work in every list. */
-    fun addList(text: String, bare: Boolean = false) {
+    fun addList(text: String, bare: Boolean = false, fromUbo: Boolean = false) {
+        trusted = fromUbo
         var start = 0
         val n = text.length
         while (start < n) {
@@ -110,7 +119,23 @@ class AdEngine {
             val c0 = line[0]
             if (c0 == '!' || c0 == '[') continue
             if (c0 == '#' && (line == "#" || line.startsWith("# ") || (bare && !line.startsWith("##") && !line.startsWith("#@") && !line.startsWith("#?") && !line.startsWith("#$") && !line.startsWith("#%")))) continue
+            if (badFilters.isNotEmpty() && line in badFilters) continue
             try { if (!addHostLine(line, bare)) addLine(line) } catch (e: Exception) { }
+        }
+    }
+
+    /** "rule$badfilter" cancels "rule" in any list, so these are read from every list before the lists themselves. */
+    fun addBadFilters(text: String) {
+        var at = text.indexOf("badfilter")
+        while (at >= 0) {
+            val a = text.lastIndexOf('\n', at) + 1
+            var b = text.indexOf('\n', at); if (b < 0) b = text.length
+            val line = text.substring(a, b).trim()
+            for (t in listOf(",badfilter", "\$badfilter,", "\$badfilter")) {
+                val k = line.indexOf(t)
+                if (k >= 0 && !line.startsWith("!")) { badFilters.add(if (t == "\$badfilter,") line.replace("badfilter,", "") else line.removeRange(k, k + t.length)); break }
+            }
+            at = text.indexOf("badfilter", b)
         }
     }
 
@@ -152,9 +177,17 @@ class AdEngine {
         if (s2.contains(":-abp-contains(")) s2 = s2.replace(":-abp-contains(", ":has-text(")
         if (s2.contains(":contains(")) s2 = s2.replace(":contains(", ":has-text(")
         if (s2.contains(":xpath") || s2.contains(":matches-") || s2.contains(":watch-attr") || s2.contains(":min-text-length") ||
-            s2.contains(":style(") || s2.contains(":-abp-") || s2.contains(":nth-ancestor") || s2.contains(":others") ||
+            s2.contains(":-abp-") || s2.contains(":nth-ancestor") || s2.contains(":others") ||
             s2.contains(":if(") || s2.contains(":if-not(") || s2.contains(":not(:has-text") || s2.startsWith("^") ||
             (s2.contains("^") && !s2.contains("^="))) return
+        val act = REMOVE_OP.find(s2)
+        if (act != null) {
+            val base = s2.substring(0, act.range.first)
+            val arg = act.groupValues[2].trim('"', '\'')
+            if (domains.isNotEmpty() && base.isNotEmpty() && !base.contains(":has-text(") && !base.contains(":upward(") && !arg.startsWith("/"))
+                addScriptlet(domains, "remove-" + act.groupValues[1] + ", " + arg + ", " + base.replace(",", "\\,"), exception)
+            return
+        }
         if (s2.contains(":has-text(") || s2.contains(":upward(") || s2.contains(":remove(")) {
             if (exception || domains.isEmpty()) return
             if (s2.contains("{") || s2.contains("}")) return
@@ -164,21 +197,37 @@ class AdEngine {
             }
             return
         }
-        if (sel.contains("{") || sel.contains("}") || sel.contains("\\")) return
+        if (sel.contains("\\")) return
+        // a rule is kept ready to write out: "selector{...}"
+        val k = sel.indexOf(":style(")
+        val rule = if (k < 0) {
+            if (sel.contains("{") || sel.contains("}")) return
+            sel + HIDE
+        } else {
+            if (k == 0 || !sel.endsWith(")")) return
+            val head = sel.substring(0, k)
+            val style = sel.substring(k + 7, sel.length - 1)
+            // a list may restyle, but not fetch anything or break out of its own block
+            if (head.contains("{") || head.contains("}") || style.contains("{") || style.contains("}") || style.contains("/*") || style.contains("url(", true) || style.contains("image-set", true)) return
+            "$head{$style}\n"
+        }
+        val all = domains.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val hosts = all.filter { !it.startsWith("~") }
         if (domains.isEmpty()) {
-            if (exception) return
-            if (genericCount < 30000) { genericCss.append(sel).append(HIDE); genericCount++ }
+            if (!exception && genericCount < 30000) { genericCss.append(rule); genericCount++ }
             return
         }
-        val hosts = domains.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        if (hosts.any { it.startsWith("~") }) return
+        if (hosts.isEmpty()) return   // "everywhere but here" rules are left out
         for (h in hosts) {
-            if (exception) specificOff.getOrPut(h) { HashSet() }.add(sel)
-            else specific.getOrPut(h) { ArrayList() }.add(sel)
+            if (exception) specificOff.getOrPut(h) { HashSet() }.add(rule)
+            else specific.getOrPut(h) { ArrayList() }.add(rule)
         }
+        if (!exception) for (h in all) if (h.startsWith("~")) specificOff.getOrPut(h.substring(1)) { HashSet() }.add(rule)
     }
 
     private fun addScriptlet(domains: String, body: String, exception: Boolean) {
+        val name = body.substringBefore(',').trim().removeSuffix(".js")
+        if (!exception && !trusted && (name.startsWith("trusted-") || name == "rpnt" || name == "replace-node-text")) return
         val hosts = if (domains.isEmpty()) listOf("") else domains.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         if (hosts.any { it.startsWith("~") }) return
         for (h in hosts) {
@@ -207,6 +256,9 @@ class AdEngine {
         var neg = 0
         var inc: Array<String>? = null
         var exc: Array<String>? = null
+        var to: Array<String>? = null
+        var notTo: Array<String>? = null
+        if (allow && opts != null && addHideOff(line, opts)) return
         if (opts != null) {
             for (o0 in opts.split(',')) {
                 var o = o0.trim().lowercase()
@@ -225,6 +277,13 @@ class AdEngine {
                         if (a.isNotEmpty()) inc = a.toTypedArray()
                         if (b.isNotEmpty()) exc = b.toTypedArray()
                     }
+                    o.startsWith("to=") || o.startsWith("denyallow=") -> {
+                        val a = ArrayList<String>(); val b = ArrayList<String>()
+                        val deny = o.startsWith("d")
+                        for (x in o.substring(o.indexOf('=') + 1).split('|')) { if (x.startsWith("~")) b.add(x.substring(1)) else if (x.isNotEmpty()) (if (deny) b else a).add(x) }
+                        if (a.isNotEmpty()) to = a.toTypedArray()
+                        if (b.isNotEmpty()) notTo = (notTo?.toList().orEmpty() + b).toTypedArray()
+                    }
                     TYPE_NAMES.containsKey(o) -> { if (no) neg = neg or TYPE_NAMES[o]!! else types = types or TYPE_NAMES[o]!! }
                     else -> return // redirect, csp, removeparam, document and the rest are not handled
                 }
@@ -237,7 +296,7 @@ class AdEngine {
         if (isRegex) {
             val re = try { Regex(line.substring(1, line.length - 1), RegexOption.IGNORE_CASE) } catch (e: Exception) { return }
             ruleCount++
-            (if (allow) allowRe else blockRe).add(Rule("", flags, types, inc, exc, re))
+            (if (allow) allowRe else blockRe).add(Rule("", flags, types, inc, exc, re).also { it.to = to; it.notTo = notTo })
             return
         }
         var p = line
@@ -246,11 +305,11 @@ class AdEngine {
         if (p.endsWith("|")) { flags = flags or F_END; p = p.substring(0, p.length - 1) }
         p = p.lowercase()
         if (p.isEmpty() || p == "*") { if (inc == null) return }
-        if (!allow && opts == null && flags == F_HOST && inc == null && exc == null && p.length > 3 && p.endsWith("^")) {
+        if (!allow && opts == null && flags == F_HOST && inc == null && exc == null && to == null && notTo == null && p.length > 3 && p.endsWith("^")) {
             val hn = p.substring(0, p.length - 1)
             if (hn.all { isTok(it) || it == '.' || it == '-' || it == '_' } && hn.contains('.')) { plainHost.add(hn); ruleCount++; return }
         }
-        val rule = Rule(p, flags, types, inc, exc)
+        val rule = Rule(p, flags, types, inc, exc).also { it.to = to; it.notTo = notTo }
         ruleCount++
 
         val hostMap = if (allow) allowHost else blockHost
@@ -266,6 +325,22 @@ class AdEngine {
         }
         val tok = bestToken(p, flags)
         if (tok != null) tokMap.getOrPut(tok) { ArrayList(1) }.add(rule) else anyList.add(rule)
+    }
+
+    private fun addHideOff(pattern: String, opts: String): Boolean {
+        val o = opts.lowercase().split(',')
+        val all = o.any { it == "elemhide" || it == "ehide" }
+        if (!all && o.none { it == "generichide" || it == "ghide" }) return false
+        val set = if (all) hideOff else genericOff
+        val p = pattern.lowercase()
+        // only whole sites: "||site^", "||site/", or "*" with a list of domains. Rules for one path are left out.
+        if (p.startsWith("||")) {
+            val h = p.substring(2).removeSuffix("/").removeSuffix("^")
+            if (h.isNotEmpty() && h.all { isTok(it) || it == '.' || it == '-' || it == '*' } && domainOk(h)) set.add(h)
+        } else if (p.isEmpty() || p == "*") {
+            for (x in o) if (x.startsWith("domain=")) for (d in x.substring(7).split('|')) if (!d.startsWith("~") && d.isNotEmpty() && domainOk(d)) set.add(d)
+        }
+        return true
     }
 
     // the longest run of letters and digits that can't be cut off by a wildcard
@@ -373,6 +448,7 @@ class AdEngine {
         for (i in 0 until p.size - end) keys.add(p.subList(i, p.size - end).joinToString(".") + ".*")
         return keys
     }
+    private val REMOVE_OP = Regex(":remove-(attr|class)\\(([^)]*)\\)$")
     private val SECOND_LEVEL = setOf("co", "com", "net", "org", "gov", "edu", "ac", "or", "ne")
 
     private fun matches(r: Rule, u: String, host: String, pageHost: String, third: Boolean, type: Int): Boolean {
@@ -381,6 +457,8 @@ class AdEngine {
         if (r.flags and F_1P != 0 && third) return false
         if (r.inc != null && !domainIn(pageHost, r.inc)) return false
         if (r.exc != null && domainIn(pageHost, r.exc)) return false
+        r.to?.let { if (!domainIn(host, it)) return false }
+        r.notTo?.let { if (domainIn(host, it)) return false }
         val re = r.re
         if (re != null) return re.containsMatchIn(u)
         return matchPattern(r, u)
@@ -512,18 +590,19 @@ class AdEngine {
     fun css(host0: String): String {
         val host = host0.lowercase()
         val sb = StringBuilder()
+        val keys = hostKeys(host)
+        if (keys.any { it in hideOff }) return ""
         var g = genericBuilt
         if (g == null) {
             g = genericCss.toString()
             genericBuilt = g
         }
-        sb.append(g)
-        val keys = hostKeys(host)
+        if (keys.none { it in genericOff }) sb.append(g)
         val off = HashSet<String>()
         for (k in keys) specificOff[k]?.let { off.addAll(it) }
         val sel = LinkedHashSet<String>()
         for (k in keys) specific[k]?.let { for (s in it) if (s !in off) sel.add(s) }
-        for (x in sel) sb.append(x).append(HIDE)
+        for (x in sel) sb.append(x)
         return sb.toString()
     }
 

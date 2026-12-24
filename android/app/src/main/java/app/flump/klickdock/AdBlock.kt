@@ -300,9 +300,11 @@ object AdBlock {
     private fun build(app: Context) {
         val e = AdEngine()
         val newCounts = HashMap<String, Int>()
+        for (d in enabledDefs(app)) { val f = fileOf(app, d); if (f.exists()) try { e.addBadFilters(f.readText()) } catch (x: Throwable) { } }
+        try { val uf = userFile(app); if (uf.exists()) e.addBadFilters(uf.readText()) } catch (x: Throwable) { }
         for (d in enabledDefs(app)) {
             val f = fileOf(app, d)
-            if (f.exists()) try { val t = f.readText(); e.addList(t, !d.builtin); newCounts[d.id] = countLines(t) } catch (x: Throwable) { }
+            if (f.exists()) try { val t = f.readText(); e.addList(t, !d.builtin, d.builtin && d.id.startsWith("ubo-")); newCounts[d.id] = countLines(t) } catch (x: Throwable) { }
         }
         try { val uf = userFile(app); if (uf.exists()) { val ut = uf.readText(); e.addList(ut, true); newCounts["user"] = countLines(ut) } } catch (x: Throwable) { }
         counts.clear(); counts.putAll(newCounts); srcCache.clear()
