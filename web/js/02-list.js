@@ -86,11 +86,13 @@ function layoutKey(){ return query ? "search" : view.t === "folder" || view.t ==
 function layoutMode(){ const k = layoutKey(); return (db.settings.views || {})[k] || (k === "recent" ? "list" : db.settings.view); }
 function setLayout(mode){ db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
 function setView(t, id){
+  const came = view.t;
   view = { t, id: id || "" };
   shown = 120; clearSel(); reordering = false;
   closeDrawer();
   render();
   $("content").scrollTop = 0;
+  if (t === "vault" && came !== "vault") askPhoneLock();
 }
 
 // ---- sidebar ----
@@ -462,14 +464,16 @@ function linkMenu(l){
   ], l.url);
 }
 
-function folderMenu(f){
-  menuSheet(f.name, [
+function folderMenu(f, held){
+  const m = menuSheet(f.name, [
     { icon: IC.edit, label: "Rename", fn: () => folderAct(f, "ren") },
     { icon: IC.folderPlus, label: "New subfolder", fn: () => folderAct(f, "sub") },
     { icon: IC.moveto, label: "Move", fn: () => folderAct(f, "mov") },
     "-",
     { icon: IC.trash, label: "Delete", danger: true, fn: () => folderAct(f, "del") }
   ]);
+  // the held folder stays lit while its menu is up, so it is clear which one is being changed
+  if (held) { held.classList.add("kf-held"); const shut = m.close; m.close = v => { held.classList.remove("kf-held"); shut(v); }; }
 }
 
 // ---- the clipboard offer ----
@@ -533,7 +537,7 @@ function bindList(){
     side.addEventListener("pointerdown", e => {
       const it = e.target.closest('[data-view="folder"]'); if (!it || e.button > 0 || folderReordering || e.target.closest(".fc-tog")) return;
       fId = it.dataset.id; fX = e.clientX; fY = e.clientY; fDone = false; clearTimeout(fT);
-      fT = setTimeout(() => { const f = folderById(fId); fId = ""; if (f) { fDone = true; folderMenu(f); } }, 480);
+      fT = setTimeout(() => { const f = folderById(fId); fId = ""; if (f) { fDone = true; folderMenu(f, it); } }, 480);
     });
     side.addEventListener("pointermove", e => { if (fId && (Math.abs(e.clientX - fX) > 8 || Math.abs(e.clientY - fY) > 8)) fCancel(); });
     side.addEventListener("pointerup", fCancel); side.addEventListener("pointercancel", fCancel); side.addEventListener("scroll", fCancel, { passive: true });

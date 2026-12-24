@@ -493,6 +493,11 @@ function vCopy(text, what){
 
 // ---- the page (a view of the library, like All links) ----
 function openVault(){ setView("vault"); }
+// going into Passwords asks for the phone's lock straight away, like the Private folder does
+function askPhoneLock(){
+  const env = vaultEnvRead();
+  if (NATIVE && !VAULT.open && env && env.quick) vaultUnlockQuick().then(ok => { if (ok) render(); });
+}
 function vaultDraw(){ if (view.t === "vault") renderMain(); renderSide(); }
 function pwMeter(inp, out, o){
   const f = () => { const v = inp.value; if (!v) { out.innerHTML = ""; return; } const b = entropyBits(v, o), s = strengthOf(b); out.innerHTML = '' + meterBar(s[0]) + '<span class="' + s[1] + '">' + s[0] + '</span>'; };
@@ -516,11 +521,11 @@ function vShield(kind){
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="fillp" d="M12 2.4l7.8 2.9v6.2c0 4.9-3.3 8.4-7.8 10-4.5-1.6-7.8-5.1-7.8-10V5.3z"/>' + inner + '</svg>';
 }
 function setupHtml(){
-  return '<div class="empty vform"><div class="vushield">' + vShield("key") + '</div><h2>Create your vault</h2><p>Your passwords are encrypted on this device with a master password. Nothing is sent anywhere and there is no account.</p><div class="vucard">' +
+  return '<div class="empty vform"><div class="vushield">' + vShield("key") + '</div><h2>Create your vault</h2><p>Your passwords are encrypted on this device with a master password. Day to day your phone’s lock opens them. Nothing is sent anywhere and there is no account.</p><div class="vucard">' +
     '<div class="vuf"><label for="vmA">Master password</label><input class="vuin" id="vmA" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><div class="vmeter" id="vmM"></div>' +
     '<div class="vuf"><label for="vmB">Type it again</label><input class="vuin" id="vmB" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div>' +
     '<span class="err" id="vmE" hidden></span><div class="acts"><button class="btn pri" id="vmGo">Create vault</button></div></div>' +
-    '<div class="vnote">If you forget this password nobody can recover your passwords, not even me. Keep an encrypted export somewhere safe.</div></div>';
+    '<div class="vnote">You need this password on a new phone or to restore a backup. Forget it and only your phone’s lock on this device can set a new one.</div></div>';
 }
 function vEyes(c){ c.querySelectorAll(".vueye").forEach(b => b.onclick = () => { const i = b.parentNode.querySelector("input"), on = i.type === "password"; i.type = on ? "text" : "password"; b.innerHTML = on ? VIC.eyeoff : VIC.eye; b.setAttribute("aria-label", on ? "Hide password" : "Show password"); }); }
 function bindSetup(c){
@@ -531,8 +536,26 @@ function bindSetup(c){
     const bad = a.length < 10 ? "Use at least 10 characters." : a !== b ? "The two don’t match." : entropyBits(a) < 40 ? "That one is easy to guess. Make it longer or add a few words." : "";
     if (bad) { pwError(er, bad); return; }
     const btn = c.querySelector("#vmGo"); btn.disabled = true; btn.textContent = "Creating…";
-    await vaultCreate(a); render(); toast("Vault created");
+    await vaultCreate(a); render();
+    toast("Vault created");
+    tieQuick();
   };
+}
+// The phone's own lock is the everyday way in, the same as the Private folder. The master password stays underneath for a new phone,
+// backups and sync. So it is switched on by itself, unless he turned it off in Settings.
+async function tieQuick(){
+  const env = vaultEnvRead();
+  if (!NATIVE || !env || env.quick || db.settings.vaultPhoneOff || !VAULT.open) return;
+  const r = await vaultQuickOn();
+  toast(r === "ok" ? "Your phone’s lock now opens your passwords" : "Your phone’s lock isn’t set up for passwords yet");
+}
+// A forgotten master password: the phone's lock is asked again, then a new one can be set without the old one.
+async function vaultForgotPw(){
+  const env = vaultEnvRead(); if (!NATIVE || !env || !env.quick) return toast("Works in the app only");
+  const r = await ask("vaultQuickGet", [env.quick], null, 120000);
+  if (!r || !r.raw || !VAULT.open) return toast("Not changed");
+  const v = await vPwDialog("Set a new master password", "Your old one stops working on this phone.", ["New password", "New password again"], "Change", async v => v[0].length < 10 ? "Use at least 10 characters." : v[0] !== v[1] ? "The new ones don’t match." : "");
+  if (v && VAULT.open) { await vaultChangePw(v[0]); toast("Master password changed"); }
 }
 function lockedHtml(){
   const env = vaultEnvRead();
@@ -549,7 +572,7 @@ function bindLocked(c){
     if (!pw.value) return;
     if (wait > now()) return fail("Wait a moment and try again.");
     go.disabled = true; go.textContent = "Unlocking…"; er.hidden = true;
-    if (await vaultUnlockPw(pw.value)) { render(); return; }
+    if (await vaultUnlockPw(pw.value)) { render(); tieQuick(); return; }
     wait = now() + 1500; fail("That isn’t the master password."); pw.select();
   };
   go.onclick = unlock;
@@ -891,7 +914,7 @@ function vsHtml(sub){
   const sel = (id, label, cur, opts, hint) => '<div class="vsr"><label for="' + id + '">' + label + '</label><select class="field" id="' + id + '">' + opts.map(o => '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? " selected" : "") + '>' + o[1] + '</option>').join("") + '</select>' + (hint ? '<div class="hint muted">' + hint + '</div>' : "") + '</div>';
   const btn = (id, ic, t, cls) => '<button class="vrow vplain' + (cls ? " " + cls : "") + '" id="' + id + '">' + ic + '<span class="lb">' + t + '</span></button>';
   const note = t => '<p class="vnote2">' + t + '</p>';
-  if (sub === "sec") { const cur = s.vaultLock || "same"; return ((NATIVE || window.__DEMO) ? vSecH("Unlock options") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsQ", "Unlock with fingerprint, face or PIN", "Opens the vault with your phone’s lock. The master password still works.", !!env.quick) + '</div></div>' : "") + vSecH("Session timeout") + '<div class="vgrp">' +
+  if (sub === "sec") { const cur = s.vaultLock || "same"; return ((NATIVE || window.__DEMO) ? vSecH("Unlock options") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsQ", "Unlock with fingerprint, face or PIN", "Opens the vault with your phone’s lock. The master password is still needed on a new phone.", !!env.quick) + '</div>' + (env.quick || window.__DEMO ? btn("vsForgot", IC.edit, "Forgot master password?") : "") + '</div>' : "") + vSecH("Session timeout") + '<div class="vgrp">' +
     sel("vsLock", "Session timeout", cur, [["same", "Same as the private folder"], ["leave", "Immediately"], ["1", "1 minute"], ["5", "5 minutes"], ["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"], ["240", "4 hours"], ["restart", "On app restart"], ["custom", "Custom"]]) +
     (cur === "custom" ? sel("vsCust", "Custom timeout", s.vaultCustom || 600, [[2, "2 minutes"], [10, "10 minutes"], [45, "45 minutes"], [120, "2 hours"], [360, "6 hours"], [480, "8 hours"], [600, "10 hours"], [720, "12 hours"], [1440, "24 hours"]]) : "") +
     sel("vsAct", "Session timeout action", s.vaultAct || "lock", [["lock", "Lock"], ["close", "Lock and turn off quick unlock"]]) + '</div>' +
@@ -918,10 +941,11 @@ function vsBind(c){
   if (q("#vsQ")) bindToggle(c, "vsQ", async v => {
     const t = q("#vsQ");
     if (v && !NATIVE) { t.classList.remove("on"); t.setAttribute("aria-checked", "false"); toast("Works in the app only"); return; }
+    db.settings.vaultPhoneOff = !v; persist();
     if (v) {
       const r = await vaultQuickOn();
-      if (r !== "ok") { t.classList.remove("on"); t.setAttribute("aria-checked", "false"); toast(r === "cancelled" ? "Not turned on" : "Couldn’t turn it on. Does your phone have a screen lock?"); } else toast("Quick unlock is on");
-    } else { vaultQuickOff(); toast("Quick unlock is off"); }
+      if (r !== "ok") { t.classList.remove("on"); t.setAttribute("aria-checked", "false"); toast(r === "cancelled" ? "Not turned on" : "Couldn’t turn it on. Does your phone have a screen lock?"); } else { toast("Quick unlock is on"); vaultDraw(); }
+    } else { vaultQuickOff(); toast("Quick unlock is off"); vaultDraw(); }
   });
   if (q("#vsLock")) q("#vsLock").onchange = e => { s.vaultLock = e.target.value; persist(); vaultDraw(); };
   if (q("#vsCust")) q("#vsCust").onchange = e => { s.vaultCustom = +e.target.value; persist(); };
@@ -934,6 +958,7 @@ function vsBind(c){
   if (q("#vsMatch")) q("#vsMatch").onchange = e => { s.vaultMatch = e.target.value; persist(); vaultOpts(); };
   if (q("#vsBlock")) q("#vsBlock").onchange = e => { s.vaultBlock = [...new Set(e.target.value.split(/[\s,]+/).map(vHost).filter(Boolean))]; persist(); e.target.value = s.vaultBlock.join("\n"); vaultOpts(); };
   if (q("#vsClip")) q("#vsClip").onchange = e => { s.vaultClip = +e.target.value; persist(); };
+  on("#vsForgot", vaultForgotPw);
   on("#vsLockNow", () => { vaultLock(); toast("Vault locked"); });
   on("#vsOut", () => { const q = VAULT.env && VAULT.env.quick; vaultLock(); if (q) vaultQuickOff(); toast("Logged out. Only your master password opens it now."); });
   on("#vsPw", async () => {

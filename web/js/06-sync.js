@@ -5,7 +5,7 @@
 // fingerprints of that are kept), so a change or a delete on one device reaches the other without one side overwriting the other.
 const SKEY = "kdsync", SFILE = "klickdock-sync.json";
 // settings that belong to one device only
-const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "fullscreen", "splashUntil", "introDone"];
+const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone"];
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }
 function sySave(s){ lsSet(SKEY, JSON.stringify(s)); }
 const syOn = () => !!syState().on;
