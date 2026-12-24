@@ -943,6 +943,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         "}catch(e){}})();"
     /** Desktop mode: the page is laid out 1280 wide, the way a desktop browser would. Only the top page of a tab in desktop mode, never the frames inside it. */
     private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var fix=function(){var h=document.head||document.documentElement;if(!h)return;var l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content='width=1280';h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!=='width=1280')l[i].content='width=1280'};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});setTimeout(function(){o.disconnect()},8000)}catch(e){}})();"
+    // the PC identity says x86_64, so the page must not be told this is an Android processor, or it can take us for a tablet
+    private val PC_JS = "(function(){try{if(!window.kdab||!kdab.pc||!kdab.pc())return;Object.defineProperty(Navigator.prototype,'platform',{get:function(){return 'Linux x86_64'},configurable:true,enumerable:true})}catch(e){}})();"
     private val CHROME_JS = "try{if(!window.chrome)window.chrome={app:{isInstalled:false},runtime:{}}}catch(e){}"
     // A blocked address on a site that is otherwise allowed can't go through the proxy, and the empty reply counts as loaded to a fetch, so the fetch itself is failed here
     private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop)return;function note(u){try{var x=new URL(u,location.href);x.hash='';if(k.fetched)k.fetched(x.href)}catch(e){}}if(window.XMLHttpRequest)XMLHttpRequest.prototype.open=new Proxy(XMLHttpRequest.prototype.open,{apply:function(f,me,a){note(String(a[1]));return Reflect.apply(f,me,a)}});function bad(u){note(u);try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
@@ -1075,6 +1077,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             @JavascriptInterface
             fun desk(): Boolean = t.desktop
             @JavascriptInterface
+            fun pc(): Boolean = t.ident == "pc"
+            @JavascriptInterface
             fun dnt(host: String): Boolean = Shield.dntOn && !humanCheckHost(host)
             @JavascriptInterface
             fun fp(host: String): Boolean = Shield.fpOn && !humanCheckHost(host)
@@ -1113,6 +1117,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, CHROME_JS, setOf("https://accounts.google.com", "https://accounts.youtube.com", "https://myaccount.google.com")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PRIVACY_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, DESK_JS, setOf("*")) } catch (e: Exception) { }
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PC_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ProcJs.JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.JS, setOf("*")) } catch (e: Exception) { }
         var wanted = ""   // the token of the one file that was asked for
@@ -3013,12 +3018,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab) { newTab() })
         items.add(MItem("# Protection") { })
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
+        val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
         if (adsOn) {
-            val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
             val off = ph.isNotEmpty() && siteOff(ph, t.priv)
             items.add(MItem("Block ads on this site", !off, ph.isNotEmpty(), icon = R.drawable.ic_menu_block) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
-            items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
         }
+        // stays in the menu with Shield off, which is when a page often needs looking at
+        items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
         items.add(MItem("# View") { })
         items.add(MItem("Desktop site", t.desktop, icon = R.drawable.ic_menu_desktop) {
             t.desktop = !t.desktop
