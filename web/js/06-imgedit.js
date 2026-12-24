@@ -34,6 +34,16 @@ function openImageEditor(o){
       const mx = Math.max(0, (w * k - W0) / 2), my = Math.max(0, (h * k - H0) / 2);
       S.ox = Math.min(mx, Math.max(-mx, S.ox)); S.oy = Math.min(my, Math.max(-my, S.oy));
     }
+    // resize around a spot in the frame, so what is under it stays there. "to" is where that spot has moved to
+    function zoomAt(z, at, to){
+      z = Math.min(6, Math.max(1, z)); to = to || at;
+      const f = z / S.zoom;
+      S.ox = to.x - W0 / 2 - (at.x - W0 / 2 - S.ox) * f;
+      S.oy = to.y - H0 / 2 - (at.y - H0 / 2 - S.oy) * f;
+      S.zoom = z; clamp();
+    }
+    const centre = { x: W0 / 2, y: H0 / 2 };
+    const pinch = () => { const a = [...ptr.values()]; return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), mid: { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 } }; };
     function fontOf(t){ return (t.b ? "800 " : "500 ") + t.size + "px system-ui, sans-serif"; }
     function paint(ctx, scale, guides){
       clamp();
@@ -69,7 +79,7 @@ function openImageEditor(o){
       q('[data-i="tb"]').classList.toggle("on", !!t.b); q('[data-i="to"]').classList.toggle("on", !!t.o);
     }
     const syncSl = () => { q("#iedZ").value = Math.round(S.zoom * 100); q("#iedB").value = S.bri; q("#iedK").value = S.con; q("#iedS").value = S.sat; };
-    q("#iedZ").oninput = e => { S.zoom = e.target.value / 100; draw(); };
+    q("#iedZ").oninput = e => { zoomAt(e.target.value / 100, centre); draw(); };
     q("#iedB").oninput = e => { S.bri = +e.target.value; draw(); };
     q("#iedK").oninput = e => { S.con = +e.target.value; draw(); };
     q("#iedS").oninput = e => { S.sat = +e.target.value; draw(); };
@@ -107,15 +117,15 @@ function openImageEditor(o){
         const i = hitText(p);
         if (i >= 0) { S.sel = i; drag = { type: "t" }; } else { if (S.sel >= 0) { S.sel = -1; } drag = { type: "i" }; }
         syncText(); draw();
-      } else drag = { type: "z", d: Math.hypot(...(() => { const a = [...ptr.values()]; return [a[0].x - a[1].x, a[0].y - a[1].y]; })()) };
+      } else drag = { type: "z", ...pinch() };
     });
     cv.addEventListener("pointermove", e => {
       if (!ptr.has(e.pointerId)) return;
       const p = pos(e), old = ptr.get(e.pointerId); ptr.set(e.pointerId, p);
       if (ptr.size > 1 && drag && drag.type === "z") {
-        const a = [...ptr.values()], d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
-        if (drag.d > 0) S.zoom = Math.min(6, Math.max(1, S.zoom * d / drag.d));
-        drag.d = d; syncSl(); draw(); return;
+        const n = pinch();
+        if (drag.d > 0) zoomAt(S.zoom * n.d / drag.d, drag.mid, n.mid);
+        drag.d = n.d; drag.mid = n.mid; syncSl(); draw(); return;
       }
       if (!drag) return;
       if (drag.type === "t") { const t = S.texts[S.sel]; if (t) { t.x = Math.min(1, Math.max(0, t.x + (p.x - old.x) / W0)); t.y = Math.min(1, Math.max(0, t.y + (p.y - old.y) / H0)); } }
@@ -124,7 +134,7 @@ function openImageEditor(o){
     });
     const up = e => { ptr.delete(e.pointerId); if (!ptr.size) drag = null; else if (ptr.size === 1) drag = { type: "i" }; };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-    cv.addEventListener("wheel", e => { e.preventDefault(); S.zoom = Math.min(6, Math.max(1, S.zoom * Math.exp(-e.deltaY * 0.0015))); syncSl(); draw(); }, { passive: false });
+    cv.addEventListener("wheel", e => { e.preventDefault(); zoomAt(S.zoom * Math.exp(-e.deltaY * 0.0015), pos(e)); syncSl(); draw(); }, { passive: false });
     draw();
     const state = () => JSON.stringify({ ...S, sel: 0 });
     const asOpened = state();

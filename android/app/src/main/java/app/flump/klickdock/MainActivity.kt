@@ -332,6 +332,17 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Makes the chosen theme the app's own light or dark, which is what web pages are told. Android 12 and up, older ones follow the device. */
+    private fun followThemeMode(mode: String) {
+        if (Build.VERSION.SDK_INT < 31) return
+        val night = when (mode) {
+            "dark" -> android.app.UiModeManager.MODE_NIGHT_YES
+            "light" -> android.app.UiModeManager.MODE_NIGHT_NO
+            else -> android.app.UiModeManager.MODE_NIGHT_AUTO   // back to whatever the device says
+        }
+        try { (getSystemService(UI_MODE_SERVICE) as android.app.UiModeManager).setApplicationNightMode(night) } catch (e: Exception) { }
+    }
+
     @Suppress("DEPRECATION")
     private fun applyTheme(isDark: Boolean) {
         dark = isDark
@@ -1060,7 +1071,7 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun setThemeMode(mode: String) { runOnUiThread { browser.themeMode = mode } }
+        fun setThemeMode(mode: String) { runOnUiThread { browser.themeMode = mode; followThemeMode(mode) } }
 
         @JavascriptInterface
         fun setTheme(theme: String) { runOnUiThread { applyTheme(theme != "light") } }
