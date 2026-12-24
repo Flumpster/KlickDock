@@ -152,7 +152,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private var customCb: WebChromeClient.CustomViewCallback? = null
     private val maxTabs = 40
     private val TOP_H = 54   // height of the tab row
-    private val PLUS_ROOM = 46   // the new tab button and its margins at the end of the tab row
+    private val PLUS_ROOM = 62   // the new tab button and its margins at the end of the tab row
+    private val UNDER_END = 25   // how far the top tab strip runs under the home and new tab buttons, to the middle of each
 
     private val column = LinearLayout(act)
     private val shell = LinearLayout(act)
@@ -162,6 +163,25 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         override fun onMeasure(w: Int, h: Int) {
             val room = (View.MeasureSpec.getSize(w) - dp(PLUS_ROOM)).coerceAtLeast(0)
             super.onMeasure(View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.getMode(w)), h)
+        }
+
+        // tabs slide under the round buttons at both ends and fade along their curve
+        private val curve = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private var curveFor = 0
+        override fun dispatchDraw(c: android.graphics.Canvas) {
+            super.dispatchDraw(c)
+            val r = dp(31).toFloat()   // the button is 21 round, solid to 24 and faded out by 31
+            if (curve.shader == null || curveFor != barC) {
+                curveFor = barC
+                curve.shader = android.graphics.RadialGradient(0f, 0f, r, intArrayOf(barC, barC, barC and 0x00FFFFFF), floatArrayOf(0f, dp(24) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
+            }
+            // the strip's two ends are the middles of the buttons
+            for (x in floatArrayOf(scrollX.toFloat(), (scrollX + width).toFloat())) {
+                c.save()
+                c.translate(x, height / 2f)
+                c.drawCircle(0f, 0f, r, curve)
+                c.restore()
+            }
         }
     }
     private val topRow = LinearLayout(act)
@@ -430,6 +450,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.setPadding(dp(4), dp(4), dp(4), dp(4))
         downBtn = icon(R.drawable.ic_home, "Home") { hide() }
+        downBtn.translationZ = 1f   // over the tabs that slide under it, and first to get the touch
+        downBtn.outlineProvider = null   // no shadow from being raised
         backBtn = icon(R.drawable.ic_back, "Back") { current?.web?.let { if (it.canGoBack()) it.goBack() } }
         fwdBtn = icon(R.drawable.ic_forward, "Forward") { current?.web?.let { if (it.canGoForward()) it.goForward() } }
         reloadBtn = icon(R.drawable.ic_reload, "Reload") { reloadOrStop() }
@@ -558,17 +580,17 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
         strip.isHorizontalScrollBarEnabled = false
-        strip.isHorizontalFadingEdgeEnabled = true   // tabs fade out at the edges instead of being cut off
-        strip.setFadingEdgeLength(dp(32))
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(6), 0, dp(6), 0)
+        row.setPadding(dp(6 + UNDER_END), 0, dp(6), 0)
         strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         strip.viewTreeObserver.addOnPreDrawListener { holdTabs(); true }
         addBtn = icon(R.drawable.ic_plus, "New tab") { newTab() }
+        addBtn.translationZ = 1f
+        addBtn.outlineProvider = null
         topRow.orientation = LinearLayout.HORIZONTAL
         topRow.gravity = Gravity.CENTER_VERTICAL
-        topRow.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        topRow.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).also { it.leftMargin = -dp(UNDER_END); it.rightMargin = -dp(UNDER_END) })
         column.addView(topRow, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TOP_H)))   // tabs on top, the address bar under them
 
         buildFindBar()
@@ -644,15 +666,16 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             it.setColorFilter(if (it === starBtn && starSaved) starC else inkC)
             it.background = ripple(0)
         }
-        // the house is the only button in a circle, filled and outlined like the address bar (pillC, edgeC)
-        run {
+        // the house and the new tab button at the two ends of the top tabs are circles, filled and outlined like the address bar (pillC, edgeC).
+        // Down the side only the house is
+        (if (sideMode()) listOf(downBtn) else listOf(downBtn, addBtn)).forEach { b ->
             val ring = GradientDrawable()
             ring.shape = GradientDrawable.OVAL
             ring.setColor(pillC)
             ring.setStroke(dp(3) / 2, edgeC)
             val press = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(Color.BLACK) }
-            downBtn.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
-            downBtn.setPadding(0, 0, 0, 0)
+            b.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
+            b.setPadding(0, 0, 0, 0)
         }
         // grey shading to silver in the middle and back out to the bar's own colour at both ends
         val mid = if (priv) mutedC else if (light) 0xFF6E6757.toInt() else 0xFFC3CAD6.toInt()
@@ -1657,8 +1680,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val vp: View = if (sd) rail else strip
                 val loc = IntArray(2); vp.getLocationOnScreen(loc)
                 val vpStart = (if (sd) loc[1] else loc[0]).toFloat()
-                val vpSize = (if (sd) vp.height else vp.width).toFloat()
-                val rel = curRaw - vpStart
+                val hidden = if (sd) 0 else dp(UNDER_END)   // both ends of the top strip are under the round buttons
+                val vpSize = (if (sd) vp.height else vp.width - 2 * hidden).toFloat()
+                val rel = curRaw - vpStart - hidden
                 val zone = dp(64).toFloat()
                 var dx = 0
                 if (rel < zone) dx = -(dp(14) * ((zone - rel) / zone).coerceIn(0.1f, 1f)).toInt()
@@ -1787,7 +1811,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (h != null && h.parent === row && h.left != holdLeft && tabs.none { it.closing }) {
             strip.scrollBy(h.left - holdLeft, 0)
         }
-        val first = tabs.firstOrNull { t -> t.chip?.let { it.parent === row && it.left >= strip.scrollX } == true }?.chip
+        val first = tabs.firstOrNull { t -> t.chip?.let { it.parent === row && it.left >= strip.scrollX + dp(UNDER_END) } == true }?.chip
         holdChip = first
         holdLeft = first?.left ?: 0
     }
@@ -1823,6 +1847,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val size = dp(48)
         if (side && (addBtn.parent !== row || row.indexOfChild(addBtn) != row.childCount - 1 || addBtn.layoutParams?.width != size)) {
             (addBtn.parent as? ViewGroup)?.removeView(addBtn)
+            addBtn.setPadding(dp(10), dp(10), dp(10), dp(10))
             row.addView(addBtn, LinearLayout.LayoutParams(size, size).also { it.bottomMargin = dp(10) })
         }
         // the bar only scrolls when a different tab is picked. A title arriving moves tabs about, and following that
@@ -1833,19 +1858,22 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
                 if (c !== chipShown && holder.isShown && c.width > 0) {
                     chipShown = c
-                    if (side) rail.smoothScrollTo(0, inView(c.top, c.bottom, rail.scrollY, rail.height - rail.paddingTop - rail.paddingBottom))
-                    else strip.smoothScrollTo(inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight), 0)
+                    if (side) rail.smoothScrollTo(0, inView(c.top, c.bottom, rail.scrollY, rail.height - rail.paddingTop - rail.paddingBottom, 0, dp(32)))
+                    else strip.smoothScrollTo(inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(6 + UNDER_END), 0), 0)
                 }
             }
         }
     }
 
-    /** Where the tab bar should sit for the picked tab. A tab already fully on screen stays where it is, a cut off one is moved in just far enough. */
-    private fun inView(start: Int, end: Int, at: Int, room: Int): Int {
-        val edge = dp(32)   // clear of the faded edge
+    /**
+     * Where the tab bar should sit for the picked tab. A tab already fully on screen stays where it is, a cut off one is moved in just far enough.
+     * [covered] is what the round buttons hide at each end, [gap] is the room left beside the tab for the faded edge.
+     */
+    private fun inView(start: Int, end: Int, at: Int, room: Int, covered: Int, gap: Int): Int {
+        val first = maxOf(0, start - covered - gap)
         return when {
-            start < at -> maxOf(0, start - edge)
-            end > at + room -> minOf(end + edge - room, maxOf(0, start - edge))
+            start < at + covered -> first
+            end > at + room - covered -> minOf(end + covered + gap - room, first)
             else -> at
         }
     }
@@ -1934,11 +1962,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             topRow.addView(downBtn, 0, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.setMargins(dp(14), 0, dp(2), 0) })
             bar.addView(moreBtn, btn())
             // the plus follows the last tab until the row is full, then stays at the end while the tabs scroll past
-            topRow.addView(addBtn, LinearLayout.LayoutParams(dp(36), dp(36)).also { it.setMargins(dp(2), 0, dp(8), 0) })
+            topRow.addView(addBtn, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.setMargins(dp(2), 0, dp(14), 0) })   // the mirror of the house
             column.addView(tabLine, column.indexOfChild(topRow) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(6), 0, dp(6), 0)
+            row.setPadding(dp(6 + UNDER_END), 0, dp(6), 0)
             strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         // both sets of tabs, so the ones in the other mode (normal or private) are not left half in the old layout
