@@ -642,11 +642,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             it.setColorFilter(if (it === starBtn && starSaved) starC else inkC)
             it.background = ripple(0)
         }
-        // the house is the only button in a circle, outlined like the address bar
+        // the house is the only button in a circle, filled and outlined like the address bar
         run {
             val ring = GradientDrawable()
             ring.shape = GradientDrawable.OVAL
-            ring.setColor(0)
+            ring.setColor(chipOnC)
             ring.setStroke(dp(3) / 2, edgeC)
             val press = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(Color.BLACK) }
             downBtn.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
@@ -674,7 +674,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         address.setHintTextColor(mutedC)
         val box = GradientDrawable()
         box.cornerRadius = dp(20).toFloat()
-        box.setColor(chipC)
+        box.setColor(chipOnC)
         box.setStroke(dp(3) / 2, edgeC)
         addrBox.background = box
         address.background = null
@@ -2088,7 +2088,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         col.addView(sr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val frame = FrameLayout(context)
         val bg = GradientDrawable()
-        bg.cornerRadius = dp(14).toFloat(); bg.setColor(if (!priv) chipC else sheetC); bg.setStroke(dp(1), lineC)   // the address bar's own colour
+        bg.cornerRadius = dp(14).toFloat(); bg.setColor(if (!priv) chipOnC else sheetC); bg.setStroke(dp(1), lineC)   // the address bar's own colour
         frame.background = bg
         frame.clipToOutline = true
         frame.elevation = dp(8).toFloat()
@@ -2678,7 +2678,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun styleFind() {
         findBar.setBackgroundColor(barC)
         findBox.setTextColor(inkC); findBox.setHintTextColor(mutedC)
-        findBox.background = GradientDrawable().also { it.cornerRadius = dp(20).toFloat(); it.setColor(chipC); it.setStroke(dp(1), lineC) }
+        findBox.background = GradientDrawable().also { it.cornerRadius = dp(20).toFloat(); it.setColor(chipOnC); it.setStroke(dp(3) / 2, edgeC) }
         findCount.setTextColor(mutedC)
         findBtns.forEach { it.setColorFilter(inkC); it.background = ripple(0) }
     }
