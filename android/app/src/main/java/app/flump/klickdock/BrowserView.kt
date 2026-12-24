@@ -2037,6 +2037,26 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         try { java.io.File(act.cacheDir, "siteicons").deleteRecursively() } catch (e: Exception) { }
     }
 
+    private val softIcons = android.util.LruCache<Bitmap, Bitmap>(64)
+    /** A site icon that fills its square gets rounded corners. One with a see-through background or a round shape is left alone. */
+    private fun softIcon(b: Bitmap): Bitmap = softIcons.get(b) ?: run {
+        val w = b.width; val h = b.height
+        // the middle of each side, and a little way in from each corner (a circle doesn't reach that far)
+        val x = w * 12 / 100; val y = h * 12 / 100; val r = w - 1 - x; val bt = h - 1 - y
+        val boxy = listOf(w / 2 to 0, w / 2 to h - 1, 0 to h / 2, w - 1 to h / 2, x to y, r to y, x to bt, r to bt)
+            .all { (px, py) -> android.graphics.Color.alpha(b.getPixel(px, py)) > 230 }
+        if (!boxy) return@run b
+        // a tiny icon is enlarged first so its corners come out smooth
+        val tw = maxOf(w, dp(48)); val th = tw * h / w
+        val out = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).also { sh ->
+            sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(tw / w.toFloat(), th / h.toFloat()) })
+        }
+        Canvas(out).drawRoundRect(android.graphics.RectF(0f, 0f, tw.toFloat(), th.toFloat()), tw * 0.3f, th * 0.3f, paint)
+        out
+    }.also { softIcons.put(b, it) }
+
     /** The ring a tab shows while a site seen for the first time is loading. */
     private fun spinRing(size: Int) = object : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
@@ -2091,7 +2111,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val key = "${icon?.generationId} $letter $tint $spin"
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
-        val d: android.graphics.drawable.Drawable = if (spin) spinRing(dp(18)) else if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon) else object : android.graphics.drawable.Drawable() {
+        val d: android.graphics.drawable.Drawable = if (spin) spinRing(dp(18)) else if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, softIcon(icon)) else object : android.graphics.drawable.Drawable() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(17).toFloat() }
             override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
             override fun setAlpha(a: Int) { paint.alpha = a }
@@ -2950,7 +2970,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         shieldBtn.contentDescription = if (blocking) "Shield is on" else "Shield is off for this page"
         shieldLine.setBackgroundColor(splitC)
         val ic = current?.let { t -> iconOf(t, hostOf(pageUrl)) }
-        if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(ic) }
+        if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(softIcon(ic)) }
         else { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(if (pageUrl.startsWith("https")) mutedC else 0xFFE5484D.toInt()) }
         // Banking mode shows a white padlock on a green round badge in place of the site's icon
         val bankPage = pageUrl.startsWith("https") && isBank(hostOf(pageUrl), current?.priv == true)
