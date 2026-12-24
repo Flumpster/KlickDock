@@ -222,12 +222,12 @@ function flush(){
   pushHues();
   if (window.syncDirty) syncDirty();
 }
-// The built-in browser colours each tab letter the same as that link in the library.
+// The built-in browser colours each tab letter the same as that link in the library, and shows the icon chosen for it.
 let lastHues = "";
 let lastStart = "";
 // The pinned links the built-in browser's new tab page shows. Icons for the private folder's pins are only ones kept inside the link, nothing is fetched.
 function pinItems(list, own){
-  return list.filter(l => l.pin).sort((a, b) => a.added - b.added).slice(0, 60).map(l => ({ d: l.id, u: l.url, t: (l.title || domain(l.url) || "").slice(0, 60), i: l.ico && l.ico.length < 60000 ? l.ico : (!own && l.icon && l.icon.length < 20000 ? l.icon : ""), o: l.ico ? 1 : 0, h: linkHue(l), c: (l.title || domain(l.url) || "?").trim().charAt(0).toUpperCase() }));
+  return list.filter(l => l.pin).sort((a, b) => a.added - b.added).slice(0, 60).map(l => ({ d: l.id, u: l.url, t: (l.title || domain(l.url) || "").slice(0, 60), i: l.ico && l.ico.length < 200000 ? l.ico : (!own && l.icon && l.icon.length < 20000 ? l.icon : ""), o: l.ico ? 1 : 0, h: linkHue(l), c: (l.title || domain(l.url) || "?").trim().charAt(0).toUpperCase() }));
 }
 // Called by the browser when private mode is entered (the lock has just been passed).
 window.__setFull = on => { db.settings.fullscreen = !!on; persist(); };
@@ -243,7 +243,7 @@ function pushStart(){ try {
 } catch (e) {} }
 let lastSug = "";
 function pushSuggest(){ try { const s = JSON.stringify((db.links || []).filter(l => !isPrivLink(l)).map(l => [l.url, (l.title || "").slice(0, 120)])); if (s !== lastSug) { lastSug = s; nat("setSuggest", s); } } catch (e) {} }
-function pushHues(){ pushSuggest(); pushStart(); try { const s = JSON.stringify((db.links || []).map(l => [l.url, domain(l.url), linkHue(l)])); if (s !== lastHues) { lastHues = s; nat("setHues", s); } } catch (e) {} }
+function pushHues(){ pushSuggest(); pushStart(); try { const s = JSON.stringify((db.links || []).map(l => l.ico && !isPrivLink(l) ? [l.url, domain(l.url), linkHue(l), l.ico] : [l.url, domain(l.url), linkHue(l)])); if (s !== lastHues) { lastHues = s; nat("setHues", s); } } catch (e) {} }
 window.addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 const byId = id => db.links.find(l => l.id === id);

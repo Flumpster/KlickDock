@@ -1916,7 +1916,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
             if (side) {
-                val letter = (hostOf(t.url).ifEmpty { "+" }).take(1).uppercase()
+                val letter = if (iconByUrl.containsKey(iconKey(t.url))) "" else (hostOf(t.url).ifEmpty { "+" }).take(1).uppercase()
                 if (t.label?.text?.toString() != letter) t.label?.text = letter
                 t.label?.setTextColor(tabColor(t))
             } else {
@@ -1958,9 +1958,16 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** The site's icon at the start of a top tab, or its first letter while there is none. Always the same size, so a tab doesn't change width when the icon arrives. */
     private fun tabMark(t: Tab, side: Boolean) {
         val label = t.label ?: return
-        if (side) { t.markKey = ""; label.setCompoundDrawables(null, null, null, null); return }
+        val chosen = iconByUrl[iconKey(t.url)]
+        if (side) {
+            t.markKey = ""; label.setCompoundDrawables(null, null, null, null)
+            if (chosen != null) label.text = ""
+            label.background = chosen?.let { sideMark(it) }
+            return
+        }
+        label.background = null
         val host = hostOf(t.url)
-        val icon = t.icon?.takeIf { t.iconHost == host }
+        val icon = chosen ?: t.icon?.takeIf { t.iconHost == host }
         val letter = host.ifEmpty { "+" }.take(1).uppercase()
         val tint = tabColor(t)
         val key = "${icon?.generationId} $letter $tint"
@@ -2068,7 +2075,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             label.gravity = Gravity.CENTER
             label.textSize = 20f
             label.setTypeface(null, android.graphics.Typeface.BOLD)
-            (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.MATCH_PARENT; it.weight = 0f }
+            (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.MATCH_PARENT; it.height = ViewGroup.LayoutParams.MATCH_PARENT; it.weight = 0f }
             t.chip?.setPadding(0, 0, 0, 0)
             x?.visibility = View.GONE
         } else {
@@ -2076,7 +2083,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             label.gravity = Gravity.START
             label.textSize = 14.5f
             label.setTypeface(null, android.graphics.Typeface.NORMAL)
-            (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.WRAP_CONTENT; it.weight = 0f }
+            (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.WRAP_CONTENT; it.height = ViewGroup.LayoutParams.WRAP_CONTENT; it.weight = 0f }
             t.chip?.setPadding(dp(12), 0, dp(4), 0)
             x?.visibility = View.VISIBLE
         }
@@ -2252,15 +2259,44 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private val hueByHost = HashMap<String, Float>()
 
     /** The library sends each saved link's colour, so a tab's letter matches the link it came from. */
+    /** Pin icons chosen for saved links, by address, so their tabs show them too. */
+    private val iconByUrl = HashMap<String, Bitmap>()
+    // http or https, www and a last slash don't make it a different page
+    private fun iconKey(url: String) = url.substringAfter("://").removePrefix("www.").removeSuffix("/")
+    private fun chosenIcon(data: String): Bitmap? {
+        if (!data.startsWith("data:image/")) return null
+        return try {
+            val bytes = android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { Bitmap.createScaledBitmap(it, dp(28), dp(28), true) }
+        } catch (e: Exception) { null }
+    }
+
+    /** A chosen icon in the middle of a side tab, with rounded corners. */
+    private fun sideMark(b: Bitmap) = object : android.graphics.drawable.Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        override fun draw(c: Canvas) {
+            val s = dp(28); val x = bounds.exactCenterX() - s / 2f; val y = bounds.exactCenterY() - s / 2f
+            val r = android.graphics.RectF(x, y, x + s, y + s)
+            paint.shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP).also { sh ->
+                sh.setLocalMatrix(android.graphics.Matrix().apply { setScale(s / b.width.toFloat(), s / b.height.toFloat()); postTranslate(x, y) })
+            }
+            c.drawRoundRect(r, dp(7).toFloat(), dp(7).toFloat(), paint)
+        }
+        override fun setAlpha(a: Int) { paint.alpha = a }
+        override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
+        @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
     fun setHues(json: String) {
         try {
             val arr = JSONArray(json)
-            hueByUrl.clear(); hueByHost.clear()
+            hueByUrl.clear(); hueByHost.clear(); iconByUrl.clear()
             for (i in 0 until arr.length()) {
                 val e = arr.getJSONArray(i)
                 val h = e.getDouble(2).toFloat()
                 hueByUrl.putIfAbsent(e.getString(0), h)
                 hueByHost.putIfAbsent(e.getString(1), h)
+                chosenIcon(e.optString(3))?.let { iconByUrl[iconKey(e.getString(0))] = it }
             }
             if (tabs.isNotEmpty()) redrawChips()
         } catch (ex: Exception) { }

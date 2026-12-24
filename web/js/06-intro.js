@@ -6,7 +6,7 @@ const K_ANIM = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x=".5" y=".5" 
 const inChip = (l, t, c) => '<span class="in-chip" style="--c:' + c + '"><i>' + l + '</i>' + t + '</span>';
 
 const INTRO_SLIDES = [
-  { title: 'Welcome to Klick<b>Dock</b>', text: 'Save the links you care about, sort them your way and open them in the app’s own browser or any other. Everything stays on your device.',
+  { title: 'Welcome to Klick<b>Dock</b>', text: 'Save the links you care about, sort them your way and open them in the app’s own browser or any other. Everything stays on your device unless you turn on sync.',
     art: '<div class="ia a1"><i class="ring r1"></i><i class="ring r2"></i><i class="ring r3"></i><div class="lg">' + K_ANIM + '</div>' +
       '<div class="fl f1">' + inChip("W", "Wikipedia", "#a9c92a") + '</div><div class="fl f2">' + inChip("G", "GitHub", "#4fb52e") + '</div><div class="fl f3">' + inChip("M", "MDN Web Docs", "#d0328f") + '</div></div>' },
   { title: 'Save a link in a second', text: 'Tap Add link and paste an address, or share any page to KlickDock from another app. The title, picture and icon are filled in for you.',
@@ -20,22 +20,33 @@ const INTRO_SLIDES = [
       '<div class="pinw"><div class="pt"><div class="pp">G</div><b>GitHub</b></div><div class="pn">' + IC.pin + '</div><i class="ringp"></i><small>Pinned</small></div></div>' },
   { title: 'Drag to reorder', text: 'Tap Reorder, then hold a card and drag it where you like. Drop it on the Pinned row to pin it, or on a folder to file it.',
     art: '<div class="ia a6"><div class="dg"><div class="dc cA"><div class="til" style="--g:#3b6cf4,#8a4bd8">A</div><b>Arch Linux</b></div><div class="dc cB"><div class="til" style="--g:#ef5b5b,#ffb224">D</div><b>Debian</b></div><div class="dc cC"><div class="til" style="--g:#4cd6a0,#3b6cf4">R</div><b>Rust Programming</b></div></div><div class="fing"><i></i></div></div>' },
-  { title: 'Nest folders by dragging', text: 'In the sidebar, drag a folder onto another to put it inside. Drag it to the bar at the bottom to bring it back out.',
-    art: '<div class="ia a7"><div class="fg"><div class="fr rA">' + IC.folder + '<span>Dev</span></div><div class="fr rB">' + IC.folder + '<span>Tools</span></div><div class="fr rC">' + IC.folder + '<span>Home lab</span></div></div><div class="topbar">Drop here for top level</div><div class="fing"><i></i></div></div>' },
+  { title: 'Nest folders by dragging', text: 'In the sidebar, drag a folder onto another to put it inside. Drag it past the last folder to bring it back out.',
+    art: '<div class="ia a7"><div class="fg"><div class="fr rA">' + IC.folder + '<span>Dev</span></div><div class="fr rB">' + IC.folder + '<span>Tools</span></div><div class="fr rC">' + IC.folder + '<span>Home lab</span></div></div><div class="fing"><i></i></div></div>' },
   { title: 'Select and act on many', text: 'Tap Select, tick as many links as you like, then move, tag, pin, open or delete them together. A long press on any link starts selecting too.',
     art: '<div class="ia a8"><div class="sc s1"><div class="sp"><i></i></div><b></b><em></em><span class="tk">' + IC.check + '</span></div><div class="sc s2"><div class="sp p2"><i></i></div><b></b><em></em><span class="tk">' + IC.check + '</span></div><div class="sc s3"><div class="sp p3"><i></i></div><b></b><em></em><span class="tk">' + IC.check + '</span></div>' +
       '<div class="sbar"><span class="cnt">2 selected</span><i>' + IC.folder + '</i><i>' + IC.tag + '</i><i class="pinb">' + IC.pin + '</i><i>' + IC.trash + '</i></div><div class="ptoast">' + IC.pin + '<span>2 links pinned</span></div><div class="fing"><i></i></div></div>' },
   { title: 'Open links your way', text: 'Open in KlickDock’s own tabbed browser or in Chrome, Firefox or any other browser. Pick a default, or choose per link. Open all opens a whole folder at once.',
     art: '<div class="ia a9"><div class="lk"><div class="til">W</div><b>Wikipedia</b></div><div class="win"><div class="tabs"><span class="tb t1"><i style="background:#a9c92a"></i>Wikipedia</span><span class="tb t2"><i style="background:#4fb52e"></i>GitHub</span><span class="tb t3"><i style="background:#d0328f"></i>MDN</span></div><div class="adr">' + IC.lock + '<u>wikipedia.org</u></div><div class="pg"><i></i><i></i><i></i></div></div>' +
       '<div class="opts"><span class="o1">' + IC.tabs + 'KlickDock browser</span><span class="o2">' + IC.ext + 'Another browser</span></div><div class="oall">' + IC.tabs + 'Open all</div><div class="fing"><i></i></div></div>' },
+  { title: 'A browser that looks after you', text: 'The Shield blocks ads and trackers, Banking mode leaves bank sites alone and private tabs leave nothing behind. Translate a page, or pull down to refresh it.',
+    art: '<div class="ia iwb"><div class="iwb-win"><div class="iwb-adr">' + IC.lock + '<u>mybank.com</u><i class="iwb-bank">' + IC.lock + '</i></div>' +
+      '<div class="iwb-pg"><i></i><i></i><i></i></div></div>' +
+      '<div class="iwb-rows"><div class="iwb-rw r1">' + IC.check + '<span>Ads and trackers blocked</span></div>' +
+      '<div class="iwb-rw r2">' + IC.lock + '<span>Banking mode on</span></div>' +
+      '<div class="iwb-rw r3">' + IC.tabs + '<span>Private tabs</span></div></div></div>' },
   { title: 'Make every card yours', text: 'Give a link its own picture or pin icon. The built-in editor moves, zooms, rotates and flips it, changes brightness, contrast and colour, and adds text.',
     art: '<div class="ia a10"><div class="ed"><div class="pic"><div class="im"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d5b9a"/><stop offset=".6" stop-color="#e8a45c"/><stop offset="1" stop-color="#f6d28b"/></linearGradient></defs><rect width="160" height="90" fill="url(#skyg)"/><circle cx="108" cy="26" r="11" fill="#fff4dc"/><path d="M0 90V62l30-26 26 30 30-34 36 34 38-22v46z" fill="#1c2c40"/><path d="M0 90V74l36-18 30 20 40-22 54 24v12z" fill="#142031"/></svg></div><span class="txt">Hello!</span></div>' +
       '<div class="tbtns"><span>Left</span><span>Right</span><span>Flip</span><span>Reset</span></div>' +
       '<div class="sl s1"><small>Zoom</small><div><i></i></div></div><div class="sl s2"><small>Brightness</small><div><i></i></div></div><div class="sl s3"><small>Colour</small><div><i></i></div></div></div></div>' },
-  { title: 'Private, safe and up to date', text: 'Lock links away in the Private folder with your fingerprint or PIN. Back up to a file, encrypted if you like. The app updates itself.',
+  { title: 'Passwords, kept with your links', text: 'Save your logins and let the browser fill them in. Your fingerprint, face or PIN opens them, with a master password underneath for a new phone.',
+    art: '<div class="ia iwp"><div class="iwp-key">' + IC.lock + '</div>' +
+      '<div class="iwp-rows"><div class="iwp-rw r1"><i style="--c:#4fb52e">G</i><b>GitHub</b><small>••••••••</small></div>' +
+      '<div class="iwp-rw r2"><i style="--c:#a9c92a">W</i><b>Wikipedia</b><small>••••••••</small></div></div>' +
+      '<div class="iwp-ok">' + IC.check + '<span>Unlocked with your phone</span></div></div>' },
+  { title: 'Private, safe and up to date', text: 'Lock links away in the Private folder with your fingerprint or PIN. Back up to a file, or keep your devices in step through Google Drive, encrypted. The app updates itself.',
     art: '<div class="ia a4"><div class="shield"><i class="ring r1"></i><i class="ring r2"></i><div class="sh">' + IC.lock + '</div></div>' +
       '<div class="rows"><div class="rw w1">' + IC.lock + '<span>Private folder</span><small>Locked</small></div>' +
-      '<div class="rw w2">' + IC.upload + '<span>Encrypted backup</span><small>AES-GCM</small></div>' +
+      '<div class="rw w2">' + IC.upload + '<span>Backup and Drive sync</span><small>Encrypted</small></div>' +
       '<div class="rw w3">' + IC.download + '<span>Updates</span><div class="pb"><i></i></div></div></div></div>' },
   { title: 'You’re all set', text: 'Want a quick look around the real app? It takes about twenty seconds.',
     art: '<div class="ia a5"><div class="burst">' + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => '<i style="--a:' + (i * 36) + 'deg;--d:' + (86 + (i % 3) * 16) + 'px;--c:' + ["#3b6cf4", "#ffb224", "#ef5b5b", "#4cd6a0"][i % 4] + '"></i>').join("") + '</div>' +
@@ -130,9 +141,9 @@ function startTour(){
   const all = [
     { sel: "#fab", title: "Add a link", text: "Tap here to save a link. You can also share a page to KlickDock from any app, or copy a link and a small bar will offer to save it." },
     { sel: "#q", title: "Search", text: "Find anything by title, address, tag or note. Results appear as you type." },
-    ...(wide ? [{ sel: "#side", title: "Your library", text: "Folders, Pinned, Reading list, Dead links and Trash live here. Make folders and drag them into each other." }] : [
+    ...(wide ? [{ sel: "#side", title: "Your library", text: "Folders, Reading list, Passwords, Dead links and Trash live here. Make folders and drag them into each other." }] : [
       { sel: "#menuBtn", title: "Your library", text: "Tap this button to open your library. Press Next and we will tap it for you." },
-      { sel: "#side", title: "Your library", text: "Folders, Pinned, Reading list, Dead links and Trash live here. You can drag folders into each other." }]),
+      { sel: "#side", title: "Your library", text: "Folders, Reading list, Passwords, Dead links and Trash live here. You can drag folders into each other." }]),
     { sel: ".seg", title: "Change the layout", text: "Switch between cards, a compact list and a launcher grid. KlickDock remembers your choice." },
     { sel: '[data-act="select"]', title: "Select links", text: "Tap here, tick several links, then move, tag, pin, open or delete them together." },
     { sel: ".reorderbtn", title: "Drag to arrange", text: "Tap this, then hold a card and drag it where you like. Drop it on the Pinned row to pin it, or on a folder to file it." },

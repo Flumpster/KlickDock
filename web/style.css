@@ -885,12 +885,33 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
   32% { top: 50px; left: 36px; transform: scale(1.04); border-color: var(--accent); } 42% { top: 38px; left: 40px; transform: scale(1.04); opacity: .55; border-color: var(--accent); } 58% { top: 38px; left: 40px; transform: scale(1.04); opacity: .55; border-color: var(--accent); }
   66% { top: 70px; left: 62px; transform: none; opacity: 1; border-color: var(--line); box-shadow: none; } 70%, 95% { top: 66px; left: 60px; transform: none; opacity: 1; border-color: var(--line); } 97%, 100% { top: 80px; left: 30px; } }
 @keyframes inFC { 0%, 64% { top: 142px; } 74%, 95% { top: 114px; } 97%, 100% { top: 142px; } }
-.a7 .topbar { position: absolute; left: 30px; right: 30px; bottom: 6px; height: 34px; border-radius: 12px; border: 1.5px dashed var(--accent); color: var(--atxt); display: grid; place-items: center; font-size: 12.5px; font-weight: 700; opacity: 0; }
-.in-slide.on .a7 .topbar { animation: inBar 8s infinite; }
+.a7 .topbar { animation: inBar 8s infinite; }
 @keyframes inBar { 0%, 12% { opacity: 0; transform: translateY(8px); } 20%, 58% { opacity: 1; transform: none; } 66%, 100% { opacity: 0; } }
 .in-slide.on .a7 .fing { animation: inFing7 8s infinite; }
 @keyframes inFing7 { 0%, 8% { left: 170px; top: 120px; opacity: 0; transform: scale(1.3); } 14% { left: 170px; top: 106px; opacity: 1; transform: scale(1); } 18% { left: 170px; top: 106px; opacity: 1; transform: scale(.82); }
   32% { left: 170px; top: 76px; opacity: 1; transform: scale(.82); } 42% { left: 170px; top: 60px; opacity: 1; transform: scale(.82); } 58% { left: 170px; top: 60px; opacity: 1; transform: scale(.82); } 64% { left: 170px; top: 60px; opacity: 1; transform: scale(1); } 72% { opacity: 0; } 100% { opacity: 0; } }
+
+/* intro: browser and passwords slides */
+.iwb-win { position: absolute; left: 20px; right: 20px; top: 6px; height: 92px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); padding: 10px; }
+.iwb-adr { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 12px; border-radius: 17px; background: var(--surface3); font-size: 13px; font-weight: 700; }
+.iwb-adr u { text-decoration: none; margin-right: auto; } .iwb-adr svg { width: 15px; height: 15px; color: var(--muted); }
+.iwb-bank { width: 26px; height: 26px; border-radius: 50%; background: #2e9e5b; display: grid; place-items: center; } .iwb-adr .iwb-bank svg { color: #fff; }
+.iwb-pg { display: grid; gap: 7px; padding: 10px 4px 0; } .iwb-pg i { height: 6px; border-radius: 6px; background: var(--surface3); } .iwb-pg i:nth-child(2) { width: 82%; } .iwb-pg i:nth-child(3) { width: 58%; }
+.iwb-rows { position: absolute; left: 20px; right: 20px; top: 108px; display: grid; gap: 7px; }
+.iwb-rw, .iwp-rw { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 14px; border-radius: 13px; background: var(--card); border: 1px solid var(--line); font-weight: 700; font-size: 13.5px; text-align: left; opacity: 0; }
+.iwb-rw svg { width: 19px; height: 19px; color: var(--atxt); flex: none; }
+.in-slide.on .iwb-bank { animation: inPop .8s .5s cubic-bezier(.2,1.4,.4,1) both; }
+.in-slide.on .iwb-rw, .in-slide.on .iwp-rw { animation: inUp .6s .5s cubic-bezier(.2,.9,.3,1) both; }
+.in-slide.on .iwb-rw.r2, .in-slide.on .iwp-rw.r2 { animation-delay: .75s; } .in-slide.on .iwb-rw.r3 { animation-delay: 1s; }
+.iwp-key { position: absolute; left: 50%; top: 4px; width: 78px; height: 78px; margin-left: -39px; border-radius: 24px; background: linear-gradient(145deg, var(--accent), #ff8a3d); color: #140e00; display: grid; place-items: center; }
+.iwp-key svg { width: 36px; height: 36px; stroke-width: 2.1; }
+.in-slide.on .iwp-key { animation: inPop .8s cubic-bezier(.2,1.4,.4,1) both, inBreathe 4s 1s ease-in-out infinite; }
+.iwp-rows { position: absolute; left: 20px; right: 20px; top: 98px; display: grid; gap: 7px; }
+.iwp-rw i { width: 26px; height: 26px; border-radius: 8px; background: var(--c); color: #fff; font-style: normal; font-weight: 800; display: grid; place-items: center; flex: none; }
+.iwp-rw small { margin-left: auto; color: var(--muted); letter-spacing: 1px; }
+.iwp-ok { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; color: var(--atxt); opacity: 0; }
+.iwp-ok svg { width: 17px; height: 17px; }
+.in-slide.on .iwp-ok { animation: inUp .6s 1.2s cubic-bezier(.2,.9,.3,1) both; }
 
 /* intro: select, open and picture-editor slides */
 .a8 .sc { position: absolute; top: 14px; width: 86px; height: 104px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); overflow: hidden; }
