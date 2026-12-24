@@ -322,6 +322,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     // blocked pages the person chose to open anyway, for as long as the app runs
     private val docOk: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private val docKey = java.util.UUID.randomUUID().toString()
+    private val menuKey = java.util.UUID.randomUUID().toString()
     class PageLoad(val n: Int, val at: String, val where: String, val sent: List<String>) { @Volatile var said = "not said" }
     /** A value short enough to be harmless is shown. A longer or private one becomes its length and a mark that changes when the value does. */
     private fun hidden(name: String, v: String): String {
@@ -768,6 +769,29 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (loadRest && !priv) { loadRest = false; current?.let { loadBehind(it, normalTabs.toList()) } }
         redrawChips()
         prefs.edit().putBoolean("open", true).apply()
+        checkEngine()
+    }
+
+    private var engineChecked = false
+    /** Once per run: says so when Android System WebView is well behind, with a button to its Play Store page. */
+    private fun checkEngine() {
+        if (engineChecked) return
+        engineChecked = true
+        Thread {
+            val old = EngineCheck.check(act, prefs) ?: return@Thread
+            act.runOnUiThread {
+                if (act.isFinishing || visibility != View.VISIBLE) return@runOnUiThread
+                val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                val d = AlertDialog.Builder(ctx).setTitle("Web engine is out of date")
+                    .setMessage((if (old.pkg == "com.android.chrome") "Chrome" else "Android System WebView") + " draws the pages in KlickDock and gets the security fixes. Update it in the Play Store before banking or signing in.")
+                    .setPositiveButton("Update") { _, _ ->
+                        try { act.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("market://details?id=" + old.pkg))) }
+                        catch (e: Exception) { open("https://play.google.com/store/apps/details?id=" + old.pkg) }
+                    }
+                    .setNegativeButton("Not now", null).create()
+                d.show(); themeDialog(d)
+            }
+        }.start()
     }
 
     fun hide() {
@@ -899,7 +923,41 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     fun setAdblock(on: Boolean) { adsOn = on; prefs.edit().putBoolean("adblock", on).apply(); if (on) { AdBlock.start(act); AdProxy.start(act) } else AdProxy.stop() }
     // sites the person turned blocking off for in private tabs. Kept in memory only and gone when private mode ends.
     @Volatile private var privAdsOff: Set<String> = emptySet()
+    // Banking mode: sites the person switched it on for, and well-known banks they switched it off for. Private tabs keep theirs in memory only.
+    @Volatile private var bankOn: Set<String> = prefs.getStringSet("bankon", emptySet()) ?: emptySet()
+    @Volatile private var bankOff: Set<String> = prefs.getStringSet("bankoff", emptySet()) ?: emptySet()
+    @Volatile private var privBankOn: Set<String> = emptySet()
+    @Volatile private var privBankOff: Set<String> = emptySet()
+    /** A bank is remembered by its whole domain, so its sign-in and account pages count too. A bare IP address is kept as it is. */
+    private fun bankKey(host: String): String { val h = host.lowercase().removePrefix("www."); return if (h.all { it.isDigit() || it == '.' }) h else AdEngine.registrable(h) }
+    private fun isBank(host: String, isPriv: Boolean = false): Boolean {
+        if (host.isEmpty()) return false
+        val h = bankKey(host)
+        if (h in bankOff || (isPriv && h in privBankOff)) return isPriv && h in privBankOn
+        return h in bankOn || (isPriv && h in privBankOn) || Banking.known(h)
+    }
+    private fun setBank(t: Tab, host: String, on: Boolean) {
+        val h = bankKey(host)
+        if (t.priv) {
+            privBankOn = if (on) privBankOn + h else privBankOn - h
+            privBankOff = if (on) privBankOff - h else privBankOff + h
+        } else {
+            bankOn = if (on && !Banking.known(h)) bankOn + h else bankOn - h
+            bankOff = if (!on && Banking.known(h)) bankOff + h else bankOff - h
+            prefs.edit().putStringSet("bankon", bankOn).putStringSet("bankoff", bankOff).apply()
+        }
+        // nothing left over from before: blocked-host marks, cached copies, certificate warnings that were waved through, a translation
+        AdProxy.clearMarks()
+        t.web.clearCache(true)
+        if (on) { t.web.clearSslPreferences(); sslOk.remove(hostOf(t.url)); stopTranslate(t) }
+        t.web.reload()
+        updateNav()
+    }
+    /** Page changes are off when either the frame asking or the page in the tab is a banking one. */
+    private fun off(t: Tab, host: String): Boolean = siteOff(host, t.priv) || isBank(hostOf(t.url), t.priv)
+    private fun banking(t: Tab, host: String): Boolean = isBank(host, t.priv) || isBank(hostOf(t.url), t.priv)
     private fun siteOff(host: String, isPriv: Boolean = false): Boolean {
+        if (isBank(host, isPriv)) return true
         val set = if (isPriv) privAdsOff else adsOff
         var h = host.removePrefix("www.")
         while (true) {
@@ -1029,7 +1087,7 @@ document.addEventListener('DOMContentLoaded',function(){note('page read')});
 addEventListener('load',function(){note('loaded');setTimeout(function(){o.disconnect()},3000)})}catch(e){}})();"""
     private val CHROME_JS = "try{if(!window.chrome)window.chrome={app:{isInstalled:false},runtime:{}}}catch(e){}"
     // A blocked address on a site that is otherwise allowed can't go through the proxy, and the empty reply counts as loaded to a fetch, so the fetch itself is failed here
-    private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop)return;function note(u){try{var x=new URL(u,location.href);x.hash='';if(k.fetched)k.fetched(x.href)}catch(e){}}if(window.XMLHttpRequest)XMLHttpRequest.prototype.open=new Proxy(XMLHttpRequest.prototype.open,{apply:function(f,me,a){note(String(a[1]));return Reflect.apply(f,me,a)}});function bad(u){note(u);try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
+    private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop||(k.bank&&k.bank(location.hostname)))return;function note(u){try{var x=new URL(u,location.href);x.hash='';if(k.fetched)k.fetched(x.href)}catch(e){}}if(window.XMLHttpRequest)XMLHttpRequest.prototype.open=new Proxy(XMLHttpRequest.prototype.open,{apply:function(f,me,a){note(String(a[1]));return Reflect.apply(f,me,a)}});function bad(u){note(u);try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
     private val REPORT_JS = """(function(){try{var o=[],h=location.hostname,c=window.kdab?String(kdab.css(h)||''):null,a=window.__kdAb,m=function(q){return window.matchMedia&&matchMedia(q).matches};
 o.push('Site: '+h);o.push('Page width: '+innerWidth+'  touch points: '+navigator.maxTouchPoints+'  touch pointer: '+!!m('(pointer: coarse)'));
 o.push('Rules handed to the page: '+(c===null?'no bridge':c.length+' characters'));
@@ -1168,9 +1226,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         w.visibility = View.GONE
         w.addJavascriptInterface(object {
             @JavascriptInterface
-            fun css(host: String): String = if (adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)) AdBlock.css(host) else ""
+            fun css(host: String): String = if (adsOn && !humanCheckHost(host) && !off(t, host)) AdBlock.css(host) else ""
             @JavascriptInterface
-            fun js(host: String): String = if (adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)) AdBlock.js(host) else "[]"
+            fun js(host: String): String = if (adsOn && !humanCheckHost(host) && !off(t, host)) AdBlock.js(host) else "[]"
             @JavascriptInterface
             fun desk(): Boolean = t.desktop
             @JavascriptInterface
@@ -1178,21 +1236,23 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             @JavascriptInterface
             fun said(s: String) { synchronized(t.loads) { t.loads.lastOrNull()?.said = s.take(20) } }
             @JavascriptInterface
-            fun dnt(host: String): Boolean = Shield.dntOn && !humanCheckHost(host)
+            fun dnt(host: String): Boolean = Shield.dntOn && !humanCheckHost(host) && !banking(t, host)
             @JavascriptInterface
-            fun fp(host: String): Boolean = Shield.fpOn && !humanCheckHost(host)
+            fun fp(host: String): Boolean = Shield.fpOn && !humanCheckHost(host) && !banking(t, host)
             @JavascriptInterface
-            fun stop(page: String, host: String, path: String): Boolean = adsOn && !humanCheckHost(page) && !siteOff(page, t.priv) && AdBlock.pagePathBlocked(act, host, path)
+            fun bank(host: String): Boolean = banking(t, host)
             @JavascriptInterface
-            fun proc(host: String): String = if (adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)) AdBlock.proc(host) else "[]"
+            fun stop(page: String, host: String, path: String): Boolean = adsOn && !humanCheckHost(page) && !off(t, page) && AdBlock.pagePathBlocked(act, host, path)
             @JavascriptInterface
-            fun csp(url: String): String { val h = AdEngine.hostOf(url); return if (adsOn && !humanCheckHost(h) && !siteOff(h, t.priv)) AdBlock.csp(url) else "[]" }
+            fun proc(host: String): String = if (adsOn && !humanCheckHost(host) && !off(t, host)) AdBlock.proc(host) else "[]"
             @JavascriptInterface
-            fun repl(host: String): String = if (adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)) AdBlock.replacers(host) else "[]"
+            fun csp(url: String): String { val h = AdEngine.hostOf(url); return if (adsOn && !humanCheckHost(h) && !off(t, h)) AdBlock.csp(url) else "[]" }
+            @JavascriptInterface
+            fun repl(host: String): String = if (adsOn && !humanCheckHost(host) && !off(t, host)) AdBlock.replacers(host) else "[]"
             @JavascriptInterface
             fun fetched(url: String) { if (t.fetched.size > 600) t.fetched.clear(); t.fetched.add(url) }
             @JavascriptInterface
-            fun wall(host: String): Boolean = adsOn && !humanCheckHost(host) && !siteOff(host, t.priv)
+            fun wall(host: String): Boolean = adsOn && !humanCheckHost(host) && !off(t, host)
         }, "kdab")
         // the page can only say that a login field was tapped or a login form was sent. It never gets a password back.
         w.addJavascriptInterface(object {
@@ -1219,11 +1279,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PC_JS, setOf("*")) } catch (e: Exception) { }
         try { if (testBuild && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, WIDTH_JS, setOf("*")) } catch (e: Exception) { }
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, ProcJs.JS, setOf("*")) } catch (e: Exception) { }
-        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.JS, setOf("*")) } catch (e: Exception) { }
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, PageExtras.JS.replace("__MENUKEY__", menuKey), setOf("*")) } catch (e: Exception) { }
         var wanted = ""   // the token of the one file that was asked for
         w.addJavascriptInterface(object {
             @JavascriptInterface
-            fun menu(href: String, src: String) { act.runOnUiThread { if (t === current) pageMenu(w, href, src) } }
+            fun menu(key: String, href: String, src: String) { if (key == menuKey) act.runOnUiThread { if (t === current) pageMenu(w, href, src) } }
             @JavascriptInterface
             fun file(token: String, name: String, data: String) { act.runOnUiThread { if (token.isNotEmpty() && token == wanted) { wanted = ""; act.saveData(name, data) } } }
         }, "kdctx")
@@ -1299,7 +1359,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             AdBlock.skip(x)?.let { x = it; Shield.count(Shield.ADS) }
             if (Shield.stripOn) AdBlock.removeParams(x, "", AdEngine.T_DOC)?.let { x = it; Shield.count(Shield.PARAMS) }
         }
-        if (Shield.stripOn) Shield.stripTracking(x)?.let { x = it; Shield.count(Shield.PARAMS) }
+        if (Shield.stripOn && !isBank(h, t.priv)) Shield.stripTracking(x)?.let { x = it; Shield.count(Shield.PARAMS) }
         if (Shield.httpsOn) Shield.upgrade(x)?.let { t.httpOriginal = x; t.upgraded = it; x = it; Shield.count(Shield.HTTPS) }
         return x
     }
@@ -1514,7 +1574,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (priv) switchMode(false)
         try { ProfileStore.getInstance().getProfile(PRIVATE_PROFILE)?.let { it.cookieManager.removeAllCookies(null); it.webStorage.deleteAllData() } } catch (e: Exception) { }
         privateTabs.toList().forEach { content.removeView(it.web); it.web.stopLoading(); it.web.destroy() }
-        privateTabs.clear(); privAdsOff = emptySet(); privStartData = ""
+        privateTabs.clear(); privAdsOff = emptySet(); privBankOn = emptySet(); privBankOff = emptySet(); privStartData = ""
         otherCurrent = null
         postDelayed({ wipePrivateProfile(0) }, 400L)
         if (hideIfNoTabs && normalTabs.isEmpty()) { saveTabs(); notifyTabs(); hide() }
@@ -2420,6 +2480,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun translateTap() {
         val t = current ?: return
         val url = starFor.ifEmpty { return }
+        if (isBank(hostOf(url), t.priv)) return
         val phone = java.util.Locale.getDefault().language.ifEmpty { "en" }
         val lang = if (phone == "zh") "zh-CN" else phone
         val cur = t.trLang
@@ -2653,13 +2714,19 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         moreBtn.visibility = if (typing && moreBtn.parent === bar) View.GONE else View.VISIBLE   // in the address bar the menu button steps aside so the box gets the room
         val pageUrl = current?.let { t -> listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } } ?: ""
         starBtn.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
-        translateBtn.visibility = if (!typing && pageUrl.isNotEmpty() && !hostOf(pageUrl).startsWith("translate.google") && (current?.trLang != null || hostOf(pageUrl).endsWith(".translate.goog") || pageNeedsTranslate(current, pageUrl))) View.VISIBLE else View.GONE
+        translateBtn.visibility = if (!typing && pageUrl.isNotEmpty() && !hostOf(pageUrl).startsWith("translate.google") && !isBank(hostOf(pageUrl), current?.priv == true) && (current?.trLang != null || hostOf(pageUrl).endsWith(".translate.goog") || pageNeedsTranslate(current, pageUrl))) View.VISIBLE else View.GONE
         translateBtn.setColorFilter(if (current?.trLang != null) accent else inkC)
         if (pageUrl != starFor) { starFor = pageUrl; starSaved = false; starId = ""; paintStar(); refreshStar() }
         siteIcon.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
         val ic = current?.let { t -> t.icon?.takeIf { t.iconHost == hostOf(pageUrl) } }
         if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(ic) }
         else { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(if (pageUrl.startsWith("https")) mutedC else 0xFFE5484D.toInt()) }
+        // Banking mode shows a white padlock on a green round badge in place of the site's icon
+        val bankPage = pageUrl.startsWith("https") && isBank(hostOf(pageUrl), current?.priv == true)
+        if (bankPage) { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(0xFFFFFFFF.toInt()) }
+        siteIcon.background = if (bankPage) android.graphics.drawable.InsetDrawable(GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(0xFF2E9E57.toInt()); it.setSize(dp(28), dp(28)) }, dp(6), dp(8), dp(6), dp(8)) else null
+        siteIcon.setPadding(dp(if (bankPage) 13 else 11), dp(if (bankPage) 15 else 11), dp(if (bankPage) 13 else 11), dp(if (bankPage) 15 else 11))
+        siteIcon.contentDescription = if (bankPage) "Banking mode is on" else "Site"
         val nav = if (blank || typing) View.GONE else View.VISIBLE
         backBtn.visibility = nav; fwdBtn.visibility = nav
         val railReload = reloadBtn.parent === railBox   // on the rail it only greys out, so the buttons under the tabs don't jump
@@ -3153,12 +3220,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.add(MItem("# Protection") { })
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
         val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
-        if (adsOn) {
+        val bank = isBank(ph, t.priv)
+        items.add(MItem("Banking mode", bank, ph.isNotEmpty() && url.startsWith("https"), icon = R.drawable.ic_lock) { setBank(t, ph, !bank); act.toast(if (bank) "Banking mode off" else "Banking mode on for " + bankKey(ph)) })
+        if (adsOn && !bank) {
             val off = ph.isNotEmpty() && siteOff(ph, t.priv)
             items.add(MItem("Block ads on this site", !off, ph.isNotEmpty(), icon = R.drawable.ic_menu_block) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
         }
         // stays in the menu with Shield off, which is when a page often needs looking at
-        if (testBuild) items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
+        if (testBuild && !bank) items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
         items.add(MItem("# View") { })
         items.add(MItem("Desktop site", t.desktop, icon = R.drawable.ic_menu_desktop) {
             t.desktop = !t.desktop
@@ -3276,10 +3345,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 return false
             }
             if (scheme == "kd") {
+                // only the app's own error pages know the key, so a website or an advert can't press their buttons
+                if (u.getQueryParameter("k") != docKey) return true
                 if (u.host == "retry") { if (u.getQueryParameter("m") != null) t.retries = 0; t.errorShown = false; view.post { t.web.loadUrl(cleanUrl(t, retryAddr(t)), privacyHeaders()) } }
                 else if (u.host == "external") { act.openExternal(t.url, false) }
                 else if (u.host == "log") { act.saveTextFile("KlickDock-error-log.txt", "KlickDock error log, " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.UK).format(java.util.Date()) + "\n\n" + t.errLog + (if (lastProbe.isNotEmpty()) "\n\n" + lastProbe else "")) }
                 else if (u.host == "docok") { if (u.getQueryParameter("k") == docKey) { docOk.add(AdEngine.hostOf(t.url)); view.post { t.web.loadUrl(t.url) } } }
+                else if ((u.host == "sslok" || u.host == "http") && isBank(hostOf(t.url), t.priv)) { }
                 else if (u.host == "sslok") { hostOf(t.url).let { if (it.isNotEmpty()) sslOk.add(it) }; view.post { t.web.loadUrl(t.url) } }
                 else if (u.host == "http") { Shield.allowHttp(hostOf(t.url)); t.httpTried = hostOf(t.url); val plain = "http://" + t.url.substringAfter("://"); t.httpOriginal = null; t.upgraded = null; t.url = plain; view.post { t.web.loadUrl(plain) } }
                 return true
@@ -3295,9 +3367,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (request.isForMainFrame) {
                 if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false }
                 synchronized(t.stopped) { t.stopped.clear() }; synchronized(t.errors) { t.errors.clear() }
-                if (request.url.scheme == "http" || request.url.scheme == "https") { if (testBuild) noteLoad(t, request) }
+                if (request.url.scheme == "http" || request.url.scheme == "https") { if (testBuild && !isBank(request.url.host ?: "", t.priv)) noteLoad(t, request) }
                 t.blocked = 0   // a new page starts here, ahead of every request it makes, so the page count can't be wiped late by the page-started callback
-                request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
+                request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv && !isBank(it, false)) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
                 if (t.popupFrom != null && popupCheck(t, request.url.toString())) return blockedResponse(request, true)
                 val ph = request.url.host ?: ""
                 // Hiding rules and scriptlets are only asked for as the page starts, so just after start-up the page itself waits for the lists
@@ -3358,7 +3430,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             t.lastGood = System.currentTimeMillis()
             // a translation carries on to the next page of the same site and ends on any other
             t.trRun++
-            if (url.startsWith("http") && hostOf(url) != t.trHost) t.trLang = null
+            if (url.startsWith("http") && (hostOf(url) != t.trHost || isBank(hostOf(url), t.priv))) t.trLang = null
             if (!url.startsWith("data:") && !url.startsWith("about:")) {
                 // the tab keeps its name while a page on the same site loads, so the chip doesn't flick to the address and back
                 if (hostOf(url) != hostOf(t.url)) t.title = ""
@@ -3423,7 +3495,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // this page gets the same details and log as every other error page, it had neither so its check never finished
                 val det0 = "Secure connection to " + hostOf(request.url.toString()) + " failed.\nError: " + (error.description?.toString() ?: "") + " (code " + error.errorCode + ")"
                 t.errLog = errReport(t, request, error, det0)
-                showError(view, t) { errorPage(orig, "KlickDock opens sites over a secure connection first, and this one didn’t answer securely.", "No secure connection", "<a href=\"kd://http\">Continue over http</a>", details = det0) }
+                showError(view, t) { errorPage(orig, "KlickDock opens sites over a secure connection first, and this one didn’t answer securely.", "No secure connection", if (isBank(hostOf(orig), t.priv)) "" else "<a href=\"kd://http?k=$docKey\">Continue over http</a>", details = det0) }
                 probeSite(view, orig)
                 return
             }
@@ -3458,10 +3530,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             // a picture, script or frame on the page with a bad certificate must not replace the page. Only the page's own address gets the error screen.
             val pageHost = hostOf(view.url ?: t.url)
             if (bad != pageHost && bad != hostOf(t.url)) { handler.cancel(); return }
-            if (bad.isNotEmpty() && sslOk.contains(bad)) { handler.proceed(); return }
+            val bank = isBank(pageHost, t.priv) || isBank(hostOf(t.url), t.priv)
+            if (!bank && bad.isNotEmpty() && sslOk.contains(bad)) { handler.proceed(); return }
             handler.cancel()
             t.url = error.url ?: t.url
-            showError(view, t) { errorPage(t.url, "The site’s security certificate can’t be trusted, so the page wasn’t opened.", "Connection not secure", "<a href=\"kd://sslok\">Continue anyway<small>NOT SAFE</small></a>") }
+            showError(view, t) { errorPage(t.url, "The site’s security certificate can’t be trusted, so the page wasn’t opened.", "Connection not secure", if (bank) "" else "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>") }
         }
 
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
@@ -3670,10 +3743,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val letter = TextUtils.htmlEncode((host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase())
         val kicker = if (auto > 0) "Trying again" else if (title == "Can\u2019t open this page") "Couldn\u2019t open" else title
         val primary = if (auto > 0) "Try now" else "Try again"
-        val retry = if (auto > 0) "kd://retry" else "kd://retry?m=1"
+        val retry = if (auto > 0) "kd://retry?k=$docKey" else "kd://retry?m=1&k=$docKey"
         val moreInfo = TextUtils.htmlEncode(url + (if (details.isNotEmpty()) "\n" + details else ""))
         val probeInfo = TextUtils.htmlEncode(if (lastProbe.isEmpty()) "Checking the site from the app…" else "Previous check:\n" + lastProbe)
-        val script = if (auto > 0) "<script>var tm=setTimeout(function(){location.href='kd://retry'}," + (auto * 1000) + ");document.querySelector('details').addEventListener('toggle',function(){if(this.open){clearTimeout(tm);var b=document.querySelector('.bar');if(b)b.style.display='none';var k=document.querySelector('.k');if(k)k.textContent='Paused'}})</script>" else ""
+        val script = if (auto > 0) "<script>var tm=setTimeout(function(){location.href='kd://retry?k=$docKey'}," + (auto * 1000) + ");document.querySelector('details').addEventListener('toggle',function(){if(this.open){clearTimeout(tm);var b=document.querySelector('.bar');if(b)b.style.display='none';var k=document.querySelector('.k');if(k)k.textContent='Paused'}})</script>" else ""
         val bar = if (auto > 0) "<div class=\"bar\"><i style=\"animation-duration:" + auto + "s\"></i></div>" else ""
         return """<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{$vars}
@@ -3699,8 +3772,8 @@ a.p{background:rgba(255,178,36,.16);color:var(--acc);border-color:var(--acc)}
 a.lg{display:inline-block;margin-top:12px;padding:9px 16px;border:1px solid var(--acc);border-radius:999px;color:var(--acc);font-size:.85rem;text-decoration:none}details{margin-top:14px;color:var(--muted);font-size:.85rem}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;border-radius:10px;border:1px solid var(--line);font:12px/1.5 monospace}
 </style></head><body><i class="o"></i><i class="o b"></i><script>(function(){var o=document.querySelectorAll(".o"),t=Date.now()/1000;o[0].style.animationDelay=-(t%18)+"s";o[1].style.animationDelay=-(t%26)+"s"})();window.kdTheme=function(v){var s=document.documentElement.style;for(var k in v)s.setProperty("--"+k,v[k])}</script><div class="c"><div class="t">$letter</div><div class="k">${TextUtils.htmlEncode(kicker)}</div><h1>${TextUtils.htmlEncode(host)}</h1><p>${TextUtils.htmlEncode(why)}</p>$bar
-<div class="r"><a class="p" href="$retry">$primary</a><a href="kd://external">Browser</a></div><div class="x">$extra</div>
-<details ontoggle="this.firstChild.textContent=this.open?'Hide details ‹':'Show details ›'"><summary>Show details ›</summary><pre>$moreInfo</pre><pre id="kdx">$probeInfo</pre><a class="lg" href="kd://log">Download log</a></details></div>$script</body></html>"""
+<div class="r"><a class="p" href="$retry">$primary</a><a href="kd://external?k=$docKey">Browser</a></div><div class="x">$extra</div>
+<details ontoggle="this.firstChild.textContent=this.open?'Hide details ‹':'Show details ›'"><summary>Show details ›</summary><pre>$moreInfo</pre><pre id="kdx">$probeInfo</pre><a class="lg" href="kd://log?k=$docKey">Download log</a></details></div>$script</body></html>"""
     }
 
     private fun openOtherApp(url: String) {

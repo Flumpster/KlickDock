@@ -111,6 +111,9 @@ async function vaultOpenWith(raw, env){
   const data = JSON.parse(await vDec(key, env.data));
   if (!data || !Array.isArray(data.items)) throw new Error("bad");
   data.folders = data.folders || [];
+  // a vault restored from someone else's file could carry ids made to run as code, so they are cleaned like link ids
+  data.folders.forEach(f => { f.id = safeId(f.id); });
+  data.items.forEach(i => { i.id = safeId(i.id); if (i.folder) i.folder = safeId(i.folder); });
   VAULT.raw = raw; VAULT.key = key; VAULT.data = data; VAULT.env = env; VAULT.open = true;
   vaultPush(); vaultTouch();
 }

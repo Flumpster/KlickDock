@@ -140,6 +140,8 @@ function parseAnyImport(text, name){
 function mergeImport(data, replace){
   const before = JSON.stringify({ links: db.links, folders: db.folders });
   if (replace) { db.links = db.links.filter(isPrivLink); db.folders = db.folders.filter(f => f.id === PRIV); }
+  // the file's folder ids are cleaned the same way as the links' so they still match
+  data = { ...data, folders: (Array.isArray(data.folders) ? data.folders : []).map(f => f && f.id && f.name ? { ...f, id: safeId(f.id), parent: f.parent ? safeId(f.parent) : null } : f) };
   const clean = fixData({ folders: data.folders, links: data.links });
   // a backup with its own folder order keeps it
   if (!replace && data.own && data.settings && data.settings.folderMine && !db.settings.folderMine) { db.folders = folderTree().map(x => x.f); db.settings.folderMine = true; }

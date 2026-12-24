@@ -1,6 +1,6 @@
 # KlickDock privacy policy
 
-Last updated 23 December 2026
+Last updated 24 December 2026
 
 KlickDock is a link manager and browser for Android made by Flump. It has no accounts of its own, no servers, no ads and no analytics. Flump does not receive your data.
 
@@ -14,6 +14,7 @@ Your links, folders, notes, settings, private folder, browsing history and saved
 - The page title, picture and icon of links you save, and the link checker
 - Ad and tracker block lists, downloaded from their publishers
 - GitHub, to check for and download app updates
+- Google's Chrome version list, about once a day when you use the browser, to check that Android System WebView is up to date
 - Your chosen search engine, when you search
 - Google Translate, when you choose to translate a page
 - Your device's speech service, when you use voice search

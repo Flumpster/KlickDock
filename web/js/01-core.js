@@ -112,14 +112,16 @@ let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [] };
 const fids = l => l.folder ? [l.folder].concat(l.xf || []) : [];
 const inFolders = (l, set) => fids(l).some(i => set.has(i));
 function setFolders(l, ids){ ids = [...new Set(ids.filter(Boolean))]; l.folder = ids[0] || null; l.xf = ids.slice(1); }
+// Ids from a file are put straight into the page, so only plain characters are let through. The same id always comes out the same.
+const safeId = v => String(v).replace(/[^\w.:-]/g, "_").slice(0, 80);
 function fixLink(l){
   if (!l || typeof l !== "object") return null;
   const url = cleanUrl(l.url); if (!url) return null;
   const st = l.st && typeof l.st === "object" ? { ok: !!l.st.ok, c: +l.st.c || 0, t: +l.st.t || 0, to: typeof l.st.to === "string" ? l.st.to : "", e: typeof l.st.e === "string" ? l.st.e : "" } : null;
   return {
-    id: String(l.id || uid()), url, title: String(l.title || "").slice(0, 300), desc: String(l.desc || "").slice(0, 600),
-    img: String(l.img || ""), icon: String(l.icon || ""), folder: l.folder ? String(l.folder) : null,
-    xf: l.folder && l.folder !== PRIV && Array.isArray(l.xf) ? [...new Set(l.xf.map(String).filter(x => x && x !== String(l.folder) && x !== PRIV))].slice(0, 60) : [],
+    id: safeId(l.id || uid()), url, title: String(l.title || "").slice(0, 300), desc: String(l.desc || "").slice(0, 600),
+    img: String(l.img || ""), icon: String(l.icon || ""), folder: l.folder ? safeId(l.folder) : null,
+    xf: l.folder && l.folder !== PRIV && Array.isArray(l.xf) ? [...new Set(l.xf.filter(Boolean).map(safeId).filter(x => x !== safeId(l.folder) && x !== PRIV))].slice(0, 60) : [],
     tags: [...new Set((Array.isArray(l.tags) ? l.tags : []).map(t => String(t).trim()).filter(Boolean))].slice(0, 30),
     pin: !!l.pin, later: !!l.later, read: !!l.read, note: String(l.note || "").slice(0, 4000),
     noimg: !!l.noimg,
@@ -132,7 +134,7 @@ function fixLink(l){
   };
 }
 function fixData(j){
-  const folders = (Array.isArray(j.folders) ? j.folders : []).filter(f => f && f.id && f.name).map(f => ({ id: String(f.id), name: String(f.name).slice(0, 80), parent: f.parent ? String(f.parent) : null, mt: +f.mt || 0 }));
+  const folders = (Array.isArray(j.folders) ? j.folders : []).filter(f => f && f.id && f.name).map(f => ({ id: safeId(f.id), name: String(f.name).slice(0, 80), parent: f.parent ? safeId(f.parent) : null, mt: +f.mt || 0 }));
   const ids = new Set(folders.map(f => f.id));
   folders.forEach(f => { if (f.parent && (!ids.has(f.parent) || f.parent === f.id)) f.parent = null; });
   const links = (Array.isArray(j.links) ? j.links : []).map(fixLink).filter(Boolean);
