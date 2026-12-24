@@ -355,6 +355,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val inkC: Int get() = if (priv) (if (light) 0xFF1E1633.toInt() else 0xFFEAE6F7.toInt()) else if (light) 0xFF14161C.toInt() else 0xFFEEF1F6.toInt()
     private val mutedC: Int get() = if (priv) (if (light) 0xFF6A5F8C.toInt() else 0xFFB9AEDB.toInt()) else if (light) 0xFF3A4050.toInt() else 0xFF98A1B3.toInt()
     private val lineC: Int get() = if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF3F3460.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF2A2F3A.toInt()
+    private val edgeC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFF857D69.toInt() else 0xFF495061.toInt()   // the brighter outline of the address bar
     val accent: Int get() = if (priv) (if (light) 0xFF7C4DFF.toInt() else 0xFFB79CFF.toInt()) else if (light) 0xFFD17F00.toInt() else 0xFFFFB224.toInt()
 
     // the little app logo follows the light and dark switch too
@@ -641,12 +642,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             it.setColorFilter(if (it === starBtn && starSaved) starC else inkC)
             it.background = ripple(0)
         }
-        // the house is the only button in a circle, so the way back to the library stands out (white, or ink in the light theme)
+        // the house is the only button in a circle, outlined like the address bar
         run {
             val ring = GradientDrawable()
             ring.shape = GradientDrawable.OVAL
             ring.setColor(0)
-            ring.setStroke(dp(2), if (light) inkC else Color.WHITE)
+            ring.setStroke(dp(3) / 2, edgeC)
             val press = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(Color.BLACK) }
             downBtn.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
             downBtn.setPadding(0, 0, 0, 0)
@@ -674,7 +675,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val box = GradientDrawable()
         box.cornerRadius = dp(20).toFloat()
         box.setColor(chipC)
-        box.setStroke(dp(1), lineC)
+        box.setStroke(dp(3) / 2, edgeC)
         addrBox.background = box
         address.background = null
         progress.progressTintList = android.content.res.ColorStateList.valueOf(accent)
