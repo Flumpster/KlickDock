@@ -520,7 +520,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         engBtn.setPadding(dp(10), 0, dp(10), 0)
         engBtn.visibility = View.GONE
         engBtn.setOnClickListener { showEngineMenu() }
-        fx(engBtn, 14)
+        fx(engBtn, 100)
         addrBox.addView(engBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START).also { it.setMargins(dp(4), dp(4), 0, dp(4)) })
         siteIcon.scaleType = ImageView.ScaleType.FIT_CENTER
         siteIcon.setPadding(dp(11), dp(11), dp(11), dp(11))
@@ -2974,7 +2974,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         act.getDrawable(curEngine().pic)?.let { d -> d.setBounds(0, 0, dp(20), dp(20)); engBtn.setCompoundDrawablesRelative(d, null, null, null) }
         engBtn.compoundDrawablePadding = dp(5)
         engBtn.setTextColor(accent)
-        engBtn.background = GradientDrawable().also { it.cornerRadius = dp(14).toFloat(); it.setColor(if (light && !priv) 0xFFEFEBE0.toInt() else chipOnC); if (light) it.setStroke(dp(1), lineC) }
+        engBtn.background = GradientDrawable().also {   // rounded and outlined to sit inside the address bar's end, a shade lighter than the bar so it can be seen
+            it.cornerRadius = dp(100).toFloat()
+            it.setColor(if (priv) (if (light) 0xFFF4F1FC.toInt() else 0xFF57487F.toInt()) else if (light) 0xFFF9F7F2.toInt() else 0xFF353B49.toInt())
+            it.setStroke(dp(3) / 2, if (priv && !light) 0xFF705CA8.toInt() else edgeC)
+        }
         address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(if (siteIcon.background != null) 79 else 73) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
         address.invalidate()
         backBtn.alpha = if (w != null && w.canGoBack()) 1f else 0.35f
