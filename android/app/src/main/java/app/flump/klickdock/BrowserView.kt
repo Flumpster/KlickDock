@@ -262,9 +262,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (t.googleId == g) return
         t.googleId = g
         val st = t.web.settings
-        if (!g) { pageIdentity(st, t.desktop); return }
-        st.userAgentString = cleanUa(WebSettings.getDefaultUserAgent(act))
-        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) WebSettingsCompat.setUserAgentMetadata(st, chromeMeta(t.desktop)) } catch (e: Exception) { }
+        st.userAgentString = if (g) cleanUa(WebSettings.getDefaultUserAgent(act)) else if (t.desktop) desktopUa() else defaultUa
+        try { if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) WebSettingsCompat.setUserAgentMetadata(st, if (g) chromeMeta(t.desktop) else UserAgentMetadata.Builder().build()) } catch (e: Exception) { }
     }
 
     // colours follow the library's light and dark switch
@@ -906,6 +905,16 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val CHROME_JS = "try{if(!window.chrome)window.chrome={app:{isInstalled:false},runtime:{}}}catch(e){}"
     // A blocked address on a site that is otherwise allowed can't go through the proxy, and the empty reply counts as loaded to a fetch, so the fetch itself is failed here
     private val PATH_JS = "(function(){try{var k=window.kdab;if(!k||!k.stop)return;function bad(u){try{var x=new URL(u,location.href);return /^https?:\$/.test(x.protocol)&&k.stop(location.hostname,x.hostname,x.pathname)}catch(e){return false}}if(window.fetch)window.fetch=new Proxy(window.fetch,{apply:function(f,me,a){var i=a[0];if(bad(i&&i.url?i.url:String(i)))return Promise.reject(new TypeError('Failed to fetch'));return Reflect.apply(f,me,a)}});if(navigator.sendBeacon)navigator.sendBeacon=new Proxy(navigator.sendBeacon,{apply:function(f,me,a){return bad(String(a[0]))?false:Reflect.apply(f,me,a)}})}catch(e){}})();"
+    private val REPORT_JS = """(function(){try{var o=[],h=location.hostname,c=window.kdab?String(kdab.css(h)||''):null,a=window.__kdAb,m=function(q){return window.matchMedia&&matchMedia(q).matches};
+o.push('Site: '+h);o.push('Page width: '+innerWidth+'  touch points: '+navigator.maxTouchPoints+'  touch pointer: '+!!m('(pointer: coarse)'));
+o.push('Rules handed to the page: '+(c===null?'no bridge':c.length+' characters'));
+o.push('Rule sheet on the page: '+(a?(document.adoptedStyleSheets.indexOf(a)>=0?'yes, ':'made but removed, ')+a.cssRules.length+' rules':document.getElementById('kd-ab')?'as a style tag':'no'));
+var n=0,l=document.querySelectorAll('img,iframe,video,[style*="background"]');o.push('');o.push('Large boxes showing');
+for(var i=0;i<l.length&&n<12;i++){var e=l[i],r=e.getBoundingClientRect();if(r.width<250||r.height<90||getComputedStyle(e).visibility==='hidden')continue;
+var p=[],x=e;for(var k=0;k<6&&x&&x!==document.body&&x.nodeType===1;k++,x=x.parentElement){var d=x.tagName.toLowerCase();if(x.id)d+='#'+x.id;var cl=(x.getAttribute('class')||'').trim();if(cl)d+='.'+cl.split(/ +/).slice(0,3).join('.');var at=x.attributes;for(var q=0;q<at.length;q++)if(at[q].name.indexOf('data-')===0&&p.length<6){var v=at[q].value;if(v&&v.length<40)d+='['+at[q].name+'='+v+']'}p.push(d)}
+var src='';try{if(e.src){var u=new URL(e.src,location.href);src=u.host+u.pathname.slice(0,60)}}catch(_){}
+n++;o.push('');o.push(n+'. '+Math.round(r.width)+'x'+Math.round(r.height)+' at '+Math.round(r.top)+' '+src);o.push(p.join(' < '))}
+return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be read: '+err}})()"""
     // The hiding rules go in as an adopted style sheet, which a page's security policy can't refuse and which isn't an element the page can clear away. Older engines get a plain style tag.
     private val AD_JS = "(function(){try{if(!location.hostname)return;function go(){var had=window.__kdAb;if(had){if(document.adoptedStyleSheets.indexOf(had)<0)document.adoptedStyleSheets=[].concat(Array.from(document.adoptedStyleSheets),had);return}if(document.getElementById('kd-ab'))return;var c=window.kdab?kdab.css(location.hostname):'';if(!c)return;try{var h=new CSSStyleSheet();h.replaceSync(c);document.adoptedStyleSheets=[].concat(Array.from(document.adoptedStyleSheets),h);Object.defineProperty(window,'__kdAb',{value:h})}catch(e){var s=document.createElement('style');s.id='kd-ab';s.textContent=c;document.documentElement.appendChild(s)}}if(document.documentElement)go();else{var o=new MutationObserver(function(){if(document.documentElement){o.disconnect();go()}});o.observe(document,{childList:true})}}catch(e){}})();"
 
@@ -923,20 +932,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private fun chromeMajor(): String = Regex("Chrome/(\\d+)").find(defaultUa)?.groupValues?.get(1) ?: "124"
 
-    /** Desktop mode says it is a Linux PC, the way other browsers on a tablet do. Some video players don't start for a tablet that asks for the desktop page. */
+    /** Desktop mode keeps the same real identity as always (Android, this device) in Chrome's tablet form, so Cloudflare's checks see nothing made up. The desktop layout comes from a wide viewport instead. */
     private fun desktopUa(): String =
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor()}.0.0.0 Safari/537.36"
-
-    /** Gives a tab the desktop or the plain identity, with client hints that say the same thing as the user agent. */
-    private fun pageIdentity(st: WebSettings, desktop: Boolean) {
-        st.userAgentString = if (desktop) desktopUa() else defaultUa
-        try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-                val md = if (desktop) UserAgentMetadata.Builder(chromeMeta(true)).setPlatform("Linux").setPlatformVersion("").setModel("").setMobile(false).build() else UserAgentMetadata.Builder().build()
-                WebSettingsCompat.setUserAgentMetadata(st, md)
-            }
-        } catch (e: Exception) { }
-    }
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor()}.0.0.0 Safari/537.36"
 
     /** Makes the tab look like Chrome to sites. Google's sign-in refuses a web view, and tells by the X-Requested-With header (our package name), the client hint brands (Android WebView) and a missing window.chrome. */
     private fun chromeLike(w: WebView) {
@@ -997,7 +995,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         s.allowContentAccess = false
         // new tabs start as desktop sites when the setting says so, and the tab menu can still flip one tab
         t.desktop = prefs.getBoolean("deskdef", true)
-        pageIdentity(s, t.desktop)
+        s.userAgentString = if (t.desktop) desktopUa() else defaultUa
         chromeLike(w)
         s.mediaPlaybackRequiresUserGesture = true
         if (!priv) {
@@ -2952,11 +2950,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
             val off = ph.isNotEmpty() && siteOff(ph, t.priv)
             items.add(MItem("Block ads on this site", !off, ph.isNotEmpty(), icon = R.drawable.ic_menu_block) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
+            items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
         }
         items.add(MItem("# View") { })
         items.add(MItem("Desktop site", t.desktop, icon = R.drawable.ic_menu_desktop) {
             t.desktop = !t.desktop
-            pageIdentity(t.web.settings, t.desktop)
+            t.web.settings.userAgentString = if (t.desktop) desktopUa() else defaultUa
             chromeLike(t.web)
             t.web.reload()
         })
@@ -2973,6 +2972,19 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { closeAll() })
         if (priv) items.add(MItem("Exit private mode", icon = R.drawable.ic_menu_private) { leavePrivate(false); act.toast("Private tabs closed and cleared") })
         showThemedMenu(moreBtn, true, items)
+    }
+
+    /** What the ad hiding did on this page, and what is still large on screen, so a missed ad can be named from any site. */
+    private fun pageReport(t: Tab) {
+        val host = AdEngine.hostOf(t.url)
+        t.web.evaluateJavascript(REPORT_JS) { res ->
+            val page = try { org.json.JSONTokener(res).nextValue().toString() } catch (e: Exception) { "The page gave no answer" }
+            val ver = try { act.packageManager.getPackageInfo(act.packageName, 0).versionName } catch (e: Throwable) { "?" }
+            val head = "KlickDock " + ver + "\nShield for this site: " + (if (adsOn && !siteOff(host, t.priv)) "on" else "off") + "  lists still loading: " + AdBlock.isLoading() +
+                "  blocked on this page: " + t.blocked + "\nDesktop site: " + t.desktop + "\n\n"
+            val body = txt(context, head + page, 12.5f, inkC).also { it.setTextIsSelectable(true) }
+            sheet(context, "Page report", "Copy it and send it in", body, "Copy", true) { act.copyText(head + page); it.dismiss() }
+        }
     }
 
     private fun longPress(w: WebView): Boolean {
