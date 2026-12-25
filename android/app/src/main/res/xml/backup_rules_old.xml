@@ -11,4 +11,5 @@
     <exclude domain="root" path="app_webview/Default/Web Data-journal" />
     <exclude domain="root" path="app_webview/Default/blob_storage" />
     <exclude domain="sharedpref" path="querylog.xml" />
+    <exclude domain="sharedpref" path="history.xml" />
 </full-backup-content>

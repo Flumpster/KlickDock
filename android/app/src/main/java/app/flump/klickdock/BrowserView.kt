@@ -156,6 +156,14 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private var otherCurrent: Tab? = null
     private var priv = false
     private val prefs = act.getSharedPreferences("browser", Context.MODE_PRIVATE)
+    // where you have been is kept in a file of its own, so Android's backup can leave it out
+    private val past = act.getSharedPreferences("history", Context.MODE_PRIVATE).also { to ->
+        val old = listOf("history", "visited").filter { prefs.contains(it) }
+        if (old.isNotEmpty()) {
+            val e = to.edit(); old.forEach { e.putString(it, prefs.getString(it, "")) }
+            if (e.commit()) prefs.edit().apply { old.forEach { remove(it) } }.apply()
+        }
+    }
     init { Shield.init(act) }
     private var light = false
     val isLight: Boolean get() = light
@@ -1023,6 +1031,29 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         bgWait = null
         removeCallbacks(bgTimeout)
         postDelayed(bgTimeout, 300)
+    }
+
+    /** A new tab that loads without leaving the page on screen. */
+    private fun openBehind(u: String) {
+        if (tabs.size >= maxTabs) { act.toast("Too many tabs open. Close a few first."); return }
+        val from = current
+        val t = addTab(u, false)
+        t.opener = from
+        bgQueue.add(t)
+        if (bgWait == null) bgNext()
+        act.toast("Opened in the background")
+    }
+
+    private fun openPrivately(u: String) {
+        if (!privateSupported()) { act.toast("Private mode needs a newer Android System WebView"); return }
+        act.requireUnlock({
+            if (!priv) enterPrivate()
+            // entering private mode can leave an empty new tab on screen, which is used rather than left behind
+            val blank = current?.takeIf { it.url.isEmpty() && it.web.url == null }
+            if (blank != null) go(u)
+            else if (tabs.size < maxTabs) addTab(u, true)
+            else act.toast("Too many tabs open. Close a few first.")
+        })
     }
 
     private fun newTab() {
@@ -2416,7 +2447,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     // ---- address bar suggestions (library links and visited pages, library only in private tabs) ----
-    private val suggest = AddrSuggest().also { it.loadVisited(prefs.getString("visited", "") ?: "") }
+    private val suggest = AddrSuggest().also { it.loadVisited(past.getString("visited", "") ?: "") }
     private var sugPw: android.widget.PopupWindow? = null
     private var filling = false
     private var prevLen = 0
@@ -2434,13 +2465,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         content.postDelayed({
             visSavePending = false
             val was = forgotten
-            listWriter.execute { val json = suggest.visitedJson(); act.runOnUiThread { if (was == forgotten) prefs.edit().putString("visited", json).apply() } }
+            listWriter.execute { val json = suggest.visitedJson(); act.runOnUiThread { if (was == forgotten) past.edit().putString("visited", json).apply() } }
         }, 5000)
     }
 
-    private val history = History().also { it.load(prefs.getString("history", "") ?: "") }
+    private val history = History().also { it.load(past.getString("history", "") ?: "") }
     private var histSavePending = false
-    private fun saveHistoryNow() { forgotten++; prefs.edit().putString("history", history.json()).apply() }
+    private fun saveHistoryNow() { forgotten++; past.edit().putString("history", history.json()).apply() }
     private fun saveHistorySoon() {
         if (histSavePending) return
         histSavePending = true
@@ -2448,7 +2479,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             histSavePending = false
             val was = forgotten
             val copy = History().also { h -> h.copyFrom(history) }
-            listWriter.execute { val json = copy.json(); act.runOnUiThread { if (was == forgotten) prefs.edit().putString("history", json).apply() } }
+            listWriter.execute { val json = copy.json(); act.runOnUiThread { if (was == forgotten) past.edit().putString("history", json).apply() } }
         }, 5000)
     }
 
@@ -3416,7 +3447,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }
             if (n == 0) list.addView(txt(ctx, if (words.isNotEmpty()) "Nothing matches." else if (onHistory) "No history yet." else "No saved links yet. Tap the star in the address bar to save a page.", 14f, mutedC).also { it.setPadding(dp(4), dp(14), dp(4), dp(14)) })
             if (more) list.addView(pill(ctx, "Show more", false, true) { shown += 100; fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
-            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { forgotten++; history.clear(); suggest.clearVisited(); prefs.edit().remove("visited").remove("history").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
+            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { forgotten++; history.clear(); suggest.clearVisited(); past.edit().remove("visited").remove("history").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
         }
 
         fun drawTabs() {
@@ -3873,8 +3904,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val items = ArrayList<MItem>()
         if (u.isNotEmpty()) {
             items.add(MItem("Open in a new tab") { val from = current; addTab(u, true).opener = from })
+            items.add(MItem("Open in background") { openBehind(u) })
+            if (!priv) items.add(MItem("Open in a private tab") { openPrivately(u) })
             items.add(MItem("Open in external browser") { act.openExternal(u, false) })
             items.add(MItem("Copy link") { act.copyText(u) })
+            items.add(MItem("Share link") { act.shareText(u, "") })
             if (priv) {
                 items.add(MItem("Save to KlickDock\u2026") { act.savePrivateLink(u, "") })
             } else {
@@ -6466,7 +6500,7 @@ else setv(ae,c);
                     // every ordinary web view shares one cache, so with no tab open any of them will do
                     if (normalTabs.isEmpty()) try { WebView(act).let { it.clearCache(true); it.destroy() } } catch (e: Exception) { }
                 }
-                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); prefs.edit().remove("visited").remove("history").apply() }
+                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); past.edit().remove("visited").remove("history").apply() }
                 // the remembered tab icons show which sites were visited, so they go with any of these
                 if (on[0] || on[1] || on[2]) forgetIcons()
                 // the Shield's busiest sites include the ones that were opened, so they go with the history. The totals stay

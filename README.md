@@ -196,6 +196,8 @@ Tap the **+** button (or share a link to KlickDock from any app), and the link i
 
 ### Opening links
 - **Open in the built-in browser** with tabs, back and forward, a search or address bar, desktop site, downloads you choose where to save, and tabs that are remembered after a restart. A new tab shows a start page with your pinned links, and a shield at the bottom with how much has been blocked this week. Tap the shield to open the Shield panel. The address bar fills in as you type from your saved links and the sites you have visited (private tabs suggest from your library only). When tabs are open, the button at the top right of the library turns amber with the tab count and takes you back to the browser.
+- **Use it as your browser.** Pick KlickDock as the default browser in Android's settings and links tapped in other apps open in it.
+- **Hold a link** on a page to open it in a new tab, in the background or in a private tab, or to share, copy or save it.
 - **Private browsing.** A separate set of private tabs that leave nothing behind, are hidden from recent apps and can't be screenshotted.
 - **Open in another browser.** Choose Chrome, Firefox or anything else installed, or let Android ask each time. Set a default for everything or a different choice for a single link.
 - **Open all.** Select links and tap Open, or tap **Open all** on a folder page (subfolders included). Choose the built-in browser or your other browser.
@@ -239,7 +241,7 @@ A password vault inside KlickDock. No account and no server. It stays on your de
 ### Keeping it tidy
 - **Link checker** finds links that no longer work and links that moved, and lets you fix or delete them in one tap.
 - **Duplicates.** Spots the same page saved twice, even with tracking parts or a trailing slash, and merges the copies, keeping every tag and note.
-- **Trash.** Deleted links go to Trash first, where you can restore them or delete them for good.
+- **Trash.** Deleted links go to Trash first, where you can restore them or delete them for good. It keeps the last 1,000.
 - **Moved links** are listed apart from dead links.
 - **Undo** after deleting, merging or moving.
 

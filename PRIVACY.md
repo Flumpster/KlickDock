@@ -6,7 +6,7 @@ KlickDock is a link manager and browser for Android made by Flump. It has no acc
 
 ## What stays on your device
 
-Your links, folders, notes, settings, private folder, browsing history and saved passwords are stored on your device. Android's own backup may include app data such as your links and history, depending on your device settings. Cookies are left out of it. Backup files are made only when you ask for one.
+Your links, folders, notes, settings, private folder, browsing history and saved passwords are stored on your device. Android's own backup may include app data such as your links, depending on your device settings. Cookies and browsing history are left out of it. Backup files are made only when you ask for one.
 
 ## When the app connects to the internet
 

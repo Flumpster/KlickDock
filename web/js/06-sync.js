@@ -121,6 +121,7 @@ async function syVault(theirs, st){
     let data = null;
     try { data = JSON.parse(await vDec(VAULT.key, theirs.data)); } catch (e) {}
     if (data && Array.isArray(data.items)) {
+      vDropOld(data.items);
       VAULT.data.items = syMerge(VAULT.data.items, data.items, base.vitems || null, syHash);
       VAULT.data.folders = syMerge(VAULT.data.folders || [], data.folders || [], null, syHash);
       await vaultSave();

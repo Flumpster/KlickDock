@@ -112,6 +112,11 @@ async function vaultCreate(pw){
   const env = { v: 1, kdf: "PBKDF2-SHA256", iter: V_ITER, salt: b64(salt), wrap: await vEnc(mk, raw), quick: null, data: await vEnc(VAULT.key, JSON.stringify(VAULT.data)) };
   VAULT.open = true; vaultWrite(env); vaultPush();
 }
+function vDropOld(items){
+  let found = false;
+  items.forEach(i => { if (i.history) { delete i.history; found = true; } });
+  return found;
+}
 async function vaultOpenWith(raw, env){
   const key = await vImport(raw);
   const data = JSON.parse(await vDec(key, env.data));
@@ -121,6 +126,8 @@ async function vaultOpenWith(raw, env){
   data.folders.forEach(f => { f.id = safeId(f.id); });
   data.items.forEach(i => { i.id = safeId(i.id); if (i.folder) i.folder = safeId(i.folder); });
   VAULT.raw = raw; VAULT.key = key; VAULT.data = data; VAULT.env = env; VAULT.open = true;
+  // earlier versions kept each login's last few passwords, which nothing showed. Any still there are removed
+  if (vDropOld(data.items)) vaultSave();
   vaultPush(); vaultTouch();
 }
 async function vaultUnlockPw(pw){
@@ -478,7 +485,6 @@ function vaultSaveLogin(url, user, pass){
   const have = vLogins().find(i => vHostMatch(url, i) && (i.login.username || "").toLowerCase() === String(user || "").toLowerCase());
   if (have) {
     if (have.login.password === pass) return "same";
-    have.history = (have.history || []).concat([{ p: have.login.password, t: now() }]).slice(-5);
     have.login.password = pass; have.updated = now(); vaultSave(); vaultDraw(); return "updated";
   }
   const it = vItem(1); it.name = host; it.login.username = user || ""; it.login.password = pass;
@@ -931,7 +937,6 @@ function itemEdit(it, isNew){
     if (T !== 2) it.reprompt = q("#ieRe") && q("#ieRe").classList.contains("on") ? 1 : 0;
     if (T === 1) {
       const pw = val("iePw");
-      if (!isNew && pw !== L.password && L.password) it.history = (it.history || []).concat([{ p: L.password, t: now() }]).slice(-5);
       it.login = { username: val("ieUser").trim(), password: pw, totp: val("ieTotp").trim(), uris: [...wrap.querySelectorAll(".edUri")].map(x => x.value.trim()).filter(Boolean) };
     }
     if (T === 3) it.card = { holder: val("ieHold").trim(), brand: val("ieBrand"), number: val("ieNum").replace(/\s+/g, ""), month: val("ieMon"), year: val("ieYr").trim(), code: val("ieCode").trim() };

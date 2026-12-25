@@ -189,6 +189,7 @@ class MainActivity : Activity() {
     // ---------- shared links ----------
 
     private fun handleIntent(i: Intent?) {
+        if (i?.action == Intent.ACTION_VIEW) { openFromOutside(i); return }
         if (i?.action != Intent.ACTION_SEND) return
         val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
         val url = Regex("https?://[^\\s]+").find(text)?.value ?: return
@@ -196,6 +197,17 @@ class MainActivity : Activity() {
         pendingShare = JSONObject().put("url", url).put("title", title).toString()
         i.action = null   // handled
         if (pageReady) js("window.__shared&&window.__shared()")
+    }
+
+    /** A link tapped in another app, when KlickDock is picked to open it. Web addresses only. */
+    private fun openFromOutside(i: Intent) {
+        val uri = i.data ?: return
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return
+        i.action = null   // handled
+        // coming back from the recent apps list hands over the old link again, which is not a new tap
+        if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        root.post { picSearch.close(); browser.open(uri.normalizeScheme().toString()) }
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -276,12 +288,18 @@ class MainActivity : Activity() {
         if (uri.scheme != "http" && uri.scheme != "https") return
         runOnUiThread {
             try {
-                if (chooser || (usePref && chooserOn)) pickBrowser(uri)
+                // when KlickDock is the phone's browser a plain open would come straight back here, so the others are listed
+                if (chooser || (usePref && chooserOn) || wouldComeBack(uri)) pickBrowser(uri)
                 else startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (e: Exception) {
                 toast("No browser found")
             }
         }
+    }
+
+    private fun wouldComeBack(uri: Uri): Boolean {
+        val to = packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        return to == packageName || to == "android"
     }
 
     /** Lists the browsers on the device ourselves. Android 12 and later only show the default browser in its own "Open with" list. */

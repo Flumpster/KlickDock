@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android's own backup keeps the library, which can bring the links back after a reinstall. Signed-in sites and what they stored are left out.
+<!-- Android's own backup keeps the library, which can bring the links back after a reinstall. Signed-in sites, what they stored and browsing history are left out.
      Local Storage stays in, because the library lives there. -->
 <data-extraction-rules>
     <cloud-backup>
@@ -13,5 +13,6 @@
         <exclude domain="root" path="app_webview/Default/Web Data-journal" />
         <exclude domain="root" path="app_webview/Default/blob_storage" />
         <exclude domain="sharedpref" path="querylog.xml" />
+        <exclude domain="sharedpref" path="history.xml" />
     </cloud-backup>
 </data-extraction-rules>

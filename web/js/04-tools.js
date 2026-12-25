@@ -162,6 +162,7 @@ function mergeImport(data, replace){
   // the file's folder ids are cleaned the same way as the links' so they still match
   data.folders = data.folders.map(f => { const id = safeId(f.id); return { ...f, id, parent: up.get(id) || null }; });
   const before = JSON.stringify({ links: db.links, folders: db.folders });
+  const order = db.folders.map(f => f.id);
   if (replace) { db.links = db.links.filter(isPrivLink); db.folders = db.folders.filter(f => f.id === PRIV); }
   // a backup with its own folder order keeps it
   if (!replace && data.own && data.settings && data.settings.folderMine && !db.settings.folderMine) { db.folders = folderTree().map(x => x.f); db.settings.folderMine = true; }
@@ -200,7 +201,14 @@ function mergeImport(data, replace){
   });
   if (replace && data.own && data.settings) db.settings = { ...DEFAULTS, ...data.settings };
   persist(); render();
-  return { added, skipped, undo: undoer(before) };
+  const back = undoer(before);
+  // a Replace can list the same folders in another order, so Undo puts yours back as well
+  const undo = () => {
+    if (back() === false || !replace) return;
+    const at = new Map(order.map((id, i) => [id, i])), place = f => at.has(f.id) ? at.get(f.id) : order.length;
+    db.folders.sort((a, b) => place(a) - place(b));
+  };
+  return { added, skipped, undo };
 }
 function importDialog(){
   const m = modal({ title: "Import bookmarks", body:

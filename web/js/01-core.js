@@ -308,11 +308,11 @@ const hasTag = (l, t) => l.tags.some(x => x.toLowerCase() === String(t).toLowerC
 function findByUrl(url){ const k = normKey(url); return db.links.find(l => normKey(l.url) === k); }
 
 // Undo for bigger changes: keeps the data from before and puts it back.
-// Deleted links wait in the trash (the last 200) until they are restored or deleted for good. The private folder's links never go there.
+// Deleted links wait in the trash (the last 1,000) until they are restored or deleted for good. The private folder's links never go there.
 function trashLinks(list){
   const t = (list || []).filter(l => l && !isPrivLink(l)).map(l => ({ at: Date.now(), l }));
   if (!t.length) return;
-  db.trash = t.concat(db.trash || []).slice(0, 200);
+  db.trash = t.concat(db.trash || []).slice(0, 1000);
 }
 function withUndo(label, fn){
   const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] });
@@ -360,7 +360,7 @@ function undoer(before){
     db.links = shut ? all.filter(l => !isPrivLink(l)) : all;
     db.folders = put(db.folders, F);
     if (!privOpen) db.folders = db.folders.filter(f => f.id !== PRIV);
-    if (T) db.trash = put(db.trash || [], T).slice(0, 200);
+    if (T) db.trash = put(db.trash || [], T).slice(0, 1000);
     return true;
   };
 }

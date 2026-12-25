@@ -272,7 +272,7 @@ function tileHtml(l){
 function dayLabel(t){ try { return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }); } catch (e) { return ""; } }
 function renderTrash(){
   const T = (db.trash || []).slice().sort((a, b) => b.at - a.at);
-  let h = '<div class="head thead"><div><h1>Trash</h1><div class="sub">' + (T.length ? plural(T.length, "link") + ', the last 200 deleted links are kept' : "Nothing deleted") + '</div></div><div class="grow"></div>';
+  let h = '<div class="head thead"><div><h1>Trash</h1><div class="sub">' + (T.length ? plural(T.length, "link") + ', the last 1,000 deleted links are kept' : "Nothing deleted") + '</div></div><div class="grow"></div>';
   if (T.length) h += '<button class="btn openall" data-tact="restoreAll">' + IC.refresh + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Delete all</button>';
   h += '</div><div id="clipHost"></div>';
   if (!T.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links you delete wait here until you restore them or delete them for good.</p></div>';
