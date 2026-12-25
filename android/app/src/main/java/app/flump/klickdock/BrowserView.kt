@@ -887,45 +887,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         })
     }
 
-    /** The tab an image search was opened in for the library's edit window. Pictures held while it is set can be handed back. */
-    private var pickTab: Tab? = null
-
-    fun pickPicture(words: String, privately: Boolean) {
-        if (privately && !privateSupported()) { act.toast("Private mode needs a newer Android System WebView"); return }
-        if (privately) { if (!priv) enterPrivate() } else if (priv) switchMode(false)
-        if (tabs.size >= maxTabs) { act.toast("Too many tabs open. Close a few first."); return }
-        val q = Uri.encode(words)
-        val url = when (curEngine().key) {
-            "google" -> "https://www.google.com/search?udm=2&q=$q"
-            "bing" -> "https://www.bing.com/images/search?q=$q"
-            "brave" -> "https://search.brave.com/images?q=$q"
-            "startpage" -> "https://www.startpage.com/do/search?cat=images&q=$q"
-            else -> "https://duckduckgo.com/?iax=images&ia=images&q=$q"
-        }
-        val t = addTab(url, true)
-        show()
-        select(t)
-        pickTab = t
-        act.toast("Press and hold a picture to use it")
-    }
-
-    /** Fetches the held picture, closes the search tab and goes back to the edit window with it. */
-    private fun usePicture(kind: String, img: String) {
-        val from = pickTab ?: return
-        fun hand(data: String) {
-            if (pickTab !== from) return
-            pickTab = null
-            closeTabNow(from, true)
-            if (visibility == View.VISIBLE) hide()
-            act.js("try{KD.picked(" + org.json.JSONObject.quote(kind) + "," + org.json.JSONObject.quote(data) + ")}catch(e){}")
-        }
-        if (img.startsWith("data:image/")) { hand(img); return }
-        Thread {
-            val data = JSONObject(Net.image(img)).optString("data")
-            act.runOnUiThread { if (data.isEmpty()) act.toast("That picture wouldn\u2019t download. Try another") else hand(data) }
-        }.start()
-    }
-
     fun show() {
         if (tabs.isEmpty()) newTab()
         visibility = View.VISIBLE
@@ -961,7 +922,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     fun hide() {
-        pickTab = null
         closeFind()
         hideAf()
         hideSuggest()
@@ -3801,11 +3761,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 items.add(MItem("Save to KlickDock") { act.saveToDock(u, "") })
                 items.add(MItem("Read later in KlickDock") { act.saveToDock(u, "", true) })
             }
-        }
-        if (pickTab != null && (img.startsWith("http") || img.startsWith("data:image/"))) {
-            items.clear()
-            items.add(MItem("Use as card picture") { usePicture("pic", img) })
-            items.add(MItem("Use as icon") { usePicture("ico", img) })
         }
         if (img.isNotEmpty()) {
             items.add(MItem("Download image") {

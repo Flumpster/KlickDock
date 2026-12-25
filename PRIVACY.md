@@ -15,9 +15,9 @@ Your links, folders, notes, settings, private folder, browsing history and saved
 - Ad and tracker block lists, downloaded from their publishers
 - GitHub, to check for and download app updates
 - Google's Chrome version list, about once a day when you use the browser, to check that Android System WebView is up to date
-- Your chosen search engine, when you search
+- Your chosen search engine, when you search. Picture searches in Find a picture go to the engine picked in that window
 - Google Translate, when you choose to translate a page
-- Iconify (icons) and Openverse (photos), when you search them from Find a picture. They are sent the words you search for
+- Iconify (icons), when you search them from Find a picture. It is sent the words you search for
 - Your device's speech service, when you use voice search
 - Have I Been Pwned, when you check for exposed passwords. Only the first five characters of a scrambled fingerprint are sent, never the password
 

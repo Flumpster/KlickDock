@@ -1,7 +1,14 @@
 "use strict";
-// ---- finding a card picture or an icon online: the site's own, icon sets, open photos or a web image search ----
+// ---- finding a card picture or an icon online: the site's own, icon sets, a search engine's pictures ----
 const FIND_SETS = "logos,skill-icons,devicon,fluent-emoji-flat,flat-color-icons";   // the colourful sets
-let findWaiting = null;   // the window that is waiting for a picture picked in the browser
+let findNow = null;   // the window that is open, which hears what was tapped in the results
+const FIND_PICS = {   // each engine's picture results
+  ddg: "https://duckduckgo.com/?iax=images&ia=images&q=",
+  brave: "https://search.brave.com/images?q=",
+  google: "https://www.google.com/search?udm=2&q=",
+  bing: "https://www.bing.com/images/search?q=",
+  startpage: "https://www.startpage.com/do/search?cat=images&q="
+};
 
 async function fpJson(url){
   const r = await fetch(url, { referrerPolicy: "no-referrer" });
@@ -29,35 +36,31 @@ function openFinder(o){
   const parts = host.split("."), name = parts.length > 2 && parts[parts.length - 2].length <= 3 ? parts[parts.length - 3] : parts.length > 1 ? parts[parts.length - 2] : host;
   const title = String(o.title || "").split(/\s[-–—|·:]\s/)[0].trim() || name;
   // a private link's name is never filled in, so nothing about it is sent anywhere unasked
-  const words = o.priv ? { main: "", photos: "", web: "" } : { main: name, photos: title, web: title + (o.kind === "ico" ? " logo" : "") };
-  const tabs = [["main", "Site & icons"], ["photos", "Photos"], ["web", "Web"]];
-  let tab = "main", chosen = null, run = 0, siteFound = null, busy = false;
-  // it opens over the edit window, so it takes that window's height and the edges stay where they were
-  const under = modals.length ? modals[modals.length - 1].el.querySelector(".sheet").offsetHeight : 0;
+  const words = o.priv ? { main: "", web: "" } : { main: name, web: title + (o.kind === "ico" ? " logo" : "") };
+  const tabs = [["web", "Search"], ["main", "Site & icons"]];
+  let tab = "web", chosen = null, run = 0, siteFound = null, busy = false;
+  let eng = FIND_PICS[db.settings.picEngine] ? db.settings.picEngine : FIND_PICS[db.settings.engine] ? db.settings.engine : "ddg";
+  let shownUrl = "", tapped = null, menu = null, placed = "";
   const m = modal({ title: "Find a picture", sticky: true, over: true, icon: IC.search,
     body: '<div class="seg full txt" id="fpTabs">' + tabs.map(([k, n]) => '<button type="button" data-t="' + k + '">' + n + '</button>').join("") + '</div>' +
-      '<form class="fp-bar" id="fpBar"><input class="field" id="fpQ" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Search words"><button class="btn" type="submit" aria-label="Search">' + IC.search + '</button></form>' +
+      '<form class="fp-bar" id="fpBar"><button class="btn fp-eng" id="fpEng" type="button" aria-haspopup="menu"></button><input class="field" id="fpQ" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Search words"><button class="btn" type="submit" aria-label="Search">' + IC.search + '</button></form>' +
       '<div class="fp-out" id="fpOut"></div>',
-    actions: [{ label: "Use as card picture", cls: o.kind === "pic" ? "pri" : "", id: "fpPic", keep: true, fn: () => use("pic") }, { label: "Use as icon", cls: o.kind === "ico" ? "pri" : "", id: "fpIco", keep: true, fn: () => use("ico") }, { label: "Search the web", icon: IC.search, cls: "pri", id: "fpGo", keep: true, fn: () => { webGo(); return false; } }],
-    onClose: () => { if (findWaiting === m) findWaiting = null; grow.disconnect(); } });
-  // the window keeps one height on every tab. It grows when results need the room and stays that size
-  const sheet = m.el.querySelector(".sheet"); sheet.classList.add("fp-sheet");
-  let tall = 0;
-  const hold = h => { if (h > tall) { tall = h; sheet.style.minHeight = "min(" + h + "px, 92dvh)"; } };
-  hold(under);
-  const grow = new ResizeObserver(() => hold(sheet.offsetHeight));
-  grow.observe(sheet);
+    actions: [{ label: "Use as card picture", cls: o.kind === "pic" ? "pri" : "", id: "fpPic", keep: true, fn: () => use("pic") }, { label: "Use as icon", cls: o.kind === "ico" ? "pri" : "", id: "fpIco", keep: true, fn: () => use("ico") }],
+    onClose: () => { if (findNow === ctl) findNow = null; nat("findClose"); } });
+  m.el.querySelector(".sheet").classList.add("fp-sheet");   // one tall size on both tabs, so it never jumps
   const q = s => m.body.querySelector(s), out = q("#fpOut"), bar = q("#fpBar"), input = q("#fpQ");
   const lock = () => { const off = !chosen || busy; m.foot.querySelectorAll("#fpPic, #fpIco").forEach(b => { b.disabled = off; }); };
   const say = (t, into = out) => { into.innerHTML = '<p class="muted fp-say">' + esc(t) + '</p>'; };
   // each result: { show: thumbnail, get(): data URL, label }
   function group(into, heading, items, cls){
     if (!items.length) return;
-    if (heading) { const h = document.createElement("div"); h.className = "fp-h"; h.textContent = heading; into.appendChild(h); }
+    const h = heading ? document.createElement("div") : null;
+    if (h) { h.className = "fp-h"; h.textContent = heading; into.appendChild(h); }
     const g = document.createElement("div"); g.className = "fp-grid " + cls;
     items.forEach(it => {
       const b = document.createElement("button"); b.type = "button"; b.className = "fp-it";
-      const im = document.createElement("img"); im.alt = it.label || "Picture"; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; im.onerror = () => { b.remove(); }; im.src = it.show;
+      const im = document.createElement("img"); im.alt = it.label || "Picture"; im.loading = "lazy"; im.referrerPolicy = "no-referrer"; // a picture that won't load goes, and takes its heading with it if it was the only one
+      im.onerror = () => { const row = b.parentElement; b.remove(); if (row && !row.children.length) { if (h) h.remove(); row.remove(); } }; im.src = it.show;
       b.appendChild(im);
       if (it.label) { const s = document.createElement("small"); s.textContent = it.label; b.appendChild(s); }
       b.onclick = () => { chosen = it; out.querySelectorAll(".fp-it").forEach(x => x.classList.toggle("on", x === b)); lock(); };
@@ -98,61 +101,76 @@ function openFinder(o){
     };
     await Promise.all([site(), library()]);
   }
-  // photos come from a free library that hands out 20 at a time, so three pages are asked for together
-  const photoPage = (word, page) => fpJson("https://api.openverse.org/v1/images/?page_size=20&mature=false&page=" + page + "&q=" + encodeURIComponent(word));
-  const photo = x => ({ show: x.thumbnail, label: [x.creator, String(x.license || "").toUpperCase()].filter(Boolean).join(", "), get: async () => (await fpFetch(x.url)) || fpFetch(x.thumbnail) });
-  async function loadPhotos(mine, word){
-    let page = 0, last = 12, grid = null, loading = false;   // it stops at page 12 without an account
-    const more = document.createElement("p"); more.className = "muted fp-say fp-more"; more.textContent = "Loading more…";
-    const near = () => m.body.scrollHeight - m.body.scrollTop - m.body.clientHeight < 400;
-    const next = async () => {
-      if (loading || mine !== run || page >= last) return;
-      loading = true;
-      if (grid) out.appendChild(more);
-      const got = await Promise.allSettled([1, 2, 3].filter(n => page + n <= last).map(n => photoPage(word, page + n)));
-      if (mine !== run) return;
-      const list = []; let failed = false;
-      // pages are kept in order, so one that didn't answer is asked for again on the next scroll
-      for (const g of got) {
-        if (g.status !== "fulfilled") { failed = true; break; }
-        page++; last = Math.min(last, g.value.page_count || 0);
-        list.push(...(g.value.results || []).filter(x => x.url && x.thumbnail).map(photo));
-      }
-      more.remove(); loading = false;
-      if (list.length) {
-        if (!grid) out.innerHTML = "";
-        const part = document.createElement("div"); group(part, "", list, "wide");
-        if (grid) grid.append(...part.firstChild.children); else { grid = part.firstChild; out.appendChild(grid); }
-      } else if (!grid) { say(failed ? "That search didn’t answer. Try again in a moment." : "No photos found. Try other words."); return; }
-      if (!failed && near()) setTimeout(next, 0);
-    };
-    m.body.onscroll = () => { if (near()) next(); };
-    say("Searching…");
-    await next();
+  // ---- the Search tab: the engine's own picture page, drawn by the app over this box ----
+  const box = () => out.querySelector(".fp-web");
+  const note = t => { const b = box(); if (b) b.innerHTML = '<p class="muted fp-say">' + esc(t) + '</p>'; };
+  function loadWeb(word){
+    out.innerHTML = '<div class="fp-web"></div>';
+    if (!word) { note("Type what to look for, then search."); return; }
+    if (!NATIVE || typeof Android.findOpen !== "function") { note(ENGINES[eng][0] + "’s pictures show here in the app."); return; }
+    const url = FIND_PICS[eng] + encodeURIComponent(word);
+    if (url !== shownUrl) {
+      const accent = getComputedStyle(m.el.querySelector(".sheet")).getPropertyValue("--accent").trim();
+      if (!nat("findOpen", url, !!o.priv, accent)) { note("Searching from a private link needs a newer Android System WebView."); return; }
+      shownUrl = url; tapped = null; placed = "";
+    }
+    chosen = tapped; lock();
   }
+  // the app is told where the box is, and to hide the results whenever something else is on top of it
+  function place(){
+    if (m.closed) return;
+    let at = null;
+    const b = tab === "web" && shownUrl && !menu ? box() : null;
+    if (b) {
+      const r = b.getBoundingClientRect(), t = document.querySelector("#toasts .toast");
+      const low = t ? Math.min(r.bottom, t.getBoundingClientRect().top - 6) : r.bottom;
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + 20);
+      if (r.width > 50 && low - r.top > 50 && top && b.contains(top)) at = [r.left, r.top, r.width, low - r.top, innerWidth];
+    }
+    const key = String(at);
+    if (key !== placed) { placed = key; if (at) nat("findPlace", ...at); else nat("findHide"); }
+    requestAnimationFrame(place);
+  }
+  // ---- the engine button and its list ----
+  const engBtn = q("#fpEng");
+  const engShow = () => { engBtn.innerHTML = engIcon(eng) + IC.chev; engBtn.setAttribute("aria-label", "Search engine: " + ENGINES[eng][0]); };
+  function shutMenu(){ if (menu) { menu.remove(); menu = null; } }
+  async function openMenu(){
+    if (menu) { shutMenu(); return; }
+    // the results are drawn on top of the page, so a picture of them stands in while the list is open
+    const b = box();
+    if (b && placed && placed !== "null") {
+      const shot = await new Promise(res => { ctl.shot = res; nat("findShot"); setTimeout(() => res(""), 400); });
+      if (m.closed || menu) return;
+      if (shot) b.innerHTML = '<img class="fp-shot" alt="" src="' + shot + '">';
+    }
+    menu = document.createElement("div"); menu.className = "fp-menu"; menu.setAttribute("role", "menu");
+    Object.keys(FIND_PICS).forEach(k => {
+      const i = document.createElement("button"); i.type = "button"; i.setAttribute("role", "menuitem");
+      i.className = k === eng ? "on" : "";
+      i.innerHTML = engIcon(k) + "<span>" + esc(ENGINES[k][0]) + "</span>";
+      i.onclick = () => {
+        shutMenu(); if (k === eng) return;
+        eng = k; db.settings.picEngine = k; persist(); engShow(); load();
+      };
+      menu.appendChild(i);
+    });
+    bar.appendChild(menu);
+  }
+  engBtn.onclick = openMenu;
+  m.el.addEventListener("click", e => { if (menu && !e.target.closest("#fpEng, .fp-menu")) shutMenu(); });
   async function load(){
     const mine = ++run, at = tab, word = input.value.trim();
-    chosen = null; lock(); out.innerHTML = ""; m.body.onscroll = null;
+    chosen = null; lock(); out.innerHTML = "";
     if (at === "main") await loadMain(mine, word);
-    else if (at === "web") say("Opens an image search in KlickDock’s browser. Press and hold a picture, then pick how to use it.");
-    else {
-      if (!word) { say("Type what to look for, then search."); return; }
-      await loadPhotos(mine, word);
-    }
-  }
-  function webGo(){
-    const w = input.value.trim(); if (!w) { toast("Type what to look for"); return; }
-    if (!NATIVE || typeof Android.pickPicture !== "function") { openExternal("https://duckduckgo.com/?iax=images&ia=images&q=" + encodeURIComponent(w)); return; }
-    findWaiting = m; nat("pickPicture", w, !!o.priv);
+    else loadWeb(word);
   }
   function show(k){
     if (tab !== k) words[tab] = input.value;
     tab = k;
     q("#fpTabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === k));
     input.value = words[k] || "";
-    m.foot.querySelectorAll("#fpPic, #fpIco").forEach(b => { b.hidden = k === "web"; });
-    m.foot.querySelector("#fpGo").hidden = k !== "web";
-    bar.querySelector("button").hidden = k === "web";
+    shutMenu(); engBtn.hidden = k !== "web";
     load();
   }
   async function use(kind){
@@ -166,15 +184,17 @@ function openFinder(o){
     m.close(); o.done(kind, data);
     return false;
   }
-  m.use = (kind, data) => { m.close(); o.done(kind, data); };
+  // a picture tapped in the results. The full one is tried first, then the small one that was on screen
+  const ctl = findNow = {
+    shot: null,
+    sel(src, small){
+      if (m.closed || tab !== "web") return;
+      const get = async u => /^data:image\//.test(u) ? u : u ? fpFetch(u) : "";
+      tapped = chosen = { get: async () => (await get(src)) || get(small) }; lock();
+    }
+  };
   q("#fpTabs").onclick = e => { const b = e.target.closest("button"); if (b) show(b.dataset.t); };
-  bar.onsubmit = e => { e.preventDefault(); input.blur(); if (tab === "web") webGo(); else load(); };
-  show(tab);
+  bar.onsubmit = e => { e.preventDefault(); input.blur(); shutMenu(); load(); };
+  engShow(); show(tab); place();
   return m;
-}
-// the browser hands back the picture that was held and picked
-function findPicked(kind, data){
-  const m = findWaiting; findWaiting = null;
-  if (!m || m.closed || !/^data:image\//.test(data)) { toast("The edit window was closed, so the picture wasn’t used"); return; }
-  m.use(kind === "ico" ? "ico" : "pic", data);
 }

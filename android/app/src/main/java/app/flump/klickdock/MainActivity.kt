@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var root: FrameLayout
     private lateinit var browser: BrowserView
+    private lateinit var picSearch: PicSearch
     private lateinit var updater: Updater
     private val drive by lazy { DriveAuth(this) { id, json -> reply(id, json) } }
     private val pool = Executors.newFixedThreadPool(6)
@@ -143,6 +144,7 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this)
         root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        picSearch = PicSearch(this, root, web)   // goes in under the browser, so the browser covers it
         browser = BrowserView(this)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
@@ -484,6 +486,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (browser.isOpen) { browser.handleBack(); return }
+        if (picSearch.goBack()) return
         // The library gets the first go: it closes a dialog, the selection or a search. Otherwise the app goes to the background.
         web.evaluateJavascript("(function(){try{return window.__onBack?window.__onBack():false}catch(e){return false}})()") { r ->
             if (r != "true") moveTaskToBack(true)
@@ -528,6 +531,7 @@ class MainActivity : Activity() {
         updater.destroy()
         probe.destroy()
         browser.destroy()
+        picSearch.close()
         root.removeAllViews()
         web.destroy()
         super.onDestroy()
@@ -1042,8 +1046,25 @@ class MainActivity : Activity() {
             pool.execute { reply(id, Net.pictures(url)) }
         }
 
+        // the picture results shown inside the Find a picture window
         @JavascriptInterface
-        fun pickPicture(words: String, privately: Boolean) { runOnUiThread { browser.pickPicture(words, privately) } }
+        fun findOpen(url: String, privately: Boolean, accent: String): Boolean {
+            if (privately && !picSearch.privateSupported()) return false
+            runOnUiThread { picSearch.open(url, privately, accent) }
+            return true
+        }
+
+        @JavascriptInterface
+        fun findPlace(x: Double, y: Double, w: Double, h: Double, viewport: Double) { runOnUiThread { picSearch.place(x, y, w, h, viewport) } }
+
+        @JavascriptInterface
+        fun findHide() { runOnUiThread { picSearch.hide() } }
+
+        @JavascriptInterface
+        fun findClose() { runOnUiThread { picSearch.close() } }
+
+        @JavascriptInterface
+        fun findShot() { runOnUiThread { picSearch.shot() } }
 
         @JavascriptInterface
         fun setLock(policy: String) {

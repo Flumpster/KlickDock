@@ -12,6 +12,7 @@ function lsSet(k, v){ try { localStorage.setItem(k, v); return true; } catch (e)
 // ---- icons (24px line icons) ----
 const svg = p => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
 const IC = {
+  chev: svg('<path d="M6 9l6 6 6-6"/>'),
   search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),

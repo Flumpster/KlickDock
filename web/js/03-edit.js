@@ -36,7 +36,8 @@ function quickSave(url, title, folder, later){
 }
 // Called by the built-in browser's "Save to KlickDock" button.
 window.KD = {
-  picked(kind, data){ findPicked(kind, data); },
+  findSel(src, small){ if (findNow) findNow.sel(src, small); },
+  findShot(data){ if (findNow && findNow.shot) findNow.shot(data); },
   editLink(id){ const l = byId(id); if (l) openEditor(l); },
   unpinLink(id){ const l = byId(id); if (l) { l.pin = false; persist(); render(); } },
   deleteLink(id){ const l = byId(id); if (l) { trashLinks([l]); db.links = db.links.filter(x => x.id !== id); persist(); render(); } },

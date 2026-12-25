@@ -1512,13 +1512,25 @@ button:not(:disabled):active, [role="button"]:active { background-image: linear-
 /* ---------- find a picture online ---------- */
 .picrow .icobox { align-self: flex-start; width: 154px; height: 154px; min-width: 0; }
 @media (min-width: 600px) { #layer .modal .sheet:has(.picrow), #layer .modal .sheet.fp-sheet { max-width: 544px; } }
-.sheet.fp-sheet { min-height: min(600px, 88vh); min-height: min(600px, 88dvh); }
-.fp-bar { display: flex; gap: 8px; margin-top: 10px; }
+#layer .modal .sheet.fp-sheet { height: min(760px, 92vh); height: min(760px, 92dvh); max-height: 92vh; max-height: 92dvh; }
+.fp-sheet .sh-body { display: flex; flex-direction: column; }
+.fp-sheet .sh-body > * { flex: none; }
+.fp-bar { display: flex; gap: 8px; margin-top: 10px; position: relative; }
 .fp-bar .field { flex: 1; min-width: 0; }
-.fp-bar .btn { flex: none; padding: 0 14px; }
+.fp-bar .btn { flex: none; padding: 0 14px; height: auto; align-self: stretch; }
+.fp-bar .btn.fp-eng { gap: 4px; padding: 0 8px 0 10px; }
+.fp-bar .btn.fp-eng[hidden] { display: none; }
+.fp-eng img { width: 24px; height: 24px; border-radius: 6px; }
+.fp-eng svg { width: 14px; height: 14px; color: var(--muted); }
+.fp-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; min-width: 220px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); animation: up .14s ease-out; }
+.fp-menu button { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 11px; font-weight: 600; text-align: left; border: 1.5px solid transparent; }
+.fp-menu button.on { border-color: var(--accent); background: var(--accent-soft); }
+.fp-menu img { width: 24px; height: 24px; border-radius: 6px; flex: none; }
+.fp-sheet .sh-body > .fp-out:has(.fp-web) { flex: 1 1 0; min-height: 220px; display: flex; }
+.fp-web { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; text-align: center; }
+.fp-shot { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .fp-out { margin-top: 10px; }
 .fp-say { margin: 14px 2px; }
-.fp-more { text-align: center; }
 .fp-h { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 10px 0 6px; }
 .fp-grid { display: grid; gap: 8px; }
 .fp-grid.small { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); }
