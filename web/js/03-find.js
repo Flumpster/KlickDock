@@ -45,7 +45,8 @@ function openFinder(o){
     body: '<div class="seg full txt" id="fpTabs">' + tabs.map(([k, n]) => '<button type="button" data-t="' + k + '">' + n + '</button>').join("") + '</div>' +
       '<form class="fp-bar" id="fpBar"><button class="btn fp-eng" id="fpEng" type="button" aria-haspopup="menu"></button><input class="field" id="fpQ" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Search words"><button class="btn" type="submit" aria-label="Search">' + IC.search + '</button></form>' +
       '<div class="fp-out" id="fpOut"></div>',
-    actions: [{ label: "Use as card picture", cls: o.kind === "pic" ? "pri" : "", id: "fpPic", keep: true, fn: () => use("pic") }, { label: "Use as icon", cls: o.kind === "ico" ? "pri" : "", id: "fpIco", keep: true, fn: () => use("ico") }],
+    // the one being edited always sits on the right
+    actions: (o.kind === "pic" ? ["ico", "pic"] : ["pic", "ico"]).map(k => ({ label: k === "pic" ? "Use as card picture" : "Use as icon", cls: o.kind === k ? "pri" : "", id: k === "pic" ? "fpPic" : "fpIco", keep: true, fn: () => use(k) })),
     onClose: () => { if (findNow === ctl) findNow = null; nat("findClose"); } });
   m.el.querySelector(".sheet").classList.add("fp-sheet");   // one tall size on both tabs, so it never jumps
   const q = s => m.body.querySelector(s), out = q("#fpOut"), bar = q("#fpBar"), input = q("#fpQ");
