@@ -111,7 +111,7 @@ function openFinder(o){
     const url = FIND_PICS[eng] + encodeURIComponent(word);
     if (url !== shownUrl) {
       const accent = getComputedStyle(m.el.querySelector(".sheet")).getPropertyValue("--accent").trim();
-      if (!nat("findOpen", url, !!o.priv, accent)) { note("Searching from a private link needs a newer Android System WebView."); return; }
+      if (!nat("findOpen", url, !!o.priv, accent, o.kind === "pic")) { note("Searching from a private link needs a newer Android System WebView."); return; }
       shownUrl = url; tapped = null; placed = "";
       note("Searching…");   // shows until the app has the pictures ready
     }

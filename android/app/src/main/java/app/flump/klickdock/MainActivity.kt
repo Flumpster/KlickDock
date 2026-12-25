@@ -1048,9 +1048,9 @@ class MainActivity : Activity() {
 
         // the picture results shown inside the Find a picture window
         @JavascriptInterface
-        fun findOpen(url: String, privately: Boolean, accent: String): Boolean {
+        fun findOpen(url: String, privately: Boolean, accent: String, forCard: Boolean): Boolean {
             if (privately && !picSearch.privateSupported()) return false
-            runOnUiThread { picSearch.open(url, privately, accent) }
+            runOnUiThread { picSearch.open(url, privately, accent, forCard) }
             return true
         }
 

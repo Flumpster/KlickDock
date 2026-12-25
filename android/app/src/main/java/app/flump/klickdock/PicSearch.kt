@@ -35,6 +35,7 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
     private var engineHost = ""
     @Volatile private var pageHost = ""
     private var accent = "#4f8cff"
+    @Volatile private var wide = false   // picking a card picture, so tiles take the card's shape, square for an icon
     private var fresh = false   // a new search starts its own history
     private var started = false
     private val main = Handler(Looper.getMainLooper())
@@ -43,7 +44,8 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
 
     fun privateSupported(): Boolean = try { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) } catch (e: Exception) { false }
 
-    fun open(url: String, privately: Boolean, colour: String) {
+    fun open(url: String, privately: Boolean, colour: String, forCard: Boolean) {
+        wide = forCard
         if (!url.startsWith("https://")) return
         if (view != null && priv != privately) close()
         priv = privately
@@ -141,6 +143,9 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
             fun css(): String = browser.pickerCss(pageHost)
 
             @JavascriptInterface
+            fun shape(): String = if (wide) "16/9" else "1"
+
+            @JavascriptInterface
             fun ready() { main.post { if (started) reveal.run() } }
 
             @JavascriptInterface
@@ -201,7 +206,7 @@ if(!box){box=document.createElement('div');box.id='kd-grid';
 box.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;overflow-y:auto;background:#121212;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:max-content;gap:1.5vw;padding:1.5vw;box-sizing:border-box';
 document.documentElement.appendChild(box)}
 var i=document.createElement('img');i.src=src;if(full)i.setAttribute('data-full',full);i.alt='';
-i.style.cssText='display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:2vw;background:#222';
+i.style.cssText='display:block;width:100%;aspect-ratio:'+kdfp.shape()+';object-fit:cover;border-radius:2vw;background:#222';
 i.onerror=function(){this.remove()};box.appendChild(i);return i}
 function low(){return !box||box.scrollTop+box.clientHeight>box.scrollHeight-box.clientHeight}
 // Bing lists the full size address of each picture, and hands out further ones itself
