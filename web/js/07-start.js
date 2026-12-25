@@ -90,11 +90,12 @@ window.__tabList = list => {
   const box = document.createElement("div"); box.className = "tm-list";
   list.forEach(tab => {
     const saved = tab.url ? findByUrl(tab.url) : null;
-    // the same icon the tab itself shows: a chosen one, else what the browser has, else the saved link's
+    // the same icon the tab itself shows: a chosen one, else what the browser has, else the saved link's.
+    // A letter stands for a site, so a new tab gets the window picture instead
     const src = (saved && saved.ico) || tab.icon || (saved && saved.icon) || "";
     const name = tab.title || (saved && saved.title) || (tab.url ? domain(tab.url) : "New tab");
     const row = document.createElement("div"); row.className = "tm-row" + (tab.cur ? " on" : "");
-    row.innerHTML = '<button class="mi tm-go"><span class="tm-ic">' + (src ? '<img src="' + esc(src) + '" alt="">' : esc(name.charAt(0).toUpperCase())) + '</span><span class="tm-nm">' + esc(name) + '</span></button><button class="tm-x" aria-label="Close tab">' + IC.x + '</button>';
+    row.innerHTML = '<button class="mi tm-go"><span class="tm-ic">' + (src ? '<img src="' + esc(src) + '" alt="">' : /^https?:/i.test(tab.url || "") ? esc(name.charAt(0).toUpperCase()) : IC.tabs) + '</span><span class="tm-nm">' + esc(name) + '</span></button><button class="tm-x" aria-label="Close tab">' + IC.x + '</button>';
     row.querySelector(".tm-go").onclick = () => { m.close(); nat("showTab", tab.id); };
     row.querySelector(".tm-x").onclick = () => { nat("closeTab", tab.id); row.remove(); if (!box.children.length) m.close(); };
     box.appendChild(row);

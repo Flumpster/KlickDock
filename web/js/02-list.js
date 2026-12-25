@@ -793,16 +793,20 @@ function kzApply(){
   const r = document.documentElement.style, set = (k, v) => v ? r.setProperty(k, v) : r.removeProperty(k);
   const own = kzSize[layoutKey()] || {};
   set("--kz-card", own.cards && own.cards + "px");
-  // a pinched launcher keeps its slots at that width, packed from the left, with the icon in step
-  set("--kz-tile", own.grid && own.grid + "px"); set("--kz-tile-max", own.grid && own.grid + "px"); set("--kz-tk", own.grid && kzTk(own.grid));
+  // a pinched launcher keeps that icon size, and its slots share out what is left of the line
+  set("--kz-tile", own.grid && kzSlot(own.grid) + "px"); set("--kz-tk", own.grid && kzTk(own.grid));
 }
 function kzTk(width){ return Math.min(1.75, Math.max(0.78, width / 98)).toFixed(3); }
+// the least room an icon of this size needs. Bigger icons need less spare space round them, so more fit on a line
+function kzSlot(size){ return Math.round(size > 98 ? 98 + (size - 98) * 0.65 : size); }
 function kzGrid(){ return document.querySelector("#content #items.cards, #content #items.grid-tiles") || document.querySelector("#content .cards"); }
 // what a pinch is working on: the grid, how wide a card is now, and the narrowest and widest it can go
 function kzBegin(){
   const grid = kzGrid(); if (!grid) return null;
   const tiles = grid.classList.contains("grid-tiles"), cs = getComputedStyle(grid), gap = parseFloat(cs.columnGap) || 0, w = grid.clientWidth;
-  const cols = cs.gridTemplateColumns.split(" "), start = parseFloat(cols[0]) || 100;
+  const cols = cs.gridTemplateColumns.split(" ");
+  // an icon's slot is stretched to fill the line, so a pinch on icons starts from their size, not the slot's width
+  const start = tiles ? (kzSize[layoutKey()] || {}).grid || 98 : parseFloat(cols[0]) || 100;
   // the limits are sizes that fill a line exactly, so letting go at either end leaves them where they are
   const fill = n => Math.floor((w - gap * (n - 1)) / n) - 1;
   const most = Math.max(1, Math.floor((w + gap) / ((tiles ? 76 : 130) + gap)));
@@ -810,7 +814,9 @@ function kzBegin(){
   const narrowest = tiles ? 76 : fill(most), widest = tiles ? 170 : fill(least);   // icons stay at whatever size they are left at
   return { key: layoutKey(), grid, tiles, gap, w, start, widest, narrowest, size: start, row: cols.length };
 }
-const kzRow = (k, size) => Math.max(1, Math.floor((k.w + k.gap) / (size + k.gap)));
+// at the smallest or largest size the cards are laid out just as they will be left, filling the line
+const kzEnd = (k, size) => size <= k.narrowest + 0.5 || size >= k.widest - 0.5;
+const kzRow = (k, size) => Math.max(1, Math.floor((k.w + k.gap) / ((k.tiles ? kzSlot(size) : size) + k.gap)));
 // gives every card this width. When that changes how many fit on a line, the ones that have to move glide there
 function kzResize(k, size){
   const row = kzRow(k, size), moved = row !== k.row, box = $("content").getBoundingClientRect();
@@ -821,7 +827,8 @@ function kzResize(k, size){
   const was = new Map();
   if (moved) [...k.grid.children].forEach(el => { const r = seen(el); if (r) was.set(el, r); });
   k.size = size; k.row = row;
-  k.grid.style.gridTemplateColumns = "repeat(auto-fill, " + size + "px)";
+  k.grid.style.gridTemplateColumns = k.tiles ? "repeat(auto-fill, minmax(" + kzSlot(size) + "px, 1fr))"
+    : kzEnd(k, size) ? "repeat(auto-fill, minmax(" + size + "px, 1fr))" : "repeat(auto-fill, " + size + "px)";
   if (k.tiles) k.grid.style.setProperty("--kz-tk", kzTk(size));   // pinned keeps its own size
   if (held && $("content").scrollTop > 0) $("content").scrollBy({ top: held.getBoundingClientRect().top - top, behavior: "instant" });
   if (!was.size || !document.body.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -831,22 +838,28 @@ function kzResize(k, size){
     if (Math.abs(dx) > 8 || Math.abs(dy) > 8) el.animate([{ transform: "translate(" + dx + "px," + dy + "px)" }, { transform: "none" }], { duration: 230, easing: "cubic-bezier(.25,.8,.25,1)", id: "kz" });
   });
 }
-// the fingers are up: the cards ease to the size that fills the line, and that is what is kept
+// the fingers are up: cards ease to the size that fills the line, and that is what is kept.
+// Icon slots already fill the line all through the pinch, so their size is just kept
 function kzSettle(k, done){
-  const most = kzRow(k, k.narrowest), least = Math.min(most, kzRow(k, k.widest));
-  const n = Math.min(most, Math.max(least, Math.round((k.w + k.gap) / (k.size + k.gap))));
-  const from = k.size, end = k.tiles ? Math.round(from) : Math.floor((k.w - k.gap * (n - 1)) / n) - 1, began = performance.now();
-  const step = now => {
-    const t = Math.min(1, Math.max(0, (now - began) / 180)), size = from + (end - from) * (1 - Math.pow(1 - t, 3));
-    if (!k.grid.isConnected) { done(); return; }
-    kzResize(k, size);
-    if (t < 1) { requestAnimationFrame(step); return; }
+  const keep = end => {
     (kzSize[k.key] = kzSize[k.key] || {})[k.tiles ? "grid" : "cards"] = end;
     k.grid.style.gridTemplateColumns = "";
     k.grid.style.removeProperty("--kz-tk");
     kzApply();
     kzStore();
     done();
+  };
+  if (k.tiles) { keep(Math.floor(k.size)); return; }
+  if (kzEnd(k, k.size)) { keep(Math.round(k.size <= k.narrowest + 0.5 ? k.narrowest : k.widest)); return; }
+  const most = kzRow(k, k.narrowest), least = Math.min(most, kzRow(k, k.widest));
+  const n = Math.min(most, Math.max(least, Math.round((k.w + k.gap) / (k.size + k.gap))));
+  const from = k.size, full = (k.w - k.gap * (n - 1)) / n, end = Math.floor(full) - 1, began = performance.now();
+  const step = now => {
+    const t = Math.min(1, Math.max(0, (now - began) / 180)), size = from + (full - 0.02 - from) * (1 - Math.pow(1 - t, 3));
+    if (!k.grid.isConnected) { done(); return; }
+    kzResize(k, size);
+    if (t < 1) { requestAnimationFrame(step); return; }
+    keep(end);
   };
   requestAnimationFrame(step);
 }
@@ -856,13 +869,17 @@ function initPinch(){
   const c = $("content");
   let pin = null, two = false, settling = false, ended = 0;
   const apart = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  const draw = () => { if (!pin) return; pin.raf = 0; if (pin.k.grid.isConnected) kzResize(pin.k, pin.want); };
+  // at the smallest or largest size nothing is touched, so nothing can shift
+  const draw = () => { if (!pin) return; pin.raf = 0;
+    const off = Math.abs(pin.want - pin.k.size);
+    if (pin.k.grid.isConnected && (off >= 2.5 || pin.changed && off && kzEnd(pin.k, pin.want))) { pin.changed = true; kzResize(pin.k, pin.want); } };
   const lift = e => {
     // only the lift that ends a pinch holds taps back. An ordinary tap must go through
     if (two) { ended = Date.now(); if (!e.touches.length) two = false; }
     if (!pin || e.touches.length >= 2) return;
     const p = pin; pin = null; settling = true;
     cancelAnimationFrame(p.raf);
+    if (!p.changed) { settling = false; c.style.overflowAnchor = ""; return; }
     kzSettle(p.k, () => { settling = false; c.style.overflowAnchor = ""; });
   };
   c.addEventListener("touchstart", e => {
