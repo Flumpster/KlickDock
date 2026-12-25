@@ -210,7 +210,7 @@ Tap the **+** button (or share a link to KlickDock from any app), and the link i
 - Pages on your own network (such as a router or a PS5 web page) work too.
 
 ### Privacy and security
-The **Shield** in the browser menu shows what has been blocked on the page, this week and in total, and holds the switches. Only numbers are kept, never what you visited.
+The **Shield** in the browser menu shows what has been blocked on the page, this week and in total, and holds the switches. It keeps totals, and for a week the site names behind its busiest lists. Clearing your browsing history removes the names, and private tabs are never counted in them.
 - **HTTPS-only mode** opens plain http pages over https. If a site can't do it you get a page with **Continue over http**. Addresses on your own network are left alone.
 - **Tracking parameters** such as `utm_` and `fbclid` are taken out of addresses, and out of links you copy or share.
 - **Clear browsing data** wipes cookies and site data, the cache and history in one go.
@@ -277,7 +277,7 @@ Grab the latest build from the **[Releases page](../../releases/latest)**.
 
 - Your links, folders and settings are stored on your own device. Nothing is sent anywhere except the pages you ask it to open or check, the text of a page you ask to translate, and your locked library if you turn on sync. See [PRIVACY.md](PRIVACY.md).
 - Previews, link checks and updates go straight from your device to the sites and to GitHub. The ad filter lists come from the uBlock Origin and EasyList sites. The Shield counters stay on your device.
-- The Private folder is a lock on the screen, not encryption, and it is not kept in normal backups, so use an encrypted backup if you want it saved.
+- The Private folder is encrypted with a key only your device holds and opens with your fingerprint, face or PIN. It can’t be moved by copying the app’s files and it is not kept in normal backups, so use an encrypted backup or sync if you want it saved.
 - The password vault is different. It is encrypted on your device with your master password, and your phone's lock can open it on that device. It goes into encrypted backups and Drive sync only.
 - The app is a native Android shell around a web interface. The built-in browser is made of native Android web views, one per tab, and the pages in it never get access to the app's own data.
 

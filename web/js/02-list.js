@@ -211,9 +211,6 @@ function warmPictures(){
   };
   for (let n = 0; n < 4; n++) next();
 }
-function faviconHtml(l, cls){
-  return l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer">' : "";
-}
 function flagsHtml(l){
   let f = "";
   if (l.pin) f += '<span class="flag pin" title="Pinned">' + IC.pin + '</span>';
@@ -484,15 +481,16 @@ function effectiveMode(l){ return l.openIn !== "default" ? l.openIn : db.setting
 function openLink(l, how){
   how = how || effectiveMode(l);
   if (how === "ask") { openAsk(l); return; }
-  markOpened(l); persist();
+  markOpened(l); persist(1500);   // only a counter, so the page being opened goes first
   if (how === "external") openExternal(l.url); else openInternal(l.url, l.title);
   setTimeout(render, 250);
 }
 function openAsk(l){
-  menuSheet(l.title || domain(l.url), [
+  const m = menuSheet(l.title || domain(l.url), [
     { icon: IC.tabs, label: "Open in KlickDock", fn: () => openLink(l, "internal") },
     { icon: IC.ext, label: "Open in external browser", fn: () => openLink(l, "external") }
   ], l.url);
+  if (isPrivLink(l)) m.shows = () => true;
 }
 function linkMenu(l, btn){
   const m = menuSheet(l.title || domain(l.url), [
@@ -514,6 +512,7 @@ function linkMenu(l, btn){
     (!query && view.t !== "recent" && visibleLinks().length > 1) ? { icon: GRIP, label: "Reorder", fn: () => { if (!reordering) toggleReorder(); } } : null,
     { icon: IC.trash, label: "Delete", danger: true, fn: () => withUndo("Link deleted", () => { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); }) }
   ], l.url, null, btn);
+  if (isPrivLink(l)) m.shows = () => true;
   // the header shows the link's own icon (the chosen one first), its letter if there is none, and the rows get icon tiles
   m.el.classList.add("lt-menu");
   const pic = l.ico || l.icon;

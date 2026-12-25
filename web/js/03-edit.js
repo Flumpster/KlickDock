@@ -4,7 +4,7 @@ function newLink(url, extra){
   return fixLink(Object.assign({ id: uid(), url, added: now(), hue: randomHue() }, extra || {}));
 }
 // Fills in the title, description, preview picture and icon from the page itself (the app does this, the page can't).
-async function enrich(l, force, added){
+async function enrich(l, force, added, quiet){
   if (!NATIVE) return;
   if (!force && l.title && l.icon && (l.img || l.noimg)) return;
   const r = await unbroken(() => ask("fetchMeta", [l.url], null, 30000), r => r && !r.err);
@@ -13,6 +13,7 @@ async function enrich(l, force, added){
   if (r.desc && (force || !l.desc)) l.desc = String(r.desc).slice(0, 600);
   if (r.img && !l.noimg && (force || !l.img)) l.img = String(r.img);
   if (r.icon && (force || !l.icon)) l.icon = String(r.icon);
+  if (quiet) return;
   persist(); render();
   if (added) noteTwin(l, r.final);
 }
@@ -89,6 +90,19 @@ async function readClip(){
   try { if (NATIVE && typeof Android.clipboard === "function") t = String(Android.clipboard() || ""); else if (navigator.clipboard && navigator.clipboard.readText) t = await navigator.clipboard.readText(); } catch (e) {}
   return t;
 }
+// A detailed photo makes an icon too big to keep, so it is packed tighter, then made smaller. See-through parts stay.
+async function icoFit(src){
+  const fits = s => s.length < ICO_MAX - 5000;
+  if (fits(src)) return src;
+  const im = await loadImg(src);
+  for (const [w, mime, q] of [[192, "image/webp", 0.92], [192, "image/webp", 0.8], [144, "image/png"], [112, "image/png"], [96, "image/png"], [64, "image/png"]]) {
+    const c = document.createElement("canvas"); c.width = c.height = w;
+    const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, w, w);
+    const s = c.toDataURL(mime, q);
+    if (s.startsWith("data:" + mime) && fits(s)) return s;
+  }
+  return src;
+}
 function openEditor(link, pre){
   const isNew = !link;
   const d = link ? { ...link, tags: [...link.tags], xf: [...(link.xf || [])] } : { url: (pre && pre.url) || "", title: (pre && pre.title) || "", note: "", tags: [], folder: (pre && pre.folder !== undefined ? pre.folder : view.t === "folder" ? view.id : null), xf: [], pin: view.t === "pinned", later: view.t === "later", openIn: "default", hue: randomHue(), pic: "" };
@@ -97,7 +111,7 @@ function openEditor(link, pre){
     '<div class="fld"><label for="eTitle">Title</label><div class="inline"><input class="field" id="eTitle" autocomplete="off" placeholder="Filled in from the page when left empty" value="' + esc(d.title) + '">' + clipBtns("eTitle") + '</div></div>' +
     '<div class="fld"><span class="lbl">Folders</span><div id="eFolders"></div></div>' +
     '<div class="fld"><label for="eTag">Tags</label><div class="tagwrap"><div class="chips" id="eChips"><input id="eTag" placeholder="Add a tag" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div><div class="sugs" id="eSugs" hidden></div></div></div>' +
-    '<div class="fld"><label for="eNote">Note</label><div class="inline top"><textarea class="field" id="eNote" placeholder="Why you saved it, a login hint, anything">' + esc(d.note) + '</textarea>' + clipBtns("eNote") + '</div></div>' +
+    '<div class="fld"><label for="eNote">Note</label><div class="inline top"><textarea class="field" id="eNote" maxlength="' + NOTE_MAX + '" placeholder="Why you saved it, a login hint, anything">' + esc(d.note) + '</textarea>' + clipBtns("eNote") + '</div></div>' +
     '<div class="fld"><span class="lbl">Open with</span><div class="seg full" id="eOpen">' + [["default", "Default"], ["internal", "KlickDock"], ["external", "External"], ["ask", "Ask"]].map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + (d.openIn === k ? "on" : "") + '">' + n + '</button>').join("") + '</div><span class="hint" id="eOpenHint"></span></div>' +
     '<div class="fld"><span class="lbl">Card picture</span><div class="picrow"><div class="picbox" id="ePicPrev" role="button" tabindex="0"><div class="ph"><span></span></div><img id="ePicCur" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="ePicPick">' + IC.upload + '<span id="ePicPickT">Choose photo</span></button><button class="btn sm pri" type="button" id="ePicFind">' + IC.search + '<span>Find online</span></button>' + (link && NATIVE ? '<button class="btn sm" type="button" id="ePicGet">' + IC.refresh + '<span>Page picture</span></button>' : "") + '<button class="btn sm" type="button" id="ePicEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="ePicDel">' + IC.trash + '<span>Remove</span></button></div></div><input type="file" id="ePicIn" accept="image/*" hidden></div>' +
     '<div class="fld"><span class="lbl">Icon</span><div class="picrow"><div class="icobox" id="eIcoPrev" role="button" tabindex="0"><span class="ltr"></span><img id="eIcoImg" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="eIcoPick">' + IC.upload + '<span id="eIcoPickT">Choose icon</span></button><button class="btn sm pri" type="button" id="eIcoFind">' + IC.search + '<span>Find online</span></button><button class="btn sm" type="button" id="eIcoEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="eIcoDel">' + IC.trash + '<span>Remove</span></button></div></div><div class="muted" style="font-size:13px;margin-top:6px">Shown on pins, tiles and browser tabs</div><input type="file" id="eIcoIn" accept="image/*" hidden></div>' +
@@ -164,13 +178,13 @@ function openEditor(link, pre){
   async function editIco(){
     if (!d.ico) return;
     const r = await openImageEditor({ src: d.ico, ratio: 1, outW: 192, mime: "image/png", title: "Edit icon", clear: true });
-    if (r) { d.ico = r; drawIco(); }
+    if (r) { d.ico = await icoFit(r); drawIco(); }
   }
   q("#eIcoEdit").onclick = editIco;
   icoIn.onchange = async () => {
     const f = icoIn.files && icoIn.files[0]; icoIn.value = ""; if (!f) return;
     // the whole picture goes to the editor, so the part to keep can be chosen
-    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 1, outW: 192, mime: "image/png", title: "Position your icon", clear: true }); if (r) { d.ico = r; drawIco(); } } catch (e) { toast("That file isn’t a picture I can use"); }
+    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 1, outW: 192, mime: "image/png", title: "Position your icon", clear: true }); if (r) { d.ico = await icoFit(r); drawIco(); } } catch (e) { toast("That file isn’t a picture I can use"); }
   };
   titleIn.addEventListener("input", paintCover); urlIn.addEventListener("input", paintCover);
   // a picture found online goes to the editor like one from a file, so the part to keep can be chosen
@@ -179,7 +193,7 @@ function openEditor(link, pre){
       const ico = kind === "ico", src = ico ? data : /^data:image\/(svg|png|gif|x-icon|vnd)/.test(data) ? await fpBack(data) : data;
       const r = await openImageEditor({ src, ratio: ico ? 1 : 16 / 9, outW: ico ? 192 : 720, mime: ico ? "image/png" : "image/jpeg", title: ico ? "Position your icon" : "Position your picture", clear: ico });
       if (!r) return;
-      if (ico) { d.ico = r; drawIco(); } else { d.pic = r; drawPic(); }
+      if (ico) { d.ico = await icoFit(r); drawIco(); } else { d.pic = r; drawPic(); }
     } catch (e) { toast("That picture can’t be opened"); }
   }
   const find = kind => openFinder({ kind, url: cleanUrl(urlIn.value) || d.url || "", title: titleIn.value.trim(), priv: fsel.has(PRIV), done: useFound });
@@ -270,6 +284,8 @@ function openEditor(link, pre){
   const state = () => JSON.stringify([urlIn.value, titleIn.value, q("#eNote").value, d.tags.concat(tagIn.value.trim()).filter(Boolean), [...fsel], !!d.pin, !!d.later, openIn, d.hue, d.pic || "", d.ico || "", noPg]);
   const asOpened = state();
   m.dirty = () => state() !== asOpened;
+  m.link = link || null;
+  m.secret = () => !!(link && isPrivLink(link)) || fsel.has(PRIV);
   function save(){
     takeTags();
     const u = cleanUrl(urlIn.value);
@@ -342,21 +358,6 @@ function pickFolders(title, current){
     bindFChecks(m.body.querySelector("#pfChecks"), sel);
   });
 }
-function pickFolder(title, current){
-  return new Promise(res => {
-    let out;
-    const m = modal({ title, body: '<div class="fld"><label for="pfSel">Folder</label><select class="field" id="pfSel">' + folderOptions(current, true) + '<option value="__new">New folder…</option></select></div>', onClose: () => res(out), cancelValue: undefined,
-      actions: [{ label: "Cancel" }, { label: "Move here", cls: "pri", fn: async mm => {
-        const v = mm.body.querySelector("#pfSel").value;
-        if (v === "__new") {
-          const name = await promptBox("New folder", "Folder name", "", "Create");
-          if (!name) return false;
-          const f = { id: uid(), name: name.slice(0, 80), parent: null }; db.folders.push(f); persist(); out = f.id; mm.close(); return false;
-        }
-        out = v || null;
-      } }] });
-  });
-}
 async function newFolderFlow(parentId){
   const name = await promptBox(parentId ? "New subfolder" : "New folder", "Folder name", "", "Create");
   if (!name) return null;
@@ -392,21 +393,6 @@ async function folderAct(f, what){
     });
   }
 }
-function foldersDialog(){
-  const m = modal({ title: "Folders", body: '<div class="ftree" id="ft"></div>', actions: [{ label: "New folder", cls: "pri", icon: IC.folderPlus, keep: true, fn: async () => { await newFolderFlow(null); draw(); } }, { label: "Done" }] });
-  function draw(){
-    const ft = m.body.querySelector("#ft"), tree = folderTree();
-    if (!tree.length) { ft.innerHTML = '<p class="muted">No folders yet. Folders can sit inside other folders.</p>'; return; }
-    ft.innerHTML = tree.map(({ f, depth }) => '<div class="fr" style="padding-left:' + depth * 18 + 'px" data-f="' + f.id + '"><span style="color:var(--accent)">' + IC.folder + '</span><span class="nm">' + esc(f.name) + '</span><span class="muted" style="font-size:13px">' + db.links.filter(l => l.folder === f.id).length + '</span><button class="icon-btn" data-do="sub" aria-label="New subfolder">' + IC.folderPlus + '</button><button class="icon-btn" data-do="mov" aria-label="Move">' + IC.moveto + '</button><button class="icon-btn" data-do="ren" aria-label="Rename">' + IC.edit + '</button><button class="icon-btn" data-do="del" aria-label="Delete">' + IC.trash + '</button></div>').join("");
-  }
-  draw();
-  m.body.addEventListener("click", async e => {
-    const b = e.target.closest("[data-do]"); if (!b) return;
-    const f = folderById(b.closest("[data-f]").dataset.f); if (!f) return;
-    await folderAct(f, b.dataset.do);
-    draw();
-  });
-}
 
 // ---- private folder: unlock and lock ----
 async function openPrivate(){
@@ -417,22 +403,44 @@ async function openPrivate(){
 }
 function unlockPriv(){
   if (!privOpen) {
-    privOpen = true;
+    privOpen = true; guardRecents();
     if (window.syStamp) setTimeout(syStamp);
     if (!folderById(PRIV)) db.folders.push({ id: PRIV, name: "Private", parent: null });
     const have = new Set(db.links.map(l => l.id));
     loadPriv().forEach(l => { if (!have.has(l.id)) db.links.push(l); });
     if (privBad) setTimeout(() => privBad && modal({ title: "Private folder can’t be opened here", body: '<p class="muted" style="margin:6px 0 8px">The private links were locked by another phone’s key, or before KlickDock was reinstalled, so this phone can’t read them. Nothing has been changed, and nothing you add here is saved yet. Restore an encrypted backup from Backup and restore to bring them back, or start a new empty private folder.</p>', actions: [{ label: "Start new", fn: () => { privBad = false; lsSet(PKEY, ""); toast("New private folder started"); } }, { label: "OK", cls: "pri" }] }), 300);
     db.links.filter(l => isPrivLink(l) && (!l.title || !l.icon)).slice(0, 30).forEach(l => enrich(l));
+    showParked();
   }
   render();
+}
+// Windows that show private links go away when the folder locks. An editor with unsaved typing waits, unseen, and comes back when it opens again.
+let parked = [];
+function hidePrivate(){
+  modals.filter(m => m.shows && m.shows()).reverse().forEach(m => m.close());
+  const i = modals.findIndex(m => m.secret && m.secret()); if (i < 0) return;
+  if (modals[i].dirty && modals[i].dirty()) { parked = modals.splice(i); parked.forEach(m => m.el.remove()); }
+  else modals.slice(i).reverse().forEach(m => m.close());
+}
+function showParked(){
+  const list = parked; parked = []; if (!list.length) return;
+  const l = list[0].link;
+  if (l) {
+    // the editor holds the link as it was before the lock, so that one takes its place in the list again
+    const i = db.links.findIndex(x => x.id === l.id);
+    if (i < 0) { toast("The link you were editing has been deleted"); return; }
+    db.links[i] = Object.assign(l, db.links[i]);
+  }
+  list.forEach(m => { $("layer").appendChild(m.el); modals.push(m); });
+  toast("Your unsaved changes are back");
 }
 function lockPriv(){
   if (!privOpen) return;
   flush();
+  hidePrivate();
   db.links = db.links.filter(l => !isPrivLink(l));
   db.folders = db.folders.filter(f => f.id !== PRIV);
-  privOpen = false;
+  privOpen = false; guardRecents();
   if (view.t === "folder" && view.id === PRIV) view = { t: "all", id: "" };
   clearSel && clearSel();
   query = "";

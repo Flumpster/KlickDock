@@ -104,10 +104,29 @@ class MainActivity : Activity() {
         }
         updater = Updater(this)
 
-        web = WebView(this)
+        web = makeLibrary(startC)
+
+        root = FrameLayout(this)
+        root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        browser = BrowserView(this)
+        picSearch = PicSearch(this, root, { web }, browser)
+        root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        setContentView(root)
+        window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claimSides() }
+        browser.restore()
+        web.postDelayed({ try { browser.prewarm() } catch (e: Exception) { } }, 1500)
+        if (browser.isOpen && intent?.action == Intent.ACTION_SEND) browser.hide()   // started by a share: show the library so the add box is seen
+        handleIntent(intent)
+        web.loadUrl(appUrl)
+    }
+
+    /** The library's web view, set up and ready to load. */
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+    private fun makeLibrary(back: Int): WebView {
+        val web = WebView(this)
         web.isVerticalScrollBarEnabled = false
         web.isHorizontalScrollBarEnabled = false
-        web.setBackgroundColor(startC)
+        web.setBackgroundColor(back)
         val s = web.settings
         s.setSupportZoom(false)   // pinching resizes the cards, the page handles that itself
         s.javaScriptEnabled = true
@@ -134,28 +153,38 @@ class MainActivity : Activity() {
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                // the page's process died. A WebView can't be used again after that, so the screen is built afresh
-                pageReady = false
-                Vault.clear()
-                recreate()
+                libraryDied(view)
                 return true
             }
         }
         web.addJavascriptInterface(Bridge(), "Android")
-
-        root = FrameLayout(this)
-        root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        browser = BrowserView(this)
-        picSearch = PicSearch(this, root, web, browser)
-        root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        setContentView(root)
-        window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claimSides() }
-        browser.restore()
-        web.postDelayed({ try { browser.prewarm() } catch (e: Exception) { } }, 1500)
-        if (browser.isOpen && intent?.action == Intent.ACTION_SEND) browser.hide()   // started by a share: show the library so the add box is seen
-        handleIntent(intent)
-        web.loadUrl(appUrl)
+        return web
     }
+
+    private var libraryDiedAt = 0L
+    /** The page process died. A WebView can't be used again after that, so the library gets a new one in the same place and the browser with its tabs stays as it is. If that isn't enough the whole screen is built afresh. */
+    private fun libraryDied(dead: WebView?) {
+        if (dead != null && dead !== web) return
+        pageReady = false
+        Vault.clear()
+        hideRecents(false)
+        val now = System.currentTimeMillis()
+        val again = now - libraryDiedAt < 20000
+        libraryDiedAt = now
+        if (again) { recreate(); return }
+        try {
+            picSearch.close()
+            val at = root.indexOfChild(web)
+            root.removeView(web)
+            web.destroy()
+            web = makeLibrary(barColour())
+            root.addView(web, maxOf(at, 0), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            web.loadUrl(appUrl)
+        } catch (e: Exception) { recreate() }
+    }
+
+    /** Leaves the app out of the recent apps picture while private links or passwords are open. Screenshots still work (Android 13 and later). */
+    private fun hideRecents(on: Boolean) { runOnUiThread { if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!on) } }
 
     // ---------- shared links ----------
 
@@ -301,6 +330,28 @@ class MainActivity : Activity() {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("link", text))
             if (Build.VERSION.SDK_INT < 33) toast("Link copied")
+        }
+    }
+
+    /** A password or code. Android is told to keep it out of the preview it shows after a copy. */
+    private fun copySecret(text: String) {
+        runOnUiThread {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("KlickDock", text)
+            if (Build.VERSION.SDK_INT >= 24) clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+            cm.setPrimaryClip(clip)
+        }
+    }
+
+    /** Clears a copied password, but not something copied since. Away from the app Android doesn't say what is there, so then it is always cleared. */
+    private fun clearSecret(text: String) {
+        runOnUiThread {
+            try {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val there = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+                if (there != null && there != text) return@runOnUiThread
+                if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+            } catch (e: Exception) { }
         }
     }
 
@@ -509,7 +560,12 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The app is on screen, not behind another one. */
+    var inFront = false
+        private set
+
     override fun onPause() {
+        inFront = false
         leftAt = System.currentTimeMillis()
         web.onPause()
         browser.onPause()
@@ -518,6 +574,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        inFront = true
         web.onResume()
         browser.onResume()
         // the private areas lock again when the app was away for a while
@@ -555,12 +612,14 @@ class MainActivity : Activity() {
 
     private val sitePermReq = 4350
     private var sitePermDone: ((Boolean) -> Unit)? = null
+    private var sitePermAny = false
 
     /** Asks Android for the permissions a site needs (camera, microphone, location). done(true) when every one is granted. */
-    fun askAndroidPerms(perms: Array<String>, done: (Boolean) -> Unit) {
+    fun askAndroidPerms(perms: Array<String>, any: Boolean = false, done: (Boolean) -> Unit) {
         val need = perms.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
-        if (need.isEmpty()) { done(true); return }
+        if (need.isEmpty() || (any && need.size < perms.size)) { done(true); return }
         sitePermDone?.invoke(false)
+        sitePermAny = any
         sitePermDone = done
         requestPermissions(need.toTypedArray(), sitePermReq)
     }
@@ -569,7 +628,9 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == sitePermReq) {
             val cb = sitePermDone; sitePermDone = null
-            cb?.invoke(grantResults.isNotEmpty() && grantResults.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
+            val yes = android.content.pm.PackageManager.PERMISSION_GRANTED
+            // Approximate is a yes too when one of them is enough
+            cb?.invoke(grantResults.isNotEmpty() && (if (sitePermAny) grantResults.any { it == yes } else grantResults.all { it == yes }))
         }
     }
 
@@ -847,7 +908,7 @@ class MainActivity : Activity() {
     }
 
     /** A download from the built-in browser: asks where to save it first. */
-    fun handleDownload(url: String, ua: String?, cd: String?, mime: String?, jar: android.webkit.CookieManager? = null) {
+    fun handleDownload(url: String, ua: String?, cd: String?, mime: String?, jar: android.webkit.CookieManager? = null, page: String? = null) {
         val scheme = Uri.parse(url).scheme
         if (scheme == "data") { saveData("", url); return }
         if (scheme != "http" && scheme != "https") {
@@ -864,7 +925,7 @@ class MainActivity : Activity() {
                 while (true) {
                     val mark = Away.mark()
                     try {
-                        val r = Net.open(url, "GET", 30000, ua ?: Net.UA, from = got) { u -> try { cookies.getCookie(u) } catch (e: Exception) { null } }
+                        val r = Net.open(url, "GET", 30000, ua ?: Net.UA, from = got, page = page) { u -> try { cookies.getCookie(u) } catch (e: Exception) { null } }
                         // once part of the file is written, only the rest of it will do
                         if (r.code != (if (got > 0) 206 else 200)) throw java.io.IOException("Answered ${r.code}")
                         val whole = r.conn.contentLengthLong
@@ -925,17 +986,24 @@ class MainActivity : Activity() {
         fun saveMirror(json: String, allowEmpty: Boolean): Boolean {
             if (!allowEmpty && !json.contains("\"links\":[{")) return false   // never replace a copy with an empty library unless it was asked for
             // written in the background: the page waits for this call, and making sure a big library is on disk takes a while
-            mirrorWriter.execute {
-                try {
-                    val dir = java.io.File(filesDir, "library"); dir.mkdirs()
-                    val cur = java.io.File(dir, "lib.json"); val prev = java.io.File(dir, "lib.prev.json"); val tmp = java.io.File(dir, "lib.tmp")
-                    tmp.outputStream().use { it.write(json.toByteArray(Charsets.UTF_8)); it.fd.sync() }
-                    if (cur.exists() && cur.length() > 0) { prev.delete(); cur.renameTo(prev) }
-                    if (!tmp.renameTo(cur)) tmp.delete()
-                    else if (allowEmpty) prev.delete()
-                } catch (e: Exception) { }
-            }
+            mirrorWriter.execute { writeMirror(json, allowEmpty) }
             return true
+        }
+
+        /** The same, but waits until it is on disk and says whether it worked. Used when the library has grown too big for the page's own storage. */
+        @JavascriptInterface
+        fun saveMirrorNow(json: String): Boolean = try { mirrorWriter.submit(java.util.concurrent.Callable { writeMirror(json, false) }).get() } catch (e: Exception) { false }
+
+        private fun writeMirror(json: String, allowEmpty: Boolean): Boolean {
+            return try {
+                val dir = java.io.File(filesDir, "library"); dir.mkdirs()
+                val cur = java.io.File(dir, "lib.json"); val prev = java.io.File(dir, "lib.prev.json"); val tmp = java.io.File(dir, "lib.tmp")
+                tmp.outputStream().use { it.write(json.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+                if (cur.exists() && cur.length() > 0) { prev.delete(); cur.renameTo(prev) }
+                val ok = tmp.renameTo(cur)
+                if (!ok) tmp.delete() else if (allowEmpty) prev.delete()
+                ok
+            } catch (e: Exception) { false }
         }
 
         /** The saved file copy, or an empty string. Falls back to the previous copy if the latest can't be read. */
@@ -1019,6 +1087,15 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun copyText(text: String) { this@MainActivity.copyText(text) }
+
+        @JavascriptInterface
+        fun copySecret(text: String) { this@MainActivity.copySecret(text) }
+
+        @JavascriptInterface
+        fun clearSecret(text: String) { this@MainActivity.clearSecret(text) }
+
+        @JavascriptInterface
+        fun hideRecents(on: Boolean) { this@MainActivity.hideRecents(on) }
 
         @JavascriptInterface
         fun shareText(url: String, title: String) { this@MainActivity.shareText(url, title) }

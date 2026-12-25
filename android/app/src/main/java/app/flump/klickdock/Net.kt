@@ -17,7 +17,18 @@ object Net {
     class Reply(val conn: HttpURLConnection, val url: String, val code: Int)
 
     /** Opens the address and follows redirects by hand (up to 6), so every hop stays http or https. */
-    fun open(url: String, method: String, timeoutMs: Int, ua: String = UA, from: Long = 0, cookieFor: ((String) -> String?)? = null): Reply {
+    /** What a site may know of the page a download came from, the same as other browsers say: all of it on that site, only its name elsewhere, nothing from https to http. */
+    private fun referer(page: String?, to: String): String? = try {
+        if (page == null) null else {
+            val a = URL(page); val b = URL(to)
+            fun port(x: URL) = if (x.port > 0) x.port else x.defaultPort
+            if (a.protocol == "https" && b.protocol != "https") null
+            else if (a.protocol == b.protocol && a.host.equals(b.host, true) && port(a) == port(b)) page.substringBefore('#')
+            else a.protocol + "://" + a.host + (if (a.port > 0) ":" + a.port else "") + "/"
+        }
+    } catch (e: Exception) { null }
+
+    fun open(url: String, method: String, timeoutMs: Int, ua: String = UA, from: Long = 0, page: String? = null, cookieFor: ((String) -> String?)? = null): Reply {
         var u = url
         for (i in 0 until 6) {
             val scheme = URI(u).scheme?.lowercase()
@@ -31,6 +42,7 @@ object Net {
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
             c.setRequestProperty("Accept-Language", "en")
             if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
+            referer(page, u)?.let { c.setRequestProperty("Referer", it) }
             cookieFor?.invoke(u)?.let { c.setRequestProperty("Cookie", it) }   // only this address's own cookies
             val code = c.responseCode
             if (code in 301..308 && code != 304) {

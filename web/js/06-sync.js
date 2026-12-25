@@ -7,7 +7,7 @@ const SKEY = "kdsync", SFILE = "klickdock-sync.json";
 // settings that belong to one device only
 const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone"];
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }
-function sySave(s){ lsSet(SKEY, JSON.stringify(s)); }
+function sySave(s){ lsKeep(SKEY, JSON.stringify(s)); }
 const syOn = () => !!syState().on;
 
 // the same data always gives the same text, whatever order the keys were added in
@@ -25,6 +25,8 @@ function syHash(v){
 }
 // opening or checking a link isn't an edit
 const syLinkSig = l => syHash(Object.assign({}, l, { n: 0, opened: 0, st: null }));
+// only what a person can edit. A picture, icon or drawn cover the app put in by itself isn't an edit either
+const syOwnSig = l => syHash(SY_EDIT.map(k => l[k]));
 const syMap = (list, sig) => { const o = {}; list.forEach(x => { o[x.id] = sig(x); }); return o; };
 
 // ---- when a link or folder was last edited ----
@@ -46,17 +48,19 @@ const syWhen = x => x.mt || x.updated || 0;
 
 // Three-way merge of two lists of things with ids. base is { id: fingerprint } from the last sync, or null the first time.
 // Changed on one side only: that side wins. Changed on both: the newer edit wins. Deleted on one side and untouched on the other: stays deleted.
-function syMerge(mine, theirs, base, sig, order){
+function syMerge(mine, theirs, base, sig, order, own){
   const L = new Map(mine.map(x => [x.id, x])), R = new Map(theirs.map(x => [x.id, x]));
   const keep = new Map();
   new Set([...L.keys(), ...R.keys()]).forEach(id => {
     const l = L.get(id), r = R.get(id), b = base ? base[id] : undefined;
     if (l && r) {
-      const mineNew = b === undefined || sig(l) !== b, theirsNew = b === undefined || sig(r) !== b;
+      let mineNew = b === undefined || sig(l) !== b, theirsNew = b === undefined || sig(r) !== b;
+      // an edit by hand on one side beats something the app filled in by itself on the other
+      if (mineNew && theirsNew && own && own[id] !== undefined) { const m = syOwnSig(l) !== own[id], t = syOwnSig(r) !== own[id]; if (m !== t) { mineNew = m; theirsNew = t; } }
       keep.set(id, mineNew !== theirsNew ? (theirsNew ? r : l) : syWhen(r) > syWhen(l) ? r : l);
     }
-    else if (l) { if (b === undefined || sig(l) !== b) keep.set(id, l); }
-    else if (b === undefined || sig(r) !== b) keep.set(id, r);
+    else if (l) { if (b === undefined || (own && own[id] !== undefined ? syOwnSig(l) !== own[id] : sig(l) !== b)) keep.set(id, l); }
+    else if (b === undefined || (own && own[id] !== undefined ? syOwnSig(r) !== own[id] : sig(r) !== b)) keep.set(id, r);
   });
   // the other side's order counts only when this device hasn't reordered anything since last time
   const known = list => syHash(list.map(x => x.id).filter(id => base && base[id] !== undefined && L.has(id) && R.has(id)));
@@ -252,7 +256,7 @@ async function syRun(manual, again){
     const clean = fixData({ folders: theirs.folders, links: theirs.links });
     const folders = syMerge(mine.folders, clean.folders, base && base.folders, syHash, base && base.forder);
     // links are copied so that tidying them up can't touch the library before it is applied
-    const links = syMerge(mine.links, clean.links, base && base.links, syLinkSig, base && base.order).map(l => Object.assign({}, l));
+    const links = syMerge(mine.links, clean.links, base && base.links, syLinkSig, base && base.order, base && base.own).map(l => Object.assign({}, l));
     links.forEach(l => { const a = mine.links.find(x => x.id === l.id), b = clean.links.find(x => x.id === l.id); if (a && b) { l.n = Math.max(a.n, b.n); l.opened = Math.max(a.opened, b.opened); } });
     const d = syDedupe(folders, links, base);
     const tidy = fixData({ folders: d.folders, links: d.links });
@@ -263,7 +267,7 @@ async function syRun(manual, again){
       const v = syPick(mine.settings[k], (theirs.settings || {})[k], base && base.settings && base.settings[k], fresh);
       if (v !== undefined) settings[k] = v;
     });
-    out = { folders: tidy.folders, links: tidy.links, priv: mine.priv ? syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig) : theirPriv,
+    out = { folders: tidy.folders, links: tidy.links, priv: mine.priv ? syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig, null, base && base.pown) : theirPriv,
       settings, shield: syPick(mine.shield, theirs.shield, base ? base.shield : undefined, fresh) };
     syApply(out, mine);
   }
@@ -292,8 +296,8 @@ async function syRun(manual, again){
     sent: sySent(out, vsig),
     base: {
       folders: syMap(out.folders, syHash), forder: syHash(out.folders.map(f => f.id)),
-      links: syMap(out.links, syLinkSig), order: syHash(out.links.map(l => l.id)),
-      priv: out.priv ? syMap(out.priv, syLinkSig) : (st.base && st.base.priv),
+      links: syMap(out.links, syLinkSig), own: syMap(out.links, syOwnSig), order: syHash(out.links.map(l => l.id)),
+      priv: out.priv ? syMap(out.priv, syLinkSig) : (st.base && st.base.priv), pown: out.priv ? syMap(out.priv, syOwnSig) : (st.base && st.base.pown),
       settings: Object.keys(out.settings).reduce((o, k) => { o[k] = syHash(out.settings[k]); return o; }, {}),
       shield: out.shield ? syHash(out.shield) : undefined,
       vault: vault.sig, vitems: vault.items, vwrap: vault.env && !vault.held ? syHash(vault.env.wrap) : (st.base && st.base.vwrap), vrec: vault.env && vault.env.rec && !vault.held ? syHash(vault.env.rec) : (st.base && st.base.vrec)

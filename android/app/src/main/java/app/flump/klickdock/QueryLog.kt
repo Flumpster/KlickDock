@@ -10,7 +10,7 @@ import org.json.JSONObject
 /**
  * The browser's own "query log": the hosts that pages asked for while ad blocking was on, and whether each was blocked.
  * The list itself lives in memory only and is gone when the app closes. Private tabs are never added.
- * The totals and the busiest hosts behind the statistics are kept for the last day as plain counts, one set for each hour.
+ * The totals and the busiest hosts behind the statistics are kept for a week, one set for each hour. Clearing the browsing history drops the hosts.
  */
 object QueryLog {
     class Entry(val host: String, val page: String, var blocked: Boolean, var time: Long, var count: Int) { val urls = LinkedHashSet<String>() }
@@ -83,6 +83,12 @@ object QueryLog {
             for (u in e.urls) sb.append("    ").append(u).append('\n')
         }
         return sb.toString()
+    }
+
+    /** Drops the site names behind the busiest lists and keeps the totals. */
+    @Synchronized fun forgetSites() {
+        cur = HashMap(); hostsDirty = false
+        if (::prefs.isInitialized) { val e = prefs.edit(); prefs.all.keys.filter { it.startsWith("h_") }.forEach { e.remove(it) }; e.apply() }
     }
 
     /** Wipes the saved hourly counts and top sites behind the Statistics tab. The list in the Query log tab is left alone. */

@@ -87,7 +87,11 @@ const vaultExists = () => !!vaultEnvRead();
 function vaultWrite(env){
   VAULT.env = env;
   const t = JSON.stringify(env);
-  lsSet(VKEY, t); nat("vaultMirror", t);
+  nat("vaultMirror", t);
+  if (!lsKeep(VKEY, t)) {
+    // no room here: the file copy takes over, but only once it is known to hold this version
+    if (nat("vaultLoad") === t) { try { localStorage.removeItem(VKEY); } catch (e) {} } else storeWarn();
+  }
   if (window.syncDirty) syncDirty();
 }
 // Saves the items. Writes are queued so two quick edits can't cross.
@@ -150,9 +154,10 @@ async function vaultQuickOn(){
 function vaultQuickOff(){ nat("vaultQuickClear"); vaultWrite(Object.assign({}, VAULT.env, { quick: null })); }
 function vaultLock(){ VAULT.page = "home"; VAULT.sub = "";
   if (!VAULT.open) return;
+  modals.filter(m => m.vault).reverse().forEach(m => m.close());   // an item's menu can still copy its password
   document.querySelectorAll(".vedit").forEach(x => x.remove());
   VAULT.open = false; VAULT.key = null; VAULT.raw = null; VAULT.data = null; VAULT.q = "";
-  nat("vaultClear");
+  nat("vaultClear"); guardRecents();
   if (window.vaultDraw) vaultDraw();
 }
 // ---- recovery code: a second lock on the vault key, for a forgotten master password. It goes where the vault goes ----
@@ -287,8 +292,9 @@ function vaultPush(){
   if (!VAULT.open || !VAULT.data) return;
   // every login with a password goes over, so any can be picked by hand. One with no website is never offered by itself
   const list = vLogins().filter(i => i.login && i.login.password).map(i => ({ id: i.id, n: i.name, u: i.login.username, p: i.login.password, h: i.login.uris.map(vHost).filter(Boolean), t: i.login.totp || "" }));
-  nat("vaultPush", JSON.stringify(list)); vaultOpts();
+  nat("vaultPush", JSON.stringify(list)); vaultOpts(); guardRecents();
 }
+window.vaultIsOpen = () => VAULT.open;
 // The autofill and screen capture choices the app side needs (no passwords in here).
 function vaultOpts(){ const s = db.settings; nat("vaultOpts", JSON.stringify({ totp: s.vaultTotp !== false, ask: s.vaultAsk !== false, match: s.vaultMatch || "base", block: s.vaultBlock || [], cap: s.vaultCap !== false })); }
 // "Sync" has no server here. It writes the safety copy again (still locked) and notes the time.
@@ -551,10 +557,13 @@ const vBrandMark = k => k && V_BRAND_SVG[k] ? '<span class="vbrand" aria-hidden=
 const vTileFor = it => { const m = it.type === 3 ? vBrandMark(vBrandKey(it.card)) : ""; return m ? '<span class="vtile vtb">' + m + '</span>' : vTile(it.name); };
 let vClipTimer = 0;
 function vCopy(text, what){
-  copyText(text, what + " copied");
+  copyText(text, what + " copied", true);
   clearTimeout(vClipTimer);
+  const run = copyRun;
   const s = db.settings.vaultClip == null ? 30 : db.settings.vaultClip;
-  if (s > 0) vClipTimer = setTimeout(() => { if (NATIVE) nat("copyText", " "); else try { navigator.clipboard.writeText(" "); } catch (e) {} }, s * 1000);
+  if (s > 0) vClipTimer = setTimeout(() => {
+    if (run !== copyRun) return;   // something else was copied since, that stays
+    if (NATIVE) { if (typeof Android.clearSecret === "function") nat("clearSecret", text); else nat("copyText", " "); } else try { navigator.clipboard.writeText(" "); } catch (e) {} }, s * 1000);
 }
 
 // ---- the page (a view of the library, like All links) ----
@@ -587,7 +596,7 @@ function vShield(kind){
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="fillp" d="M12 2.4l7.8 2.9v6.2c0 4.9-3.3 8.4-7.8 10-4.5-1.6-7.8-5.1-7.8-10V5.3z"/>' + inner + '</svg>';
 }
 function setupHtml(){
-  return '<div class="empty vform"><div class="vushield">' + vShield("key") + '</div><h2>Create your vault</h2><p>Your passwords are encrypted on this device with a master password. Day to day your phone’s lock opens them. Nothing is sent anywhere and there is no account.</p><div class="vucard">' +
+  return '<div class="empty vform"><div class="vushield">' + vShield("key") + '</div><h2>Create your vault</h2><p>Your passwords are encrypted on this device with a master password. Day to day your phone’s lock opens them. There is no account, and nothing leaves this device unless you turn on Google Drive sync, which sends them locked.</p><div class="vucard">' +
     '<div class="vuf"><label for="vmA">Master password</label><input class="vuin" id="vmA" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><div class="vmeter" id="vmM"></div>' +
     '<div class="vuf"><label for="vmB">Type it again</label><input class="vuin" id="vmB" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div>' +
     '<span class="err" id="vmE" hidden></span><div class="acts"><button class="btn pri" id="vmGo">Create vault</button></div></div>' +
@@ -729,17 +738,20 @@ function vBindPage(c){
   } else if (pg === "set" && VAULT.sub) vsBind(c);
 }
 function listHtml(){ return vPageHtml(); }
+// the View page of an item that is being edited or was deleted
+function vCloseItem(it){ document.querySelectorAll(".vedit").forEach(x => { if (x.vItem === it) x.remove(); }); }
 function vItemMenu(it, btn){
   const L = it.login;
-  menuSheet(it.name || "Item", [
+  const m = menuSheet(it.name || "Item", [
     it.type === 1 && L.username ? { icon: IC.copy, label: "Copy username", fn: () => vCopy(L.username, "Username") } : null,
     it.type === 1 && L.password ? { icon: VIC.key, label: "Copy password", fn: () => vCopy(L.password, "Password") } : null,
     it.type === 1 && L.uris[0] ? { icon: IC.ext, label: "Open website", fn: () => openInternal(/^https?:/i.test(L.uris[0]) ? L.uris[0] : "https://" + L.uris[0].replace(/^\/+/, ""), it.name) } : null,
     "-",
-    { icon: IC.edit, label: "Edit", fn: () => itemEdit(it, false) },
+    { icon: IC.edit, label: "Edit", fn: () => { vCloseItem(it); itemEdit(it, false); } },
     { icon: VIC.star, label: it.fav ? "Remove from favourites" : "Add to favourites", fn: () => { it.fav = !it.fav; vaultSave(); vaultDraw(); } },
-    { icon: IC.trash, label: "Delete", danger: true, fn: async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; VAULT.data.items = VAULT.data.items.filter(x => x !== it); await vaultSave(); vaultDraw(); toast("Deleted"); } }
+    { icon: IC.trash, label: "Delete", danger: true, fn: async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; if (!VAULT.open) return; VAULT.data.items = VAULT.data.items.filter(x => x !== it); vCloseItem(it); await vaultSave(); vaultDraw(); toast("Deleted"); } }
   ], "", null, btn);
+  m.vault = true;
 }
 function vNewItem(t){ const i = vItem(t); if (VAULT.page === "cat" && VAULT.tab.startsWith("f:")) i.folder = VAULT.tab.slice(2); return i; }
 async function vaultClick(e){
@@ -761,12 +773,6 @@ async function vaultClick(e){
 document.addEventListener("click", vaultClick, true);
 
 // ---- one item ----
-function vfield(label, value, o){
-  o = o || {};
-  const id = "vf" + uid();
-  return '<div class="vf" data-secret="' + (o.secret ? 1 : 0) + '"><span class="lbl">' + esc(label) + '</span><div class="vfrow"><span class="vval' + (o.mono ? " mono" : "") + '" id="' + id + '" data-raw="' + esc(value) + '">' + (o.secret ? "••••••••••" : esc(value)) + '</span>' +
-    (o.secret ? '<button class="icon-btn" data-do="eye" aria-label="Show">' + VIC.eye + '</button>' : "") + '<button class="icon-btn" data-do="copy" data-what="' + esc(label) + '" aria-label="Copy ' + esc(label) + '">' + IC.copy + '</button>' + (o.link ? '<button class="icon-btn" data-do="go" data-u="' + esc(o.link) + '" aria-label="Open">' + IC.ext + '</button>' : "") + '</div></div>';
-}
 // The View page, laid out like Bitwarden's: header with the item menu, a name card, grouped fields with eye and copy icons, and a round Edit button.
 function itemView(it){
   let timer = 0;
@@ -801,7 +807,7 @@ function itemView(it){
   h += body.join("");
   h += '<div class="vvfoot">Last edited: ' + new Date(it.updated).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) + (it.created ? '<br>Created: ' + new Date(it.created).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "") + '</div>';
   const wrap = document.createElement("div");
-  wrap.className = "vedit"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
+  wrap.className = "vedit"; wrap.vItem = it; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   wrap.innerHTML = '<div class="vedh"><button type="button" class="icon-btn" id="edX" aria-label="Close">' + IC.x + '</button><h2>View ' + V_TYPES[T].toLowerCase() + '</h2><button type="button" class="icon-btn" id="vvMenu" aria-label="More">' + IC.dots + '</button></div><div class="vedb"><div class="vedin">' + h + '</div></div><button type="button" class="vfab vvedit" id="vvEdit" aria-label="Edit">' + IC.edit + '</button>';
   $("layer").appendChild(wrap);
   const close = () => { clearInterval(timer); wrap.remove(); };
@@ -978,7 +984,6 @@ function genDialog(onUse){
 }
 
 // ---- vault settings: pages of the Settings tab ----
-function vaultSettings(){ VAULT.page = "set"; VAULT.sub = ""; vaultDraw(); }
 function vsHtml(sub){
   const s = db.settings, env = VAULT.env || {};
   const sel = (id, label, cur, opts, hint) => '<div class="vsr"><label for="' + id + '">' + label + '</label><select class="field" id="' + id + '">' + opts.map(o => '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? " selected" : "") + '>' + o[1] + '</option>').join("") + '</select>' + (hint ? '<div class="hint muted">' + hint + '</div>' : "") + '</div>';
@@ -989,9 +994,6 @@ function vsHtml(sub){
     (cur === "custom" ? sel("vsCust", "Custom timeout", s.vaultCustom || 600, [[2, "2 minutes"], [10, "10 minutes"], [45, "45 minutes"], [120, "2 hours"], [360, "6 hours"], [480, "8 hours"], [600, "10 hours"], [720, "12 hours"], [1440, "24 hours"]]) : "") +
     sel("vsAct", "Session timeout action", s.vaultAct || "lock", [["lock", "Lock"], ["close", "Lock and turn off quick unlock"]]) + '</div>' +
     vSecH("Other") + '<div class="vgrp">' + btn("vsPw", IC.edit, "Change master password") + btn("vsLockNow", IC.lock, "Lock now") + btn("vsOut", IC.x, "Log out") + btn("vsDel", IC.trash, "Delete vault", "danger") + '</div>'; }
-  if (false) return '<div class="vgrp">' + (NATIVE ? '<div class="vsr">' + toggleHtml("vsQ", "Unlock with fingerprint, face or PIN", "Opens the vault with your phone’s lock instead of typing the master password. The master password still works.", !!env.quick) + '</div>' : "") +
-    sel("vsLock", "Lock the vault", s.vaultLock || "same", [["same", "Same as the private folder"], ["leave", "As soon as I leave the app"], ["5", "After 5 minutes away"], ["restart", "Only when the app restarts"]], "Follows the “Ask for your fingerprint or PIN” setting when it is the same as the private folder.") + '</div>' +
-    '<div class="vgrp">' + btn("vsPw", IC.edit, "Change master password") + btn("vsLockNow", IC.lock, "Lock now") + '</div>';
   if (sub === "auto") return (NATIVE || window.__DEMO) ? vSecH("Autofill") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsAf", "Fill logins in the browser", "Works in KlickDock’s own browser on secure (https) pages. Never in private tabs.", nat("autofillOn") !== false) + '</div></div>' +
     vSecH("Additional options") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsTotp", "Copy TOTP automatically", "Copies the one-time code when you fill a login that has one.", s.vaultTotp !== false) + '</div><div class="vsr">' + toggleHtml("vsAsk", "Ask to add item", "Offers to save a login that isn’t in your vault.", s.vaultAsk !== false) + '</div>' +
     sel("vsMatch", "Default URI match detection", s.vaultMatch || "base", [["base", "Base domain"], ["host", "Host"], ["never", "Never"]]) + '</div>' +
@@ -1003,7 +1005,7 @@ function vsHtml(sub){
   if (sub === "other") return '<div class="vgrp"><div class="vsr">' + toggleHtml("vsSyncR", "Allow sync on refresh", "Pull the list down to save the backup copy.", s.vaultSyncR === true) + '</div><div class="vsyncrow"><p class="vnote2" id="vsSyncT">' + (s.vaultSynced ? "Last sync: " + new Date(s.vaultSynced).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Last sync: never") + '</p><button class="vsyncb" id="vsSync">Sync now</button></div></div>' +
     '<div class="vgrp">' + sel("vsClip", "Clear clipboard", s.vaultClip == null ? 30 : s.vaultClip, [[10, "10 seconds"], [20, "20 seconds"], [30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"], [0, "Never"]], "Automatically clear copied values from your clipboard.") + '</div>' +
     ((NATIVE || window.__DEMO) ? '<div class="vgrp"><div class="vsr">' + toggleHtml("vsCap", "Allow screen capture", "", s.vaultCap !== false) + '</div></div>' : "");
-  return note("KlickDock keeps your passwords in a Bitwarden-style vault that lives only on this device. Nothing is sent anywhere and there is no account.") + '<div class="vgrp"><div class="vsr"><b>' + plural(VAULT.data.items.length, "item") + '</b><span class="muted"> and ' + plural(VAULT.data.folders.length, "folder") + '</span></div></div>';
+  return note("KlickDock keeps your passwords in a Bitwarden-style vault on this device. There is no account, and nothing leaves this device unless you turn on Google Drive sync, which sends them locked.") + '<div class="vgrp"><div class="vsr"><b>' + plural(VAULT.data.items.length, "item") + '</b><span class="muted"> and ' + plural(VAULT.data.folders.length, "folder") + '</span></div></div>';
 }
 function vsBind(c){
   const s = db.settings, q = x => c.querySelector(x), on = (x, fn) => { const el = q(x); if (el) el.onclick = fn; };

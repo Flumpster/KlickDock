@@ -82,7 +82,14 @@ private val engines = listOf(
 @SuppressLint("SetJavaScriptEnabled")
 class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
-    private class Tab(val web: WebView) {
+    private class Tab(var web: WebView) {
+        var opener: Tab? = null   // the tab whose link opened this one, Back returns there
+        val failed = HashSet<String>()   // addresses that ended on an error page here, so Back steps over them
+        @Volatile var asking = ""   // the site being opened right now, before its page shows
+        var probe = ""   // the failed address the error page's details can look into
+        var crashedAt = 0L
+        val waiting = ArrayList<() -> Unit>()   // camera and location questions asked while out of sight, for when the tab is opened
+        var boxes = 0; var boxAt = 0L; var hush = false   // the page's own message boxes: how many in a row, and whether they were stopped
         var trLang: String? = null; var trHost = ""; var trFrom = ""; var trRun = 0; var trFails = 0   // in-page translation: the language asked for, on which site, and which run of it is current
         var chipLook = ""   // how the chip was last painted, so a page loading doesn't repaint every tab
         var markKey = ""   // the same for the small icon on a top tab
@@ -510,7 +517,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         downBtn = icon(R.drawable.ic_home, "Home") { hide() }
         downBtn.translationZ = 1f   // over the tabs that slide under it, and first to get the touch
         downBtn.outlineProvider = null   // no shadow from being raised
-        backBtn = icon(R.drawable.ic_back, "Back") { current?.web?.let { if (it.canGoBack()) it.goBack() } }
+        backBtn = icon(R.drawable.ic_back, "Back") { current?.let { stepBack(it) } }
         fwdBtn = icon(R.drawable.ic_forward, "Forward") { current?.web?.let { if (it.canGoForward()) it.goForward() } }
         reloadBtn = icon(R.drawable.ic_reload, "Reload") { reloadOrStop() }
         moreBtn = icon(R.drawable.ic_more, "Menu") { showMenu() }
@@ -781,6 +788,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private fun showError(view: WebView, t: Tab, gen: () -> String) {
         t.errGen = gen
+        listOf(t.url, t.firstUrl, t.upgraded ?: "").forEach { if (it.startsWith("http")) t.failed.add(it) }
         view.loadDataWithBaseURL(null, gen(), "text/html", "utf-8", null)
     }
 
@@ -910,6 +918,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (loadRest && !priv) { loadRest = false; current?.let { loadBehind(it, normalTabs.toList()) } }
         redrawChips()
         prefs.edit().putBoolean("open", true).apply()
+        AdBlock.hurry()
+        post { askWaiting() }
         checkEngine()
     }
 
@@ -1326,17 +1336,39 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** One unused page engine is made a moment after the app starts, so the first link doesn't wait for it. */
     private var spare: WebView? = null
-    fun prewarm() { if (spare == null) spare = PullWeb(act) }
+    fun prewarm() {
+        if (spare != null) return
+        spare = PullWeb(act).also { w ->
+            // without this, a page crash while a spare one is waiting would close the whole app
+            w.webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean { if (spare === view) spare = null; view.destroy(); return true }
+            }
+        }
+    }
 
     private fun addTab(url: String, activate: Boolean, existing: WebView? = null): Tab {
         val w = existing ?: spare?.also { spare = null } ?: PullWeb(act)
         val t = Tab(w)
         t.priv = priv
-        if (priv) {
+        t.url = url
+        // new tabs start as desktop sites when the setting says so, and the tab menu can still flip one tab
+        t.desktop = prefs.getBoolean("deskdef", true)
+        wire(t)
+        tabs.add(t)
+        makeChip(t)
+        if (activate) select(t)
+        saveTabs()
+        notifyTabs()
+        return t
+    }
+
+    /** Sets a tab's web view up and puts it in place, both for a new tab and for one whose page crashed. */
+    private fun wire(t: Tab) {
+        val w = t.web
+        if (t.priv) {
             // a separate profile keeps this tab's cookies, logins and cache apart. It is deleted when private mode ends.
             try { WebViewCompat.setProfile(w, PRIVATE_PROFILE) } catch (e: Exception) { }
         }
-        t.url = url
         val s = w.settings
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
@@ -1350,12 +1382,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.allowFileAccess = false
         s.allowContentAccess = false
-        // new tabs start as desktop sites when the setting says so, and the tab menu can still flip one tab
-        t.desktop = prefs.getBoolean("deskdef", true)
         identityFor(t, "")
         chromeLike(w)
         s.mediaPlaybackRequiresUserGesture = true
-        if (!priv) {
+        if (!t.priv) {
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(w, !Shield.thirdOff)
         } else {
@@ -1408,7 +1438,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             fun submit(key: String, user: String, pass: String) { if (key == afKey) act.runOnUiThread { onFormSubmit(t, user.take(300), pass.take(300)) } }
             // whether login boxes get the key icon
             @JavascriptInterface
-            fun can(key: String): Boolean { if (key != afKey || !afOn) return false; val u = Uri.parse(t.url); return u.scheme == "https" && !afBlocked(u.host ?: return false) && Vault.exists(act) }
+            fun can(key: String): Boolean { if (key != afKey || !afOn || t.priv) return false; val u = Uri.parse(t.url); return u.scheme == "https" && !afBlocked(u.host ?: return false) && Vault.exists(act) }
             // the list under a login box. The numbers only say where the box is on the screen
             @JavascriptInterface
             fun list(key: String, kind: String, x: Double, y: Double, w: Double, h: Double, vw: Double, asked: Boolean) { if (key == afKey) act.runOnUiThread { showList(t, kind, doubleArrayOf(x, y, w, h, vw), asked) } }
@@ -1449,7 +1479,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             pageWorks(t, u)   // a link that hands over a file works too
             settleIcon(t)     // no page is coming, so there is no icon to wait for
             if (u.startsWith("blob:")) { wanted = java.util.UUID.randomUUID().toString(); w.evaluateJavascript(PageExtras.blobJs(u, wanted), null) }
-            else act.handleDownload(u, ua, cd, mime, jarFor(t))
+            else act.handleDownload(u, ua, cd, mime, jarFor(t), pageOf(t))
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
@@ -1457,17 +1487,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
         content.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        tabs.add(t)
-        makeChip(t)
-        if (activate) select(t)
-        saveTabs()
-        notifyTabs()
-        return t
     }
 
     /** The cookie jar a tab's downloads use. Private tabs have their own. */
     private fun jarFor(t: Tab): CookieManager? =
         if (!t.priv) null else try { ProfileStore.getInstance().getOrCreateProfile(PRIVATE_PROFILE).cookieManager } catch (e: Exception) { null }
+
+    /** The page a download was started from. A tab opened only for the download has none, so the one it came from counts. */
+    private fun pageOf(t: Tab): String? = listOf(t.web.url, t.opener?.web?.url).firstOrNull { it != null && it.startsWith("http") }
 
     private fun readPageColour(t: Tab, then: () -> Unit = {}) {
         t.web.evaluateJavascript(PageExtras.BOTTOM_COLOUR_JS) { res ->
@@ -1576,6 +1603,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         showAddress()
         updateNav()
         redrawChips()
+        if (t.waiting.isNotEmpty()) post { askWaiting() }
     }
 
     /** The tab shrinks and fades away first, so closing it can be seen. Then the page behind it changes. */
@@ -1657,7 +1685,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (origin != null && href != null && t.popupLink) postDelayed({
             if (tabs.contains(origin) && origin.lastGood < at && tabs.size < maxTabs) {
                 origin.lastGood = System.currentTimeMillis()
-                addTab(cleanUrl(origin, href), true).loaded = true
+                addTab(cleanUrl(origin, href), true).also { it.loaded = true; it.opener = origin }
             }
         }, 900)
         Shield.count(Shield.POPUPS)
@@ -1674,6 +1702,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (i < 0) return
         val wasCurrent = current === t
         tabs.removeAt(i)
+        tabs.forEach { if (it.opener === t) it.opener = t.opener }
         if (t === bgWait) post(bgTimeout)
         content.removeView(t.web)
         t.web.stopLoading()
@@ -1697,6 +1726,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         saveTabs()
         notifyTabs()
         if (!quiet) act.toast(if (tabs.size == 1) "Tab closed. 1 tab open" else "Tab closed. " + tabs.size + " tabs open")
+    }
+
+    private fun askCloseAll() {
+        val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(ctx).setTitle("Close all " + tabs.size + " tabs?")
+            .setMessage(if (priv) "Your private tabs are closed and what they left is cleared." else "They can’t be brought back.")
+            .setPositiveButton("Close all") { _, _ -> closeAll() }
+            .setNegativeButton("Cancel", null).create().also { it.show(); themeDialog(it) }
     }
 
     private fun closeAll() {
@@ -1761,6 +1798,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         hideKeyboard()
         if (priv) switchMode(false)
         try { ProfileStore.getInstance().getProfile(PRIVATE_PROFILE)?.let { it.cookieManager.removeAllCookies(null); it.webStorage.deleteAllData() } } catch (e: Exception) { }
+        // Android only deletes a private profile that hasn't been used since the app started, so its stored pages and pictures are cleared here. It has a cache of its own
+        try { if (privateSupported()) privateTabs.firstOrNull()?.web?.clearCache(true) } catch (e: Exception) { }
         privateTabs.toList().forEach { content.removeView(it.web); it.web.stopLoading(); it.web.destroy() }
         privateTabs.clear(); privAdsOff = emptySet(); privBankOn = emptySet(); privBankOff = emptySet(); privStartData = ""
         otherCurrent = null
@@ -2969,6 +3008,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val hostPart = t.substringBefore('/').substringBefore('?')
         val isIp = Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?$").matches(hostPart)
         if (isIp || hostPart.startsWith("localhost")) return "http://$t"
+        // a device on your own network, like nas:8080
+        if (Regex("^[a-zA-Z][a-zA-Z0-9-]*:\\d{1,5}$").matches(hostPart)) return "http://$t"
+        // an email address or a plain number is something to search for, no site is called that
+        val find = Regex("^[^\\s@/]+@[^\\s@/]+$").matches(t) || Regex("^[\\d.,]+$").matches(hostPart)
+        if (find) return act.searchUrl.replace("%s", Uri.encode(t))
         if (!t.contains(' ') && hostPart.contains('.')) return "https://$t"
         return act.searchUrl.replace("%s", Uri.encode(t))
     }
@@ -3149,7 +3193,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(if (siteIcon.background != null) 79 else 73) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
         address.invalidate()
-        backBtn.isEnabled = w != null && w.canGoBack()   // faded and no tap flash when there is nowhere to go
+        backBtn.isEnabled = current?.let { backSteps(it) != 0 || openerOf(it) != null } ?: false   // faded and no tap flash when there is nowhere to go
         fwdBtn.isEnabled = w != null && w.canGoForward()
         backBtn.alpha = if (backBtn.isEnabled) 1f else 0.35f
         fwdBtn.alpha = if (fwdBtn.isEnabled) 1f else 0.35f
@@ -3177,7 +3221,40 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (address.hasFocus()) { address.clearFocus(); hideKeyboard(); return }
         if (findBar.visibility == View.VISIBLE) { closeFind(); return }
         val t = current
-        if (t != null && t.web.canGoBack()) t.web.goBack() else hide()
+        if (t == null || !stepBack(t)) hide()
+    }
+
+    /** How far back the last page that worked is, 0 when there is none. An error page sits on top of the address that failed, and going back to that address would only fail again. */
+    private fun backSteps(t: Tab): Int {
+        if (!t.web.canGoBack()) return 0
+        return try {
+            val l = t.web.copyBackForwardList()
+            fun own(u: String) = u.isEmpty() || u.startsWith("about:") || u.startsWith("data:")
+            fun at(i: Int) = l.getItemAtIndex(i)?.url ?: ""
+            var i = l.currentIndex
+            var skip = t.errGen != null || own(at(i))   // on an error page now
+            i--
+            while (i >= 0) {
+                val u = at(i)
+                if (own(u)) skip = true
+                else if (skip && (u in t.failed || u == t.url)) skip = false
+                else break
+                i--
+            }
+            if (i < 0) 0 else i - l.currentIndex
+        } catch (e: Exception) { -1 }
+    }
+
+    private fun openerOf(t: Tab): Tab? = t.opener?.takeIf { it !== t && tabs.contains(it) }
+
+    /** One step back: an earlier page, or else the tab this one was opened from. False when there is neither. */
+    private fun stepBack(t: Tab): Boolean {
+        val n = backSteps(t)
+        if (n != 0) { t.web.goBackOrForward(n); return true }
+        val from = openerOf(t) ?: return false
+        select(from)
+        closeTabNow(t, true)
+        return true
     }
 
     // ---------- find in page ----------
@@ -3751,7 +3828,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }, icon = R.drawable.ic_menu_theme) { })
         items.add(MItem("# Tabs") { })
         items.add(MItem("Close this tab", icon = R.drawable.ic_menu_close) { closeTab(t) })
-        items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { closeAll() })
+        items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { if (tabs.size < 2) closeAll() else askCloseAll() })
         if (priv) items.add(MItem("Exit private mode", icon = R.drawable.ic_menu_private) { leavePrivate(false); act.toast("Private tabs closed and cleared") })
         showThemedMenu(moreBtn, true, items)
     }
@@ -3795,7 +3872,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val u = if (link.startsWith("http")) link else ""
         val items = ArrayList<MItem>()
         if (u.isNotEmpty()) {
-            items.add(MItem("Open in a new tab") { addTab(u, true) })
+            items.add(MItem("Open in a new tab") { val from = current; addTab(u, true).opener = from })
             items.add(MItem("Open in external browser") { act.openExternal(u, false) })
             items.add(MItem("Copy link") { act.copyText(u) })
             if (priv) {
@@ -3808,10 +3885,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (img.isNotEmpty()) {
             items.add(MItem("Download image") {
                 if (img.startsWith("blob:")) w.evaluateJavascript("(function(u){var a=document.createElement('a');a.href=u;a.download='image';a.click()})(" + org.json.JSONObject.quote(img) + ")", null)
-                else act.handleDownload(img, w.settings.userAgentString, null, null, (normalTabs + privateTabs).firstOrNull { it.web === w }?.let { jarFor(it) })
+                else { val tb = (normalTabs + privateTabs).firstOrNull { it.web === w }; act.handleDownload(img, w.settings.userAgentString, null, null, tb?.let { jarFor(it) }, tb?.let { pageOf(it) }) }
             })
             if (img.startsWith("http")) {
-                items.add(MItem("Open image in a new tab") { addTab(img, true) })
+                items.add(MItem("Open image in a new tab") { val from = current; addTab(img, true).opener = from })
                 items.add(MItem("Copy image address") { act.copyText(img) })
             }
         }
@@ -3853,8 +3930,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // only the app's own error pages know the key, so a website or an advert can't press their buttons
                 if (u.getQueryParameter("k") != docKey) return true
                 if (u.host == "retry") { if (u.getQueryParameter("m") != null) t.retries = 0; t.errorShown = false; view.post { t.web.loadUrl(cleanUrl(t, retryAddr(t)), privacyHeaders()) } }
+                else if (u.host == "probe") { if (!t.priv && t.probe.isNotEmpty()) { val p = t.probe; t.probe = ""; probeSite(view, p) } }
                 else if (u.host == "external") { act.openExternal(t.url, false) }
-                else if (u.host == "log") { act.saveTextFile("KlickDock-error-log.txt", "KlickDock error log, " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.UK).format(java.util.Date()) + "\n\n" + t.errLog + (if (lastProbe.isNotEmpty()) "\n\n" + lastProbe else "")) }
+                else if (u.host == "log") { act.saveTextFile("KlickDock-error-log.txt", "KlickDock error log, " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.UK).format(java.util.Date()) + "\n\n" + t.errLog + (if (lastProbe.isNotEmpty() && !t.priv) "\n\n" + lastProbe else "")) }
                 else if (u.host == "docok") { if (u.getQueryParameter("k") == docKey) { docOk.add(AdEngine.hostOf(t.url)); view.post { t.web.loadUrl(t.url) } } }
                 else if ((u.host == "sslok" || u.host == "http") && isBank(hostOf(t.url), t.priv)) { }
                 else if (u.host == "sslok") { hostOf(t.url).let { if (it.isNotEmpty()) sslOk.add(it) }; view.post { t.web.loadUrl(t.url) } }
@@ -3870,6 +3948,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             if (!request.isForMainFrame && t.ident == "pc" && request.url.host == "challenges.cloudflare.com") view.post { dropPc(t, t.url) }
             if (request.isForMainFrame) {
+                t.asking = hostOf(request.url.toString())
                 if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false }
                 synchronized(t.stopped) { t.stopped.clear() }; synchronized(t.errors) { t.errors.clear() }
                 if (request.url.scheme == "http" || request.url.scheme == "https") { if (devMode && !isBank(request.url.host ?: "", t.priv)) noteLoad(t, request) }
@@ -3932,6 +4011,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             t.painted = false; view.tag = bgC; view.setBackgroundColor(bgC)
             if (t === current) { hideAf(); closeFind() }
+            if (url.startsWith("http")) { t.waiting.clear(); t.boxes = 0; t.hush = false }
             t.lastGood = System.currentTimeMillis()
             // a translation carries on to the next page of the same site and ends on any other
             t.trRun++
@@ -3955,6 +4035,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
         override fun onPageFinished(view: WebView, url: String) {
             if (t === current) pullSpin.loaded()
+            t.asking = ""
+            if (url.startsWith("http") && !t.errorShown && !t.httpFail) t.failed.remove(url)
             settleIcon(t)
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
@@ -4002,8 +4084,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // this page gets the same details and log as every other error page, it had neither so its check never finished
                 val det0 = "Secure connection to " + hostOf(request.url.toString()) + " failed.\nError: " + (error.description?.toString() ?: "") + " (code " + error.errorCode + ")"
                 t.errLog = errReport(t, request, error, det0)
-                showError(view, t) { errorPage(orig, "KlickDock tries a secure connection first, and this site wouldn’t make one.", "No secure connection", if (isBank(hostOf(orig), t.priv)) "" else "<a href=\"kd://http?k=$docKey\">Continue over http</a>", details = det0) }
-                probeSite(view, orig)
+                showError(view, t) { errorPage(t.priv, orig, "KlickDock tries a secure connection first, and this site wouldn’t make one.", "No secure connection", if (isBank(hostOf(orig), t.priv)) "" else "<a href=\"kd://http?k=$docKey\">Continue over http</a>", details = det0) }
+                t.probe = orig
                 return
             }
             t.url = request.url.toString()
@@ -4016,13 +4098,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val secs = intArrayOf(5, 6, 8)[t.retries]
                 t.retries++
                 t.errorShown = true
-                showError(view, t) { errorPage(t.url, whyText, auto = secs, details = det) }
-                probeSite(view, t.url)
+                showError(view, t) { errorPage(t.priv, t.url, whyText, auto = secs, details = det) }
+                t.probe = t.url
                 return
             }
             t.errorShown = true
-            showError(view, t) { errorPage(t.url, whyText, details = det) }
-            probeSite(view, t.url)
+            showError(view, t) { errorPage(t.priv, t.url, whyText, details = det) }
+            t.probe = t.url
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
@@ -4036,12 +4118,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val bad = hostOf(error.url ?: "")
             // a picture, script or frame on the page with a bad certificate must not replace the page. Only the page's own address gets the error screen.
             val pageHost = hostOf(view.url ?: t.url)
-            if (bad != pageHost && bad != hostOf(t.url)) { handler.cancel(); return }
-            val bank = isBank(pageHost, t.priv) || isBank(hostOf(t.url), t.priv)
+            if (bad != pageHost && bad != hostOf(t.url) && (bad.isEmpty() || bad != t.asking)) { handler.cancel(); return }
+            val bank = isBank(bad, t.priv) || isBank(pageHost, t.priv) || isBank(hostOf(t.url), t.priv)
             if (!bank && bad.isNotEmpty() && sslOk.contains(bad)) { handler.proceed(); return }
             handler.cancel()
             t.url = error.url ?: t.url
-            showError(view, t) { errorPage(t.url, "This site’s security certificate doesn’t check out, so the page wasn’t opened. Someone could be listening in.", "Connection not secure", if (bank) "" else "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>") }
+            showError(view, t) { errorPage(t.priv, t.url, "This site’s security certificate doesn’t check out, so the page wasn’t opened. Someone could be listening in.", "Connection not secure", if (bank) "" else "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>") }
         }
 
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
@@ -4061,25 +4143,38 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            // the page's process died: give the tab a fresh WebView at the same address
-            val i = tabs.indexOf(t)
-            if (i < 0) return true
-            val wasCurrent = t === current
-            val url = t.url
-            closeTabQuiet(t)
-            val n = addTab(url, false)
-            if (wasCurrent) { select(n); loadIfNeeded(n) }
+            revive(t, view)
             return true
         }
     }
 
-    private fun closeTabQuiet(t: Tab) {
-        tabs.remove(t)
-        t.shot?.recycle(); t.shot = null
-        content.removeView(t.web)
-        t.web.destroy()
-        t.chip?.let { row.removeView(it) }
-        if (current === t) current = null
+    /** A page's process died, which can take every tab with it. The tab keeps its place and gets a fresh web view at the same address, and only the one on screen loads again straight away. */
+    private fun revive(t: Tab, dead: WebView) {
+        if (t.web !== dead || !(normalTabs.contains(t) || privateTabs.contains(t))) return
+        if (t === current && customView != null) leaveFullscreen()
+        if (covering === t) covering = null
+        val shown = t === current
+        val seen = dead.visibility
+        content.removeView(dead)
+        dead.destroy()
+        t.web = PullWeb(act)
+        t.ident = "?"; t.loaded = false; t.painted = false; t.errGen = null; t.errorShown = false; t.failed.clear(); t.asking = ""
+        t.waiting.clear()
+        wire(t)
+        t.web.visibility = seen
+        if (t === bgWait) post(bgTimeout)
+        if (shown && isOpen) {
+            val now = System.currentTimeMillis()
+            val again = now - t.crashedAt < 60000
+            t.crashedAt = now
+            if (again && t.url.startsWith("http")) {
+                // loading it by itself once more could go round for ever
+                t.loaded = true; t.errorShown = true; t.firstUrl = t.url
+                showError(t.web, t) { errorPage(t.priv, t.url, "This page stopped working twice in a row. It may be too heavy for this device.", "Page crashed") }
+            } else { loadIfNeeded(t); act.toast("The page stopped working, so it was loaded again") }
+        }
+        if (shown) updateNav()
+        redrawChips()
     }
 
     /** What went wrong in everyday words. The engine's own error name stays under Show details. */
@@ -4138,7 +4233,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         return sb.toString().trim()
     }
 
-    /** When a page fails, the app tries the same site itself, outside the page, and puts what it finds in the error box's details and log. */
+    /** When the details of a failed page are opened, the app tries the same site itself, outside the page, and puts what it finds there and in the log. */
     private fun probeSite(view: WebView, url: String) {
         val host = hostOf(url)
         if (host.isEmpty() || !url.startsWith("http")) return
@@ -4256,7 +4351,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Switches an open error page to the current theme in place, so the orbs keep floating and the colours fade. */
     private fun errThemeJs() = "if(window.kdTheme)kdTheme({" + errPal().entries.joinToString(",") { "\"" + it.key + "\":\"" + it.value + "\"" } + "});"
 
-    private fun errorPage(url: String, why: String, title: String = "Can\u2019t open this page", extra: String = "", auto: Int = 0, details: String = ""): String {
+    private fun errorPage(secret: Boolean, url: String, why: String, title: String = "Can\u2019t open this page", extra: String = "", auto: Int = 0, details: String = ""): String {
         val pal = errPal()
         val vars = pal.entries.joinToString(";") { "--" + it.key + ":" + it.value }
         val host = hostOf(url).removePrefix("www.").ifEmpty { url.take(40) }
@@ -4265,7 +4360,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val primary = if (auto > 0) "Try now" else "Try again"
         val retry = if (auto > 0) "kd://retry?k=$docKey" else "kd://retry?m=1&k=$docKey"
         val moreInfo = TextUtils.htmlEncode(url + (if (details.isNotEmpty()) "\n" + details else ""))
-        val probeInfo = TextUtils.htmlEncode(if (lastProbe.isEmpty()) "Checking the site from the app…" else "Previous check:\n" + lastProbe)
+        val probeInfo = TextUtils.htmlEncode(if (secret) "Not looked into any further, as this is a private tab." else if (lastProbe.isEmpty()) "Checking the site from the app…" else "Previous check:\n" + lastProbe)
         val script = if (auto > 0) "<script>var tm=setTimeout(function(){location.href='kd://retry?k=$docKey'}," + (auto * 1000) + ");document.querySelector('details').addEventListener('toggle',function(){if(this.open){clearTimeout(tm);var b=document.querySelector('.bar');if(b)b.style.display='none';var k=document.querySelector('.k');if(k)k.textContent='Paused'}})</script>" else ""
         val bar = if (auto > 0) "<div class=\"bar\"><i style=\"animation-duration:" + auto + "s\"></i></div>" else ""
         return """<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
@@ -4293,7 +4388,7 @@ a.lg{display:inline-block;margin-top:12px;padding:9px 16px;border:1px solid var(
 pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;border-radius:10px;border:1px solid var(--line);font:12px/1.5 monospace}
 </style></head><body><i class="o"></i><i class="o b"></i><script>(function(){var o=document.querySelectorAll(".o"),t=Date.now()/1000;o[0].style.animationDelay=-(t%18)+"s";o[1].style.animationDelay=-(t%26)+"s"})();window.kdTheme=function(v){var s=document.documentElement.style;for(var k in v)s.setProperty("--"+k,v[k])}</script><div class="c"><div class="t">$letter</div><div class="k">${TextUtils.htmlEncode(kicker)}</div><h1>${TextUtils.htmlEncode(host)}</h1><p>${TextUtils.htmlEncode(why)}</p>$bar
 <div class="r"><a class="p" href="$retry">$primary</a><a href="kd://external?k=$docKey">Other browser</a></div><div class="x">$extra</div>
-<details ontoggle="this.firstChild.textContent=this.open?'Hide details ‹':'Show details ›'"><summary>Show details ›</summary><pre>$moreInfo</pre><pre id="kdx">$probeInfo</pre><a class="lg" href="kd://log?k=$docKey">Download log</a></details></div>$script</body></html>"""
+<details ontoggle="this.firstChild.textContent=this.open?'Hide details ‹':'Show details ›';if(this.open&&!window.kdAsked){window.kdAsked=1;location.href='kd://probe?k=$docKey'}"><summary>Show details ›</summary><pre>$moreInfo</pre><pre id="kdx">$probeInfo</pre><a class="lg" href="kd://log?k=$docKey">Download log</a></details></div>$script</body></html>"""
     }
 
     private fun openOtherApp(url: String) {
@@ -4301,6 +4396,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         try {
             val i = if (url.startsWith("intent:")) Intent.parseUri(url, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(url))
             fallback = i.getStringExtra("browser_fallback_url") ?: ""
+            // a page chooses the app and the address, nothing more: no say in what that app may read, and none of this app's own files
+            i.flags = 0
+            val to = (i.data?.scheme ?: "").lowercase()
+            if (to == "content" || to == "file") throw Exception("not for a page to hand out")
             i.addCategory(Intent.CATEGORY_BROWSABLE)
             i.component = null
             i.selector = null
@@ -4311,6 +4410,25 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (t != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) t.web.loadUrl(cleanUrl(t, fallback))
             else act.toast("No app can open that link")
         }
+    }
+
+    private fun onView(t: Tab) = t === current && isOpen && act.inFront
+
+    /** Runs now when the tab is on screen, otherwise once it is, so a page out of sight can't put a question over something else. */
+    private fun whenSeen(t: Tab, go: () -> Unit) { if (onView(t)) go() else if (t.waiting.size < 5) t.waiting.add(go) }
+    private fun askWaiting() {
+        val t = current ?: return
+        if (t.waiting.isEmpty() || !onView(t)) return
+        val list = t.waiting.toList(); t.waiting.clear()
+        list.forEach { it() }
+    }
+
+    /** A page's own message boxes. While one is up every page stands still, so one from a tab out of sight can't wait and is answered with No. */
+    private fun pageBox(t: Tab, url: String, message: String, cancelable: Boolean, input: EditText?, ok: () -> Unit, no: () -> Unit) {
+        if (!onView(t) || t.hush) { no(); return }
+        val now = System.currentTimeMillis()
+        t.boxes = if (now - t.boxAt < 10000) t.boxes + 1 else 1
+        dialog(url, message, cancelable, input, { t.boxAt = System.currentTimeMillis(); ok() }, { t.boxAt = System.currentTimeMillis(); no() }, if (t.boxes >= 3) ({ t.hush = true; no() }) else null)
     }
 
     private fun chrome(t: Tab) = object : WebChromeClient() {
@@ -4359,6 +4477,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val guard = adsOn && !siteOff(from, t.priv)
             val n = addTab("", !guard, PullWeb(act))
             n.loaded = true
+            n.opener = t
             if (guard) {
                 n.popupFrom = from
                 n.popupLink = link
@@ -4383,32 +4502,41 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
 
         override fun onPermissionRequest(request: PermissionRequest) {
             val want = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
-            if (want.isEmpty()) { request.deny(); return }
+            if (want.isEmpty()) {
+                // copy protected video. It gives the site an id for this device, so it is asked for and never given to a private tab
+                val drm = PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+                if (t.priv || drm !in request.resources) { request.deny(); return }
+                val site = request.origin?.host ?: ""
+                post { whenSeen(t) { sitePermission(site, "protected video", "ask", "Play protected video?", (if (site.isEmpty()) "This page" else site) + " wants to play video that is copy protected. It needs an identifier from this device to do that.") { ok ->
+                    try { if (ok) request.grant(arrayOf(drm)) else request.deny() } catch (e: Exception) { }
+                } } }
+                return
+            }
             val host = request.origin?.host ?: ""
             val what = if (want.size == 2) "camera and microphone" else if (want[0] == PermissionRequest.RESOURCE_VIDEO_CAPTURE) "camera" else "microphone"
             val need = ArrayList<String>()
             if (want.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) need.add(android.Manifest.permission.CAMERA)
             if (want.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) need.add(android.Manifest.permission.RECORD_AUDIO)
-            post {
+            post { whenSeen(t) {
                 sitePermission(host, what, Shield.camMode) { ok ->
-                    if (!ok) { request.deny(); return@sitePermission }
+                    if (!ok) { try { request.deny() } catch (e: Exception) { }; return@sitePermission }
                     act.askAndroidPerms(need.toTypedArray()) { granted ->
                         try { if (granted) request.grant(want.toTypedArray()) else request.deny() } catch (e: Exception) { }
                     }
                 }
-            }
+            } }
         }
 
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
             val host = try { Uri.parse(origin).host ?: origin } catch (e: Exception) { origin }
-            post {
+            post { whenSeen(t) {
                 sitePermission(host, "location", Shield.locMode) { ok ->
                     if (!ok) { callback.invoke(origin, false, false); return@sitePermission }
-                    act.askAndroidPerms(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) { granted ->
+                    act.askAndroidPerms(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION), any = true) { granted ->
                         callback.invoke(origin, granted, false)
                     }
                 }
-            }
+            } }
         }
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -4424,12 +4552,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         override fun onHideCustomView() { leaveFullscreen() }
 
         override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
-            dialog(url, message, false, null, { result.confirm() }, { result.cancel() })
+            pageBox(t, url, message, false, null, { result.confirm() }, { result.cancel() })
             return true
         }
 
         override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
-            dialog(url, message, true, null, { result.confirm() }, { result.cancel() })
+            pageBox(t, url, message, true, null, { result.confirm() }, { result.cancel() })
             return true
         }
 
@@ -4437,7 +4565,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val input = EditText(act)
             input.setText(defaultValue ?: "")
             input.setSingleLine(true)
-            dialog(url, message, true, input, { result.confirm(input.text.toString()) }, { result.cancel() })
+            pageBox(t, url, message, true, input, { result.confirm(input.text.toString()) }, { result.cancel() })
             return true
         }
     }
@@ -5896,14 +6024,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private val sitePermOk = HashSet<String>()
 
     /** Applies the Shield setting for camera, microphone or location. Off blocks, Always allows and Ask shows a box. */
-    private fun sitePermission(host: String, what: String, mode: String, done: (Boolean) -> Unit) {
+    private fun sitePermission(host: String, what: String, mode: String, title: String = "Use your $what?", ask: String = "", done: (Boolean) -> Unit) {
         if (mode == "off") { Shield.count(Shield.PERMS); act.toast("Blocked a $what request"); done(false); return }
         if (mode == "always" || sitePermOk.contains("$host/$what")) { done(true); return }
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
         var answered = false
         val name = if (host.isEmpty()) "This page" else host
-        AlertDialog.Builder(ctx).setTitle("Use your $what?")
-            .setMessage("$name wants to use your $what.")
+        AlertDialog.Builder(ctx).setTitle(title)
+            .setMessage(ask.ifEmpty { "$name wants to use your $what." })
             .setPositiveButton("Allow") { _, _ -> answered = true; sitePermOk.add("$host/$what"); done(true) }
             .setNegativeButton("Block") { _, _ -> answered = true; Shield.count(Shield.PERMS); done(false) }
             .setOnDismissListener { if (!answered) { Shield.count(Shield.PERMS); done(false) } }
@@ -6069,6 +6197,7 @@ else setv(ae,c);
     }
 
     private fun afHost(t: Tab): String? {
+        if (t.priv) return null   // never in private tabs
         val u = Uri.parse(t.web.url ?: return null)
         return if (u.scheme == "https") u.host else null   // never offered on plain http
     }
@@ -6332,10 +6461,16 @@ else setv(ae,c);
                     // the call above leaves a site's background worker and its stored files behind, this one takes everything like Chrome does
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) try { WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { } } catch (e: Exception) { }
                 }
-                if (on[1]) (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
+                if (on[1]) {
+                    (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
+                    // every ordinary web view shares one cache, so with no tab open any of them will do
+                    if (normalTabs.isEmpty()) try { WebView(act).let { it.clearCache(true); it.destroy() } } catch (e: Exception) { }
+                }
                 if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); prefs.edit().remove("visited").remove("history").apply() }
                 // the remembered tab icons show which sites were visited, so they go with any of these
                 if (on[0] || on[1] || on[2]) forgetIcons()
+                // the Shield's busiest sites include the ones that were opened, so they go with the history. The totals stay
+                if (on[2]) { QueryLog.clear(); QueryLog.forgetSites() }
                 if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
                 if (on[4]) QueryLog.clear()
                 act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
@@ -6344,12 +6479,13 @@ else setv(ae,c);
             .create().also { it.show(); themeDialog(it); offerClear(it) }
     }
 
-    private fun dialog(url: String, message: String, cancelable: Boolean, input: EditText?, ok: () -> Unit, cancel: () -> Unit) {
+    private fun dialog(url: String, message: String, cancelable: Boolean, input: EditText?, ok: () -> Unit, cancel: () -> Unit, stop: (() -> Unit)? = null) {
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
         val b = AlertDialog.Builder(ctx).setTitle(hostOf(url)).setMessage(message)
             .setPositiveButton("OK") { _, _ -> ok() }
             .setOnCancelListener { cancel() }
         if (cancelable) b.setNegativeButton("Cancel") { _, _ -> cancel() }
+        if (stop != null) b.setNeutralButton("Stop these messages") { _, _ -> stop() }
         if (input != null) {
             val box = FrameLayout(ctx)
             box.setPadding(dp(22), 0, dp(22), 0)
@@ -6375,16 +6511,28 @@ else setv(ae,c);
     private fun saveTabs() {
         val arr = JSONArray()
         normalTabs.forEach { if (it.url.startsWith("http")) arr.put(it.url) }
-        prefs.edit().putString("tabs", arr.toString()).apply()
+        // beside the addresses: the tab last on screen, and each one's name and Desktop site choice
+        val kept = normalTabs.filter { it.url.startsWith("http") }
+        val more = JSONObject().put("cur", kept.indexOf(if (priv) otherCurrent else current))
+        more.put("names", JSONArray().also { a -> kept.forEach { a.put(it.title.take(200)) } })
+        more.put("desk", JSONArray().also { a -> kept.forEach { a.put(it.desktop) } })
+        prefs.edit().putString("tabs", arr.toString()).putString("tabinfo", more.toString()).apply()
     }
 
     fun restore() {
         try {
             val arr = JSONArray(prefs.getString("tabs", "[]") ?: "[]")
-            for (i in 0 until minOf(arr.length(), maxTabs)) addTab(arr.getString(i), false)
+            val more = try { JSONObject(prefs.getString("tabinfo", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+            val names = more.optJSONArray("names"); val desk = more.optJSONArray("desk")
+            val same = names != null && desk != null && names.length() == arr.length() && desk.length() == arr.length()
+            for (i in 0 until minOf(arr.length(), maxTabs)) {
+                val t = addTab(arr.getString(i), false)
+                if (same) { t.title = names!!.optString(i); t.desktop = desk!!.optBoolean(i, t.desktop); identityFor(t, t.url) }
+            }
             if (normalTabs.isNotEmpty()) {
-                select(normalTabs[0])
+                select(normalTabs.getOrNull(if (same) more.optInt("cur", 0) else 0) ?: normalTabs[0])
                 loadRest = true
+                saveTabs()
                 // the app always starts on the library. The tabs are kept but not loaded until the browser is opened, so nothing loads before the filter lists are ready
                 prefs.edit().putBoolean("open", false).apply()
             }
@@ -6400,7 +6548,7 @@ else setv(ae,c);
         saveHistoryNow()
     }
 
-    fun onResume() { if (isOpen) current?.web?.onResume() }
+    fun onResume() { if (isOpen) current?.web?.onResume(); post { askWaiting() } }
 
     fun destroy() {
         (normalTabs + privateTabs).forEach { it.web.destroy() }

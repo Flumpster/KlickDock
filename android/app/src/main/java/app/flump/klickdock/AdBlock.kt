@@ -148,8 +148,14 @@ object AdBlock {
     /** Holds a page's requests for a moment (never more than 20 seconds) while the saved lists are still being read in after start-up, so nothing slips through unblocked. Only waits when lists are already saved, a first run has nothing to wait for. */
     fun isLoading() = engine == null && building
 
+    /** The lists load quietly in the background until a page needs them, then as fast as the device can. */
+    @Volatile private var loader = 0
+    @Volatile private var wanted = false
+    fun hurry() { if (!building) return; wanted = true; val id = loader; if (id != 0) try { android.os.Process.setThreadPriority(id, android.os.Process.THREAD_PRIORITY_DEFAULT) } catch (e: Throwable) { } }
+
     fun awaitReady() {
         var n = 0
+        if (engine == null && building) hurry()
         while (engine == null && building && n < 500) { try { Thread.sleep(40) } catch (e: InterruptedException) { return }; n++ }
     }
 
@@ -277,6 +283,8 @@ object AdBlock {
         worker.execute {
             try {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                loader = android.os.Process.myTid()
+                if (wanted) hurry()
                 seedOwn(app)
                 refresh(app, false)
             } catch (e: Throwable) {
@@ -288,6 +296,8 @@ object AdBlock {
     /** Downloads the lists that are switched on when they are old (or when forced), or only the missing ones. Returns how many worked and how many didn't. */
     private fun refresh(app: Context, force: Boolean): Pair<Int, Int> {
         if (engine == null) build(app)
+        // no page is waiting from here on
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) } catch (e: Throwable) { }
         val stamp = File(dirOf(app), "stamp")
         val last = try { stamp.readText().trim().toLong() } catch (e: Exception) { 0L }
         updated = last
@@ -297,10 +307,11 @@ object AdBlock {
         if (todo.isEmpty()) return Pair(0, 0)
         note = "downloading"
         var got = 0; var bad = 0
+        fresh = 0
         for (d in todo) { if (download(d.url, fileOf(app, d))) { got++; failedIds.remove(d.id) } else { bad++; failedIds.add(d.id) } }
         if (got > 0) {
             if (stale) { val now = System.currentTimeMillis(); stamp.writeText(now.toString()); updated = now }
-            build(app)
+            if (fresh > 0 || engine == null) build(app)   // when no list has changed, the one in use is already right
         } else note = "no list could be downloaded"
         return Pair(got, bad)
     }
@@ -320,11 +331,12 @@ object AdBlock {
     private fun build(app: Context) {
         val e = AdEngine()
         val newCounts = HashMap<String, Int>()
-        for (d in enabledDefs(app)) { val f = fileOf(app, d); if (f.exists()) try { e.addBadFilters(f.readText()) } catch (x: Throwable) { } }
+        // rules that cancel others have to be known before any list goes in, so there are two rounds. The files are read once
+        val lists = enabledDefs(app).mapNotNull { d -> try { fileOf(app, d).takeIf { it.exists() }?.readText()?.let { Pair(d, it) } } catch (x: Throwable) { null } }
+        for ((_, t) in lists) try { e.addBadFilters(t) } catch (x: Throwable) { }
         try { val uf = userFile(app); if (uf.exists()) e.addBadFilters(uf.readText()) } catch (x: Throwable) { }
-        for (d in enabledDefs(app)) {
-            val f = fileOf(app, d)
-            if (f.exists()) try { val t = f.readText(); e.addList(t, !d.builtin, d.builtin && d.id.startsWith("ubo-")); newCounts[d.id] = countLines(t) } catch (x: Throwable) { }
+        for ((d, t) in lists) {
+            try { e.addList(t, !d.builtin, d.builtin && d.id.startsWith("ubo-")); newCounts[d.id] = countLines(t) } catch (x: Throwable) { }
         }
         try { val uf = userFile(app); if (uf.exists()) { val ut = uf.readText(); e.addList(ut, true); newCounts["user"] = countLines(ut) } } catch (x: Throwable) { }
         counts.clear(); counts.putAll(newCounts); srcCache.clear()
@@ -377,7 +389,7 @@ object AdBlock {
             try {
                 val cur = ArrayList(customDefs(app))
                 val off = HashSet(offSet(app))
-                for (id in removeIds) { cur.removeAll { it.id == id }; File(dirOf(app), "$id.txt").delete(); failedIds.remove(id); off.remove(id) }
+                for (id in removeIds) { cur.removeAll { it.id == id }; File(dirOf(app), "$id.txt").delete(); File(dirOf(app), "$id.txt.tag").delete(); failedIds.remove(id); off.remove(id) }
                 for (c in add) {
                     if (cur.any { it.id == c.id }) continue
                     val d = Def(c.id, c.url, c.name, false)
@@ -397,7 +409,7 @@ object AdBlock {
         saveCustom(app, customDefs(app).filter { it.id != id })
         val s = HashSet(offSet(app)); if (s.remove(id)) saveOff(app, s)
         worker.execute {
-            try { File(dirOf(app), "$id.txt").delete(); failedIds.remove(id); build(app); changed() } catch (e: Throwable) { }
+            try { File(dirOf(app), "$id.txt").delete(); File(dirOf(app), "$id.txt.tag").delete(); failedIds.remove(id); build(app); changed() } catch (e: Throwable) { }
             done()
         }
     }
@@ -634,6 +646,7 @@ object AdBlock {
         }
     }
 
+    @Volatile private var fresh = 0   // lists that really changed in the last round of downloads
     private fun download(url: String, dest: File): Boolean {
         val mark = Away.mark()
         if (fetch(url, dest)) return true
@@ -648,7 +661,16 @@ object AdBlock {
             val c = URL(url).openConnection() as HttpURLConnection
             c.connectTimeout = 15000; c.readTimeout = 30000
             c.setRequestProperty("User-Agent", "KlickDock")
+            // the list is only sent again when it has changed since the copy here
+            val mark = File(dest.path + ".tag")
+            val had = if (dest.length() > 20) try { mark.takeIf { it.exists() }?.readText()?.split('\n') } catch (e: Exception) { null } else null
+            if (had != null && had.size == 3 && had[0] == url) {
+                if (had[1].isNotEmpty()) c.setRequestProperty("If-None-Match", had[1])
+                else if (had[2].isNotEmpty()) c.setRequestProperty("If-Modified-Since", had[2])
+            }
+            if (c.responseCode == 304) { c.disconnect(); dest.setLastModified(System.currentTimeMillis()); return true }
             if (c.responseCode != 200) { c.disconnect(); return false }
+            val tag = url + "\n" + (c.getHeaderField("ETag") ?: "") + "\n" + (c.getHeaderField("Last-Modified") ?: "")
             val tmp = File(dest.path + ".tmp")
             var total = 0L
             c.inputStream.use { ins -> tmp.outputStream().use { out ->
@@ -660,7 +682,10 @@ object AdBlock {
             // a web page instead of a list
             val head = tmp.inputStream().use { val b = ByteArray(200); val n = it.read(b); String(b, 0, maxOf(n, 0)).trimStart() }
             if (head.startsWith("<")) { tmp.delete(); return false }
-            tmp.renameTo(dest)
+            mark.delete()
+            val ok = tmp.renameTo(dest)
+            if (ok) { fresh++; try { mark.writeText(tag) } catch (e: Exception) { } }
+            ok
         } catch (e: Exception) { false }
     }
 }

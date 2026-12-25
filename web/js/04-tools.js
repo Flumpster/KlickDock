@@ -38,7 +38,6 @@ function boxMenu(m, names){
 
 // ---- export ----
 function stamp(){ return new Date().toISOString().slice(0, 10); }
-function exportJson(){ return JSON.stringify({ app: "KlickDock", v: 1, saved: now(), folders: db.folders.filter(f => f.id !== PRIV), links: db.links.filter(l => !isPrivLink(l)), settings: db.settings }, null, 1); }
 function exportHtml(){
   const out = ["<!DOCTYPE NETSCAPE-Bookmark-file-1>", '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">', "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks</H1>", "<DL><p>"];
   const one = (l, pad) => out.push(pad + '<DT><A HREF="' + esc(l.url) + '" ADD_DATE="' + Math.floor(l.added / 1000) + '"' + (l.tags.length ? ' TAGS="' + esc(l.tags.join(",")) + '"' : "") + ">" + esc(l.title || domain(l.url)) + "</A>");
@@ -156,11 +155,14 @@ function parseAnyImport(text, name){
 }
 // Adds what isn't there yet. Folders with the same name in the same place are reused.
 function mergeImport(data, replace){
+  // the file is read and its folder loops opened before anything here is touched, so a broken file can't leave an empty library
+  data = { ...data, folders: (Array.isArray(data.folders) ? data.folders : []).filter(f => f && f.id && f.name) };
+  const clean = fixData({ folders: data.folders, links: data.links });
+  const up = new Map(clean.folders.map(f => [f.id, f.parent]));
+  // the file's folder ids are cleaned the same way as the links' so they still match
+  data.folders = data.folders.map(f => { const id = safeId(f.id); return { ...f, id, parent: up.get(id) || null }; });
   const before = JSON.stringify({ links: db.links, folders: db.folders });
   if (replace) { db.links = db.links.filter(isPrivLink); db.folders = db.folders.filter(f => f.id === PRIV); }
-  // the file's folder ids are cleaned the same way as the links' so they still match
-  data = { ...data, folders: (Array.isArray(data.folders) ? data.folders : []).map(f => f && f.id && f.name ? { ...f, id: safeId(f.id), parent: f.parent ? safeId(f.parent) : null } : f) };
-  const clean = fixData({ folders: data.folders, links: data.links });
   // a backup with its own folder order keeps it
   if (!replace && data.own && data.settings && data.settings.folderMine && !db.settings.folderMine) { db.folders = folderTree().map(x => x.f); db.settings.folderMine = true; }
   const fmap = new Map();
@@ -198,7 +200,7 @@ function mergeImport(data, replace){
   });
   if (replace && data.own && data.settings) db.settings = { ...DEFAULTS, ...data.settings };
   persist(); render();
-  return { added, skipped, before };
+  return { added, skipped, undo: undoer(before) };
 }
 function importDialog(){
   const m = modal({ title: "Import bookmarks", body:
@@ -314,14 +316,14 @@ async function runImport(text, name, m){
   let vN = "";
   if (data.own && data.vault) { const v = await vaultRestore(data.vault); vN = v === "restored" ? ", passwords restored" : ""; }
   toast(plural(res.added, "link") + " added" + (privN ? ", " + plural(privN, "private link") : "") + vN + (res.skipped ? ", " + res.skipped + " already saved" : ""), { action: "Undo", fn: async () => {
-    const j = JSON.parse(res.before); db.links = j.links; db.folders = j.folders;
+    res.undo();
     if (replace && data.own && data.settings) { db.settings = JSON.parse(oldSettings); applySettings(); }
     persist(); render();
     if (oldShield) restoreShield(oldShield, true);
     if (oldPriv && privN) await restorePrivate(oldPriv, true);
   } });
-  // fetch titles and icons for the new ones, a few at a time
-  if (NATIVE) { const todo = db.links.filter(l => !l.title || !l.icon).slice(0, 60); (async () => { let i = 0; await Promise.all([0, 1, 2].map(async () => { while (i < todo.length) await enrich(todo[i++]); })); })(); }
+  // fetch titles and icons for the new ones, a few at a time. They are saved and shown in batches, so a big import doesn't keep redrawing the list
+  if (NATIVE) { const todo = db.links.filter(l => !l.title || !l.icon); (async () => { let i = 0, n = 0; const show = () => { persist(); render(); }; await Promise.all([0, 1, 2].map(async () => { while (i < todo.length) { await enrich(todo[i++], false, false, true); if (++n % 12 === 0) show(); } })); show(); })(); }
 }
 function backupChoice(send){
   let enc = true;
@@ -511,6 +513,7 @@ function checkDialog(list){
   const m = modal({ title: "Check links", sticky: true, onClose: () => nat("stopLooks"), body: '<p class="muted" style="margin:6px 0 4px" id="ckInfo"></p><div class="pgrow"><div class="bar"><i id="ckBar"></i></div><span id="ckN" class="muted" style="font-size:13px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"></span></div><p class="muted" style="margin:8px 0 0;font-size:13px" id="ckFound"></p><div id="ckRes"></div>',
     actions: [{ label: "Close" }] });
   const info = m.body.querySelector("#ckInfo"), bar = m.body.querySelector("#ckBar"), nTxt = m.body.querySelector("#ckN"), foundTxt = m.body.querySelector("#ckFound"), resBox = m.body.querySelector("#ckRes");
+  m.shows = () => list.some(isPrivLink);
   const startBtn = () => m.setActions([{ label: "Close" }, { label: "Start", cls: "pri", keep: true, fn: run }]);
   info.textContent = "Looks at " + plural(list.length, "link") + (query ? " in this search" : view.t !== "all" ? " in “" + viewTitle() + "”" : "") + " and marks the ones that no longer answer." + (NATIVE ? "" : " (In the browser a check only sees whether a site answers at all.)");
   if (!list.length) { info.textContent = "There are no links to check here."; return; }
@@ -616,6 +619,7 @@ function dupesDialog(){
   const groups = dupGroups();
   if (!groups.length) { modal({ title: "Find duplicates", body: '<div class="empty" style="padding:30px 0 10px">' + EMPTY_ART + '<h2>No duplicates</h2><p>Every link in your library is saved once. Addresses that differ only by tracking parts, a trailing slash or “www” count as the same.</p></div>', actions: [{ label: "Close", cls: "pri" }] }); return; }
   const m = modal({ title: "Find duplicates", wide: true, body: '', actions: [] });
+  m.shows = () => db.links.some(isPrivLink);
   function draw(){
     const gs = dupGroups();
     if (!gs.length) { m.close(); toast("No duplicates left"); return; }

@@ -29,7 +29,7 @@ import java.io.ByteArrayOutputStream
 private const val FIND_PROFILE = "findpriv"
 
 /** A search engine's picture results, shown inside the Find a picture window. A tap picks a picture instead of opening it. */
-class PicSearch(private val act: MainActivity, private val root: FrameLayout, private val library: WebView, private val browser: BrowserView) {
+class PicSearch(private val act: MainActivity, private val root: FrameLayout, private val page: () -> WebView, private val browser: BrowserView) {
     private var view: WebView? = null
     private var priv = false
     private var engineHost = ""
@@ -41,6 +41,8 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
     private val main = Handler(Looper.getMainLooper())
     // the results stay unseen until the clutter is gone, so it never flashes. A page with no pictures, such as a consent box, shows after a while anyway
     private val reveal = Runnable { view?.alpha = 1f }
+
+    private val library: WebView get() = page()   // it is made again after a crash
 
     fun privateSupported(): Boolean = try { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) } catch (e: Exception) { false }
 

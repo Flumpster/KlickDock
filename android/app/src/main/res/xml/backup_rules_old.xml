@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as backup_rules.xml, for Android 11 and older. -->
+<full-backup-content>
+    <exclude domain="root" path="app_webview/Default/Cookies" />
+    <exclude domain="root" path="app_webview/Default/Cookies-journal" />
+    <exclude domain="root" path="app_webview/Default/Network" />
+    <exclude domain="root" path="app_webview/Default/Session Storage" />
+    <exclude domain="root" path="app_webview/Default/IndexedDB" />
+    <exclude domain="root" path="app_webview/Default/Service Worker" />
+    <exclude domain="root" path="app_webview/Default/Web Data" />
+    <exclude domain="root" path="app_webview/Default/Web Data-journal" />
+    <exclude domain="root" path="app_webview/Default/blob_storage" />
+    <exclude domain="sharedpref" path="querylog.xml" />
+</full-backup-content>

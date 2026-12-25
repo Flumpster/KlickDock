@@ -8,6 +8,13 @@ const now = () => Date.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function lsGet(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }
 function lsSet(k, v){ try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+// The browser part keeps about 5 MB. When something important doesn't fit, the spare copies make room for it.
+function lsKeep(k, v){
+  if (lsSet(k, v)) return true;
+  if (typeof dbUnsafe === "undefined" || dbUnsafe) return false;
+  ["kd1b", "kd1x"].forEach(x => { try { if (x !== k) localStorage.removeItem(x); } catch (e) {} });
+  return lsSet(k, v);
+}
 
 // ---- icons (24px line icons) ----
 const svg = p => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
@@ -121,19 +128,20 @@ const inFolders = (l, set) => fids(l).some(i => set.has(i));
 function setFolders(l, ids){ ids = [...new Set(ids.filter(Boolean))]; l.folder = ids[0] || null; l.xf = ids.slice(1); }
 // Ids from a file are put straight into the page, so only plain characters are let through. The same id always comes out the same.
 const safeId = v => String(v).replace(/[^\w.:-]/g, "_").slice(0, 80);
+const NOTE_MAX = 20000, ICO_MAX = 100000;
 function fixLink(l){
   if (!l || typeof l !== "object") return null;
   const url = cleanUrl(l.url); if (!url) return null;
-  const st = l.st && typeof l.st === "object" ? { ok: !!l.st.ok, c: +l.st.c || 0, t: +l.st.t || 0, to: typeof l.st.to === "string" ? l.st.to : "", e: typeof l.st.e === "string" ? l.st.e : "" } : null;
+  const st = l.st && typeof l.st === "object" ? { ok: !!l.st.ok, c: +l.st.c || 0, t: +l.st.t || 0, to: typeof l.st.to === "string" ? l.st.to : "", e: typeof l.st.e === "string" ? l.st.e : "", ...(+l.st.down ? { down: +l.st.down } : {}) } : null;
   return {
     id: safeId(l.id || uid()), url, title: String(l.title || "").slice(0, 300), desc: String(l.desc || "").slice(0, 600),
     img: String(l.img || ""), icon: String(l.icon || ""), folder: l.folder ? safeId(l.folder) : null,
     xf: l.folder && l.folder !== PRIV && Array.isArray(l.xf) ? [...new Set(l.xf.filter(Boolean).map(safeId).filter(x => x !== safeId(l.folder) && x !== PRIV))].slice(0, 60) : [],
-    tags: [...new Set((Array.isArray(l.tags) ? l.tags : []).map(t => String(t).trim()).filter(Boolean))].slice(0, 30),
-    pin: !!l.pin, later: !!l.later, read: !!l.read, note: String(l.note || "").slice(0, 4000),
+    tags: [...new Set((Array.isArray(l.tags) ? l.tags : []).map(t => String(t).trim()).filter(Boolean))].slice(0, 100),
+    pin: !!l.pin, later: !!l.later, read: !!l.read, note: String(l.note || "").slice(0, NOTE_MAX),
     noimg: !!l.noimg,
     cv: typeof l.cv === "string" && /^[a-z]{1,12}$/.test(l.cv) ? l.cv : "",
-    ico: typeof l.ico === "string" && l.ico.startsWith("data:image/") && l.ico.length < 100000 ? l.ico : "",
+    ico: typeof l.ico === "string" && l.ico.startsWith("data:image/") && l.ico.length < ICO_MAX ? l.ico : "",
     pic: typeof l.pic === "string" && l.pic.startsWith("data:image/") && l.pic.length < 400000 ? l.pic : "",
     hue: l.hue != null && l.hue !== "" && isFinite(+l.hue) ? ((+l.hue % 360) + 360) % 360 : null,
     openIn: ["internal", "external", "ask"].includes(l.openIn) ? l.openIn : "default",
@@ -146,6 +154,12 @@ function fixData(j){
   const folders = once((Array.isArray(j.folders) ? j.folders : []).filter(f => f && f.id && f.name), f => safeId(f.id)).map(f => ({ id: safeId(f.id), name: String(f.name).slice(0, 80), parent: f.parent ? safeId(f.parent) : null, mt: +f.mt || 0 }));
   const ids = new Set(folders.map(f => f.id));
   folders.forEach(f => { if (f.parent && (!ids.has(f.parent) || f.parent === f.id)) f.parent = null; });
+  // folders put inside each other (moved both ways on two synced devices) would vanish from the list, so the loop is opened at the same folder on every device
+  const fm = new Map(folders.map(f => [f.id, f]));
+  folders.slice().sort((a, b) => a.id < b.id ? -1 : 1).forEach(f => {
+    const met = new Set([f.id]);
+    for (let p = fm.get(f.parent); p; p = fm.get(p.parent)) { if (p === f) { f.parent = null; break; } if (met.has(p.id)) break; met.add(p.id); }
+  });
   const links = once((Array.isArray(j.links) ? j.links : []).map(fixLink).filter(Boolean), l => l.id + " " + l.url);
   links.forEach(l => { if (l.folder && !ids.has(l.folder)) setFolders(l, fids(l).filter(i => ids.has(i))); else l.xf = l.xf.filter(i => ids.has(i)); });
   return { links, folders };
@@ -154,18 +168,23 @@ function fixData(j){
 const BAK = "kd1b";
 let dbUnsafe = false, allowEmpty = false;
 function rawGet(k){ try { return localStorage.getItem(k); } catch (e) { dbUnsafe = true; return null; } }
+// A library too big for the browser part lives in the file copy, and only a note saying so (with the settings) is kept here.
+const BIG = 4000000;
+let inFile = false;
+const isNote = raw => typeof raw === "string" && raw.slice(0, 40).includes('"inFile":1');
 function loadDb(){
-  const raw = rawGet(KEY);
+  let raw = rawGet(KEY);
+  if (isNote(raw)) { inFile = true; raw = mirrorRaw(); if (!raw) { dbUnsafe = true; return; } }
   if (raw) {
     try {
       const j = JSON.parse(raw);
       if (j && Array.isArray(j.links)) {
         const d = fixData(j);
         db = { v: 1, links: d.links, folders: d.folders, settings: { ...DEFAULTS, ...(j.settings || {}) }, trash: Array.isArray(j.trash) ? j.trash.map(x => { const l = x && fixLink(x.l); return l ? { at: +x.at || Date.now(), l } : null; }).filter(Boolean) : [] };
-        if (d.links.length && raw.length < 1500000 && rawGet(BAK) !== raw) lsSet(BAK, raw);
+        if (!inFile && d.links.length && raw.length < 1500000 && rawGet(BAK) !== raw) lsSet(BAK, raw);
       } else dbUnsafe = true;
     } catch (e) { dbUnsafe = true; }
-    if (dbUnsafe) lsSet("kd1x", raw);
+    if (dbUnsafe && !inFile) lsSet("kd1x", raw);
   }
 }
 function mirrorRaw(){ try { const r = nat("loadMirror"); return typeof r === "string" ? r : ""; } catch (e) { return ""; } }
@@ -174,7 +193,7 @@ function countOf(raw){ try { const j = JSON.parse(raw || ""); return j && Array.
 function bestCopy(){ const a = rawGet(BAK) || "", b = mirrorRaw(); const na = countOf(a), nb = countOf(b); return nb > na ? { raw: b, n: nb } : { raw: a, n: na }; }
 // Called once at start: explains an unreadable library, or offers the safety copy when the library came up empty.
 function checkSafety(){
-  if (!dbUnsafe && db.links.some(l => !isPrivLink(l))) flush();   // makes sure the file copy exists after an update
+  if (!dbUnsafe && !inFile && db.links.some(l => !isPrivLink(l))) flush();   // makes sure the file copy exists after an update
   if (dbUnsafe) { modal({ title: "Your links couldn’t be read", body: '<p class="muted" style="margin:6px 0 8px">Android didn’t let KlickDock read its saved links this time. Nothing has been changed or saved over them. Close KlickDock fully and open it again. If they’re still missing, restore your backup from Backup and restore.</p>', actions: [{ label: "OK", cls: "pri" }] }); return; }
   const best = bestCopy(), n = best.n;
   if (!n || db.links.some(l => !isPrivLink(l)) || db.folders.length) return;
@@ -182,12 +201,14 @@ function checkSafety(){
     actions: [{ label: "Not now" }, { label: "Restore", cls: "pri", fn: () => { try { const j = JSON.parse(best.raw); const d = fixData(j); db.links = d.links; db.folders = d.folders; db.settings = { ...DEFAULTS, ...(j.settings || {}) }; db.trash = Array.isArray(j.trash) ? j.trash.map(x => { const l = x && fixLink(x.l); return l ? { at: +x.at || Date.now(), l } : null; }).filter(Boolean) : []; persist(); render(); toast("Links restored"); } catch (e) { toast("The safety copy couldn’t be read"); } } }] });
 }
 let saveT = 0;
-function persist(){ clearTimeout(saveT); saveT = setTimeout(flush, 200); }
+function persist(ms){ clearTimeout(saveT); saveT = setTimeout(flush, ms || 200); }
 // ---- the private folder ----
 // Its links live in their own storage and only join the library in memory while it is unlocked.
 // They are left out of the main save, out of backups and out of exports.
 const PRIV = "__priv", PKEY = "kd1p";
 let privOpen = false;
+// While private links or passwords are open, the recent apps picture doesn't show them. Screenshots still work.
+function guardRecents(){ if (NATIVE && typeof Android.hideRecents === "function") nat("hideRecents", privOpen || !!(window.vaultIsOpen && vaultIsOpen())); }
 const isPrivLink = l => l.folder === PRIV;
 // On the phone the saved private links are locked with a key Android keeps (PrivBox.kt), so a copy of the app's files can't be read.
 // If this phone's key can't open them (restored from a cloud backup onto another phone, say) they are left exactly as they are and never written over.
@@ -207,7 +228,9 @@ function privWrite(links){
   if (privBad) return false;
   let out = JSON.stringify({ links });
   if (NATIVE) { const s = nat("privSeal", out); if (typeof s === "string" && s) out = s; }
-  return lsSet(PKEY, out);
+  const ok = lsKeep(PKEY, out);
+  if (!ok) storeWarn();
+  return ok;
 }
 // Links saved by an older version are plain text. Lock them once at start-up.
 function lockPrivStore(){
@@ -215,6 +238,24 @@ function lockPrivStore(){
 }
 function loadPriv(){
   return privRead().map(fixLink).filter(Boolean).map(l => Object.assign(l, { folder: PRIV }));
+}
+let storeTold = false;
+function storeWarn(){
+  if (storeTold) return; storeTold = true;
+  setTimeout(() => modal({ title: "Your last changes couldn’t be saved", body: '<p class="muted" style="margin:6px 0 8px">There’s no room left for them on this device. Make a backup now, then free some space on the device or remove a few of your own pictures. Changes made until then are lost when KlickDock closes.</p>', actions: [{ label: "OK", cls: "pri" }] }), 0);
+}
+function saveLib(out){
+  const big = out.length > BIG;
+  if (!big && lsKeep(KEY, out)) {
+    inFile = false; storeTold = false;
+    nat("saveMirror", out, allowEmpty);   // plain file copy outside the WebView storage
+    return;
+  }
+  // The file copy takes over. The old copy here only makes way once the file is known to be written.
+  const ok = inFile ? nat("saveMirror", out, allowEmpty) : nat("saveMirrorNow", out);
+  if (ok !== true) { if (!(big && lsKeep(KEY, out))) storeWarn(); return; }
+  if (!inFile) ["kd1b", KEY].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+  inFile = lsSet(KEY, JSON.stringify({ inFile: 1, v: 1, settings: db.settings }));
 }
 function flush(){
   clearTimeout(saveT);
@@ -226,8 +267,7 @@ function flush(){
   if (window.syStamp) syStamp();
   if (privOpen) privWrite(db.links.filter(isPrivLink));
   const out = JSON.stringify(Object.assign({}, db, { links: db.links.filter(l => !isPrivLink(l)), folders: db.folders.filter(f => f.id !== PRIV) }));
-  lsSet(KEY, out);
-  nat("saveMirror", out, allowEmpty);   // plain file copy outside the WebView storage
+  saveLib(out);
   pushHues();
   if (window.syncDirty) syncDirty();
 }
@@ -277,8 +317,52 @@ function trashLinks(list){
 function withUndo(label, fn){
   const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] });
   fn();
+  const back = undoer(before);
   persist(); render();
-  toast(label, { action: "Undo", fn: () => { const j = JSON.parse(before); db.links = j.links; db.folders = j.folders; db.trash = j.trash || []; persist(); render(); } });
+  toast(label, { action: "Undo", fn: () => { back(); persist(); render(); } });
+}
+// Notes what has changed since "before" and returns the step back. Only those things are put back, so anything saved or edited in the
+// meantime stays, and private links go back into the private folder even when it has locked since.
+function undoer(before){
+  const j = JSON.parse(before), txt = x => JSON.stringify(x), tid = x => x.at + "|" + x.l.id;
+  const diff = (was, is, key) => {
+    const W = new Map(was.map(x => [key(x), x])), I = new Map(is.map(x => [key(x), x])), order = was.map(key);
+    const gone = [], came = [], edits = [];
+    was.forEach((x, i) => { if (!I.has(key(x))) gone.push({ x, after: order.slice(0, i) }); });
+    is.forEach(x => {
+      const o = W.get(key(x)); if (!o) { came.push(key(x)); return; }
+      const f = {}; let n = 0;
+      new Set(Object.keys(o).concat(Object.keys(x))).forEach(k => { if (k !== "mt" && o[k] !== x[k] && txt(o[k]) !== txt(x[k])) { f[k] = o[k]; n++; } });
+      if (n) edits.push([key(x), f]);
+    });
+    return { gone, came, edits, key };
+  };
+  const put = (list, d) => {
+    const out = new Set(d.came); list = list.filter(x => !out.has(d.key(x)));
+    const at = new Map(list.map(x => [d.key(x), x]));
+    d.edits.forEach(([k, f]) => { const x = at.get(k); if (x) Object.keys(f).forEach(q => { if (f[q] === undefined) delete x[q]; else x[q] = f[q]; }); });
+    d.gone.forEach(g => {
+      if (at.has(d.key(g.x))) return;
+      // back to its old place: behind the nearest one before it that is still there
+      let i = -1; for (let n = g.after.length - 1; n >= 0 && i < 0; n--) if (at.has(g.after[n])) i = list.findIndex(x => d.key(x) === g.after[n]);
+      list.splice(i + 1, 0, g.x); at.set(d.key(g.x), g.x);
+    });
+    return list;
+  };
+  const id = x => x.id, L = diff(j.links, db.links, id), F = diff(j.folders, db.folders, id), T = j.trash ? diff(j.trash, db.trash || [], tid) : null;
+  const now2 = new Map(db.links.map(l => [l.id, isPrivLink(l)]));
+  const secret = L.gone.some(g => isPrivLink(g.x)) || L.came.some(k => now2.get(k)) || L.edits.some(([k, f]) => now2.get(k) || f.folder === PRIV);
+  return () => {
+    const shut = secret && !privOpen, hidden = shut ? loadPriv() : [];
+    if (shut && privBad) { toast("The Private folder can’t be opened, so this can’t be undone"); return false; }
+    const all = put(db.links.concat(hidden), L);
+    if (shut && !privWrite(all.filter(isPrivLink))) return false;
+    db.links = shut ? all.filter(l => !isPrivLink(l)) : all;
+    db.folders = put(db.folders, F);
+    if (!privOpen) db.folders = db.folders.filter(f => f.id !== PRIV);
+    if (T) db.trash = put(db.trash || [], T).slice(0, 200);
+    return true;
+  };
 }
 
 // ---- the Android bridge ----
@@ -320,9 +404,11 @@ function openInternal(url, title){
   if (NATIVE) { nat("openInternal", url, title || ""); return; }
   window.open(url, "_blank", "noopener");
 }
-function copyText(text, msg){
+let copyRun = 0;   // goes up with every copy, so clearing a password later can tell whether something else was copied since
+function copyText(text, msg, secret){
+  copyRun++;
   const done = () => toast(msg || "Copied");
-  if (NATIVE && typeof Android.copyText === "function") { nat("copyText", text); done(); return; }
+  if (NATIVE && typeof Android.copyText === "function") { if (secret && typeof Android.copySecret === "function") nat("copySecret", text); else nat("copyText", text); done(); return; }
   try { navigator.clipboard.writeText(text).then(done, () => toast("Couldn’t copy")); } catch (e) { toast("Couldn’t copy"); }
 }
 function shareLink(l){
