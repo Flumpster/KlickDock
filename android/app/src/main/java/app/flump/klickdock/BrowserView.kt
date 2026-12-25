@@ -1739,6 +1739,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         act.requireUnlock({ enterPrivate() })
     }
 
+    /** Opens a fresh private tab, after the lock, even when there are private tabs already. */
+    private fun newPrivateTab() {
+        if (!privateSupported()) { act.toast("Private mode needs a newer Android System WebView"); return }
+        act.requireUnlock({ enterPrivate(); newTab() })
+    }
+
     private fun enterPrivate() {
         if (priv) return
         if (privateTabs.isEmpty()) wipePrivateProfile(0)
@@ -3675,6 +3681,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val url = listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } ?: (t.web.url ?: t.url)
         val hasPage = url.startsWith("http")
         val items = ArrayList<MItem>()
+        if (!priv) {
+            items.add(MItem("# Browse") { })
+            items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star) { showPlaces(false) })
+            items.add(MItem("History", icon = R.drawable.ic_menu_history) { showPlaces(true) })
+            if (resources.configuration.screenWidthDp < 600) items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private) { newPrivateTab() })
+        }
         items.add(MItem("# Page") { })
         val shareUrl = if (Shield.stripOn) Shield.stripTracking(url) ?: url else url
         if (priv) {
@@ -3687,11 +3699,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find) { openFind() })
         if (resources.configuration.screenWidthDp < 600) items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share) { act.shareText(shareUrl, t.title) })
         items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print) { printPage(t) })
-        if (!priv) {
-            items.add(MItem("# Browse") { })
-            items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star) { showPlaces(false) })
-            items.add(MItem("History", icon = R.drawable.ic_menu_history) { showPlaces(true) })
-        }
         items.add(MItem("# Protection") { })
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
         val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
@@ -3719,7 +3726,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             themeMode = k
             act.js("try{db.settings.theme='" + k + "';persist();applyTheme();}catch(e){}")
         }, icon = R.drawable.ic_menu_theme) { })
-        if (resources.configuration.screenWidthDp < 600 && !priv) items.add(MItem("Private mode", icon = R.drawable.ic_menu_private) { togglePrivate() })
         items.add(MItem("# Tabs") { })
         items.add(MItem("Close this tab", icon = R.drawable.ic_menu_close) { closeTab(t) })
         items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { closeAll() })

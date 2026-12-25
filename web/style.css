@@ -149,6 +149,8 @@ html, body { touch-action: pan-x pan-y; }
 .card { position: relative; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
 @media (hover: hover) { .card:hover { border-color: var(--faint); } }
 .card.sel { border-color: var(--accent); }
+/* sideways is for selecting while selecting */
+body.selecting #items [data-id], body.selecting #pinStrip [data-id] { touch-action: pan-y; }
 /* long lists: what is off screen is not laid out or painted until it is scrolled near. "auto" keeps each one's real size once it has been seen. */
 #items > .card { content-visibility: auto; contain-intrinsic-block-size: auto 250px; }
 #items > .row { content-visibility: auto; contain-intrinsic-block-size: auto 42px; }

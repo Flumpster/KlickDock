@@ -553,7 +553,7 @@ function clipDismiss(){ clipSeen = clipOffer; lsSet("kd.clipSeen", clipSeen); cl
 let pressT = 0, pressId = "", pressX = 0, pressY = 0, swallow = false;
 function bindList(){
   const c = $("content");
-  initReorder(); initFolderReorder(); initPinch();
+  initReorder(); initFolderReorder(); initPinch(); initSwipeSel();
   c.addEventListener("click", e => {
     if (swallow) { swallow = false; return; }
     const tb = e.target.closest("[data-tact]"); if (tb) { trashAct(tb.dataset.tact, tb.dataset.tid); return; }
@@ -580,7 +580,7 @@ function bindList(){
     if (item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;
     pressId = item.dataset.id; pressX = e.clientX; pressY = e.clientY;
     clearTimeout(pressT);
-    pressT = setTimeout(() => { if (pressId) { swallow = true; if (!selecting) startSel(pressId); else toggleSel(pressId); pressId = ""; } }, 340);
+    pressT = setTimeout(() => { if (pressId) { swallow = true; if (!selecting) startSel(pressId); else toggleSel(pressId); dsHeld(pressId); pressId = ""; } }, 340);
   });
   const cancel = () => { clearTimeout(pressT); pressId = ""; };
   c.addEventListener("pointermove", e => { if (pressId && (Math.abs(e.clientX - pressX) > 8 || Math.abs(e.clientY - pressY) > 8)) cancel(); });
@@ -885,6 +885,74 @@ function initPinch(){
   c.addEventListener("touchend", lift, { passive: true });
   c.addEventListener("touchcancel", lift, { passive: true });
   c.addEventListener("click", e => { if (Date.now() - ended < 350) { e.stopPropagation(); e.preventDefault(); } }, true);   // nor a tap that opens a link
+}
+// Dragging a finger across links selects the run between where it started and where it is now, like a photo gallery.
+// It starts from a hold, or from a sideways swipe while already selecting, so up and down still scrolls.
+let dsel = null, dsHeld = () => {};
+function initSwipeSel(){
+  const c = $("content");
+  let touch = null;   // the one finger now down on a link: { id, x, y }
+  const items = () => [...c.querySelectorAll(".tile[data-id], .card[data-id], .row[data-id]")];
+  const begin = (id, on, x, y) => { dsel = { from: id, to: id, on, base: new Set(sel), x, y, sx: x, sy: y, moved: false, raf: 0 }; };
+  const bounds = () => { const r = c.getBoundingClientRect(), bar = $("selbar"); return { top: r.top, bottom: bar.hidden ? r.bottom : Math.min(r.bottom, bar.getBoundingClientRect().top) }; };
+  // marks everything from the first link to the one under the finger. Coming back puts the others as they were
+  const mark = () => {
+    const d = dsel, b = bounds(), under = document.elementFromPoint(d.x, Math.min(b.bottom - 2, Math.max(b.top + 2, d.y)));
+    const el = under && under.closest(".tile[data-id], .card[data-id], .row[data-id]"); if (!el || !c.contains(el) || el.dataset.id === d.to) return;
+    const ids = items().map(n => n.dataset.id), a = ids.indexOf(d.from), z = ids.indexOf(el.dataset.id); if (a < 0 || z < 0) return;
+    d.to = el.dataset.id;
+    const run = new Set(ids.slice(Math.min(a, z), Math.max(a, z) + 1));
+    ids.forEach(id => { if (run.has(id) ? d.on : d.base.has(id)) sel.add(id); else sel.delete(id); });
+    syncSel();
+    try { navigator.vibrate && navigator.vibrate(5); } catch (e) {}
+  };
+  // near the top or bottom the list scrolls by itself, faster the closer the finger is
+  const roll = () => {
+    if (!dsel) return;
+    const b = bounds(), edge = 70, over = dsel.y < b.top + edge ? dsel.y - (b.top + edge) : dsel.y > b.bottom - edge ? dsel.y - (b.bottom - edge) : 0;
+    if (over && Math.sign(over) * (dsel.y - dsel.sy) > 24) { c.scrollBy({ top: Math.max(-edge, Math.min(edge, over)) / 5, behavior: "instant" }); mark(); }   // only when heading that way, not for a swipe along the top row
+    // the same sideways in the pinned row, which a swipe no longer scrolls while selecting
+    const strip = $("pinStrip"), r = strip && strip.getBoundingClientRect();
+    if (r && dsel.moved && dsel.y >= r.top && dsel.y <= r.bottom) {
+      const side = 56, past = dsel.x < r.left + side ? dsel.x - (r.left + side) : dsel.x > r.right - side ? dsel.x - (r.right - side) : 0;
+      if (past && Math.sign(past) * (dsel.x - dsel.sx) > 24) { strip.scrollBy({ left: Math.max(-side, Math.min(side, past)) / 6, behavior: "instant" }); mark(); }
+    }
+    dsel.raf = requestAnimationFrame(roll);
+  };
+  const end = () => {
+    touch = null;
+    if (!dsel) return;
+    cancelAnimationFrame(dsel.raf); dsel = null;
+    if (!sel.size && !selManual && selecting) { selecting = false; syncSel(); }
+  };
+  dsHeld = id => { if (!touch || touch.id !== id) return; begin(id, sel.has(id), touch.x, touch.y); dsel.raf = requestAnimationFrame(roll); };
+  c.addEventListener("touchstart", e => {
+    end();
+    if (e.touches.length !== 1 || reordering) return;
+    const item = e.target.closest("[data-id]"); if (!item || e.target.closest("[data-act]")) return;
+    const t = e.touches[0];
+    touch = { id: item.dataset.id, x: t.clientX, y: t.clientY };
+  }, { passive: true });
+  c.addEventListener("touchmove", e => {
+    if (!touch || e.touches.length !== 1) { end(); return; }
+    const x = e.touches[0].clientX, y = e.touches[0].clientY;
+    if (!dsel) {
+      const dx = Math.abs(x - touch.x), dy = Math.abs(y - touch.y);
+      if (!selecting || Math.max(dx, dy) <= 8) return;
+      if (dx <= dy) { touch = null; return; }   // that's a scroll
+      c.dispatchEvent(new PointerEvent("pointercancel"));   // nor a hold
+      begin(touch.id, !sel.has(touch.id), x, y);
+      sel[dsel.on ? "add" : "delete"](dsel.from); syncSel();
+      dsel.moved = true; dsel.raf = requestAnimationFrame(roll);
+    }
+    if (e.cancelable) e.preventDefault();   // the finger is selecting now, not scrolling
+    dsel.x = x; dsel.y = y;
+    if (Math.abs(x - dsel.sx) > 8 || Math.abs(y - dsel.sy) > 8) dsel.moved = true;
+    if (dsel.moved) mark();
+  }, { passive: false });
+  c.addEventListener("touchend", end, { passive: true });
+  c.addEventListener("touchcancel", end, { passive: true });
+  c.addEventListener("dragstart", e => e.preventDefault());   // or a held picture gets picked up instead
 }
 function initReorder(){
   const c = $("content");
