@@ -362,7 +362,22 @@ class MainActivity : Activity() {
         if (v.systemGestureExclusionRects != want) v.systemGestureExclusionRects = want
     }
 
+    private var touchView: TouchView? = null
+
+    // drawn over the library and the browser alike, so a screen recording shows what the fingers did
+    private fun showTouch(ev: android.view.MotionEvent) {
+        val want = browser.devMode && getSharedPreferences("kd_native", 0).getBoolean("showtouch", false)
+        if (!want) {
+            touchView?.let { (it.parent as? ViewGroup)?.removeView(it); touchView = null }
+            return
+        }
+        val v = touchView ?: TouchView(this).also { touchView = it; (window.decorView as ViewGroup).addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) v.bringToFront()
+        v.touch(ev)
+    }
+
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        showTouch(ev)
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 edgeTaken = false
@@ -1266,7 +1281,16 @@ class MainActivity : Activity() {
         fun devMode(): Boolean = browser.devMode
 
         @JavascriptInterface
-        fun setDevMode(on: Boolean) { runOnUiThread { browser.chooseDevMode(on) } }
+        fun setDevMode(on: Boolean) {
+            if (!on) setShowTouches(false)
+            runOnUiThread { browser.chooseDevMode(on) }
+        }
+
+        @JavascriptInterface
+        fun showTouches(): Boolean = getSharedPreferences("kd_native", 0).getBoolean("showtouch", false)
+
+        @JavascriptInterface
+        fun setShowTouches(on: Boolean) { getSharedPreferences("kd_native", 0).edit().putBoolean("showtouch", on).apply() }
 
         @JavascriptInterface
         fun clearBrowsing() { runOnUiThread { browser.showClearData(1) } }
