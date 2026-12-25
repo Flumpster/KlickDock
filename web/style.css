@@ -1474,6 +1474,10 @@ button:not(:disabled):active, [role="button"]:active { background-image: linear-
   .kset{flex:1 0 auto;min-height:0}
   .kset-nav{padding:14px 14px 0 0;align-self:stretch}
   .kset-panes{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  /* the list on the left stays put, only the panel beside it scrolls */
+  #layer .sheet:has(.kset) .sh-body{overflow:hidden}
+  .kset{flex:1 1 0;grid-template-rows:minmax(0,1fr)}
+  .kset-nav,.kset-panes{min-height:0;overflow-y:auto;overscroll-behavior:contain}
 }
 
 /* ---------- library menu: boxed sections, gold top line, icon tiles ---------- */
@@ -1481,18 +1485,18 @@ button:not(:disabled):active, [role="button"]:active { background-image: linear-
 .lm-menu.km-wrap .sheet::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 3; pointer-events: none; border-radius: 18px 18px 0 0; background: linear-gradient(90deg, transparent, var(--accent) 30%, var(--accent) 70%, transparent); }
 .lm-h { display: none; padding: 9px 10px 5px; font-size: 11px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
 .lm-h:first-child { padding-top: 4px; }
-.lm-box { display: flex; flex-direction: column; flex: none; padding: 3px; border: 1px solid var(--line); border-radius: 13px; background: rgba(0,0,0,.22); }
-.lm-box ~ .lm-box { margin-top: 6px; }
-[data-theme="light"] .lm-box { background: rgba(120,100,60,.07); }
+.lm-box { display: flex; flex-direction: column; flex: none; padding: 0 4px; }
+.lm-box ~ .lm-box::before { content: ""; flex: none; height: 1px; margin: 4px; background: var(--line); }
+.lm-box ~ .lm-h::before { content: ""; display: block; height: 1px; margin: -4px -2px 9px; background: var(--line); }
 .lm-menu.km-wrap .mi { flex: none; min-height: 42px; padding: 0 7px; gap: 12px; border-radius: 10px; }
-.lm-menu.km-wrap .mi svg { width: 30px; height: 30px; padding: 5px; border-radius: 9px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.lm-menu.km-wrap .mi svg { width: 30px; height: 30px; padding: 5px; border-radius: 9px; color: var(--accent); background: color-mix(in srgb, var(--ink) 8%, transparent); border: 1px solid transparent; }
 .lm-menu .mi small { padding: 3px 8px; border-radius: 20px; font-size: 11.5px; font-weight: 700; color: var(--muted); background: var(--surface3); }
 .lm-menu .mi small.lm-bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 15%, transparent); }
 @media (hover: hover) { .lm-menu .mi:hover { background: var(--surface2); } }
 .lm-menu .mi:active { background: var(--surface3); }
 @media (min-width: 600px) and (min-height: 520px) {
   .lm-h { display: block; }
-  .lm-box ~ .lm-box { margin-top: 0; }
+  .lm-box ~ .lm-box::before { display: none; }
 }
 
 /* ---------- link menu: the site's own icon on top, gold icon tiles ---------- */
@@ -1500,5 +1504,6 @@ button:not(:disabled):active, [role="button"]:active { background-image: linear-
 .lt-menu .kw-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 6px; background: #fff; }
 .lt-menu .kw-tile img.lt-own { object-fit: cover; padding: 0; }
 .lt-menu .mi { flex: none; min-height: 42px; }
-.lt-menu .mi svg { width: 30px; height: 30px; flex: none; padding: 5px; border-radius: 9px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
-.lt-menu .mi.danger svg { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+.lt-menu .mi svg { width: 30px; height: 30px; flex: none; padding: 5px; border-radius: 9px; color: var(--accent); background: color-mix(in srgb, var(--ink) 8%, transparent); border: 1px solid transparent; }
+.lt-menu .mi.danger svg { color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
+[data-theme="light"] .lm-menu.km-wrap .mi svg, [data-theme="light"] .lt-menu .mi:not(.danger) svg { background: color-mix(in srgb, var(--ink) 5%, transparent); }

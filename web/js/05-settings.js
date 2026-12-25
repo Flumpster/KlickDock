@@ -79,7 +79,7 @@ function settingsDialog(start){
   };
   onSize = show;
   KSET_WIDE.addEventListener("change", onSize);
-  m.body.querySelector(".kset-nav").onclick = e => { const b = e.target.closest("[data-kset]"); if (b) { sec = b.dataset.kset; show(); m.body.scrollTop = 0; } };
+  m.body.querySelector(".kset-nav").onclick = e => { const b = e.target.closest("[data-kset]"); if (b) { sec = b.dataset.kset; show(); m.body.scrollTop = 0; m.body.querySelector(".kset-panes").scrollTop = 0; } };
   show();
   bindSeg(m.body, "sTheme", v => { s.theme = v; persist(); applyTheme(); });
   bindSeg(m.body, "sOpen", v => { s.openMode = v; persist(); });

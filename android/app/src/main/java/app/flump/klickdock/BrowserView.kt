@@ -3339,6 +3339,15 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         col.orientation = if (mid) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         if (mid) col.setPadding(dp(6), 0, dp(6), 0) else col.setPadding(0, dp(6), 0, dp(6))
         var pw: android.widget.PopupWindow? = null
+        // the main menu looks like the library's: a gold line on top, a thin line between sections and icons on tiles.
+        // Headings are for larger screens only.
+        val boxed = anchor === moreBtn && title == null && !center && at == null
+        val large = resources.configuration.screenWidthDp >= 600 && resources.configuration.screenHeightDp >= 520
+        if (boxed) col.setPadding(dp(6), dp(6), dp(6), dp(6))
+        val heads = ArrayList<View>()
+        val boxRows = ArrayList<View>()
+        var newGroup = true
+        var groupName = ""
         if (title != null) {
             val tv = android.widget.TextView(context)
             tv.text = title
@@ -3352,6 +3361,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.forEach { it0 ->
             // a label starting with # begins a new section, shown as a thin line so the menu stays short
             if (it0.label.startsWith("#")) {
+                if (boxed) { newGroup = true; groupName = it0.label.removePrefix("#").trim(); return@forEach }
                 if (col.childCount > 0) col.addView(View(context).also { it.setBackgroundColor(if (!priv && !light) 0xFF474E5E.toInt() else splitC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
                 return@forEach
             }
@@ -3370,9 +3380,17 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val row = LinearLayout(context)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(18), 0, dp(18), 0)
+            row.setPadding(dp(if (boxed) 7 else 18), 0, dp(if (boxed) 7 else 18), 0)
             row.background = ripple(Color.TRANSPARENT)
-            if (it0.icon != 0) {
+            if (it0.icon != 0 && boxed) {
+                val ic = ImageView(context)
+                ic.setImageResource(it0.icon)
+                ic.setColorFilter(if (it0.enabled) accent else mutedC)
+                ic.setPadding(dp(6), dp(6), dp(6), dp(6))
+                ic.background = GradientDrawable().also { g -> g.cornerRadius = dp(9).toFloat(); g.setColor((inkC and 0x00FFFFFF) or (if (light) 0x0D000000 else 0x14000000)) }
+                if (!it0.enabled) ic.alpha = 0.5f
+                row.addView(ic, LinearLayout.LayoutParams(dp(30), dp(30)).also { lp -> lp.rightMargin = dp(12) })
+            } else if (it0.icon != 0) {
                 val ic = ImageView(context)
                 ic.setImageResource(it0.icon)
                 ic.setColorFilter(if (it0.enabled) inkC else mutedC)
@@ -3459,19 +3477,45 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }
             row.isEnabled = it0.enabled
             if (it0.enabled && it0.picks == null) row.setOnClickListener { pw?.dismiss(); it0.run() }
-            col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (it0.sub != null) 52 else 40)))
+            val rowLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (it0.sub != null) 52 else 40))
+            if (!boxed) col.addView(row, rowLp)
+            else {
+                if (newGroup) {
+                    newGroup = false
+                    if (boxRows.isNotEmpty()) col.addView(View(context).also { it.setBackgroundColor(lineC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(8), dp(4), dp(8), dp(4)) })
+                    if (large) {
+                        val h = android.widget.TextView(context)
+                        h.text = groupName.uppercase()
+                        h.textSize = 11f
+                        h.typeface = Typeface.DEFAULT_BOLD
+                        h.letterSpacing = 0.09f
+                        h.setTextColor(mutedC)
+                        h.setPadding(dp(10), dp(if (boxRows.isEmpty()) 2 else 5), dp(10), dp(4))
+                        heads.add(h)
+                        col.addView(h)
+                    }
+                }
+                col.addView(row, rowLp)
+                boxRows.add(row)
+            }
         }
         val scroll = android.widget.ScrollView(context)
         scroll.addView(col)
         val frame = FrameLayout(context)
         val bg = GradientDrawable()
-        bg.cornerRadius = dp(14).toFloat()
+        bg.cornerRadius = dp(if (boxed) 18 else 14).toFloat()
         bg.setColor(sheetC)
         bg.setStroke(dp(1), lineC)
         frame.background = bg
         frame.clipToOutline = true
         frame.elevation = dp(8).toFloat()
         frame.addView(scroll)
+        if (boxed) {
+            val gold = View(context)
+            val clear = accent and 0x00FFFFFF
+            gold.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(clear, accent, accent, clear))
+            frame.addView(gold, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).also { lp -> lp.gravity = Gravity.TOP })
+        }
         val sw = resources.displayMetrics.widthPixels
         val sh = resources.displayMetrics.heightPixels
         // the cut and copy menu is only as wide as its words, the other menus keep their usual width
@@ -3485,9 +3529,16 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             anchor.getLocationOnScreen(spot)
             val below = spot[1] + anchor.height + dp(4)
             val room = if (sideMode()) spot[1] - dp(6) - dp(8) else sh - below - dp(8)
+            if (h > room && heads.isNotEmpty()) {
+                // headings go first when there isn't room for them
+                heads.forEach { it.visibility = View.GONE }
+                col.requestLayout(); scroll.requestLayout()
+                frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
+                h = frame.measuredHeight
+            }
             if (h > room) {
                 // a little tighter first, and it only scrolls if that is still not enough
-                val rows = (0 until col.childCount).map { col.getChildAt(it) }.filter { it.layoutParams.height >= dp(40) }
+                val rows = (if (boxed) boxRows else (0 until col.childCount).map { col.getChildAt(it) }).filter { it.layoutParams.height >= dp(40) }
                 if (rows.isNotEmpty()) {
                     val cut = (h - room + rows.size - 1) / rows.size
                     rows.forEach { r -> r.layoutParams.height = maxOf(dp(36), r.layoutParams.height - cut) }
