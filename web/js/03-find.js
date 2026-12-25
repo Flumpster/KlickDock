@@ -29,9 +29,9 @@ function openFinder(o){
   const parts = host.split("."), name = parts.length > 2 && parts[parts.length - 2].length <= 3 ? parts[parts.length - 3] : parts.length > 1 ? parts[parts.length - 2] : host;
   const title = String(o.title || "").split(/\s[-–—|·:]\s/)[0].trim() || name;
   // a private link's name is never filled in, so nothing about it is sent anywhere unasked
-  const words = o.priv ? { icons: "", photos: "", web: "" } : { icons: name, photos: title, web: title + (o.kind === "ico" ? " logo" : "") };
-  const tabs = [["site", "Site"], ["icons", "Icons"], ["photos", "Photos"], ["web", "Web"]];
-  let tab = o.url ? "site" : "icons", chosen = null, run = 0, siteFound = null, busy = false;
+  const words = o.priv ? { main: "", photos: "", web: "" } : { main: name, photos: title, web: title + (o.kind === "ico" ? " logo" : "") };
+  const tabs = [["main", "Site & icons"], ["photos", "Photos"], ["web", "Web"]];
+  let tab = "main", chosen = null, run = 0, siteFound = null, busy = false;
   // it opens over the edit window, so it takes that window's height and the edges stay where they were
   const under = modals.length ? modals[modals.length - 1].el.querySelector(".sheet").offsetHeight : 0;
   const m = modal({ title: "Find a picture", sticky: true, over: true, icon: IC.search,
@@ -49,11 +49,11 @@ function openFinder(o){
   grow.observe(sheet);
   const q = s => m.body.querySelector(s), out = q("#fpOut"), bar = q("#fpBar"), input = q("#fpQ");
   const lock = () => { const off = !chosen || busy; m.foot.querySelectorAll("#fpPic, #fpIco").forEach(b => { b.disabled = off; }); };
-  const say = t => { out.innerHTML = '<p class="muted fp-say">' + esc(t) + '</p>'; };
+  const say = (t, into = out) => { into.innerHTML = '<p class="muted fp-say">' + esc(t) + '</p>'; };
   // each result: { show: thumbnail, get(): data URL, label }
-  function group(heading, items, cls){
+  function group(into, heading, items, cls){
     if (!items.length) return;
-    if (heading) { const h = document.createElement("div"); h.className = "fp-h"; h.textContent = heading; out.appendChild(h); }
+    if (heading) { const h = document.createElement("div"); h.className = "fp-h"; h.textContent = heading; into.appendChild(h); }
     const g = document.createElement("div"); g.className = "fp-grid " + cls;
     items.forEach(it => {
       const b = document.createElement("button"); b.type = "button"; b.className = "fp-it";
@@ -63,44 +63,56 @@ function openFinder(o){
       b.onclick = () => { chosen = it; out.querySelectorAll(".fp-it").forEach(x => x.classList.toggle("on", x === b)); lock(); };
       g.appendChild(b);
     });
-    out.appendChild(g);
+    into.appendChild(g);
   }
   const remote = (url, extra) => Object.assign({ show: url, get: () => fpFetch(url) }, extra || {});
+  // the site's own pictures, with the icon sets between its icons and its larger pictures
+  async function loadMain(mine, word){
+    const part = () => out.appendChild(document.createElement("div"));
+    const top = part(), sets = part(), bottom = part();
+    const site = async () => {
+      if (!o.url || !NATIVE) return;
+      if (!siteFound) {
+        say("Looking on the site…", top);
+        const r = await ask("fetchPictures", [o.url], null, 30000);
+        if (mine !== run) return;
+        if (r && !r.err) siteFound = r;
+        top.innerHTML = "";
+      }
+      group(top, "From this site", ((siteFound && siteFound.icons) || []).map(u => remote(u)), "small");
+      group(bottom, "Pictures on this site", ((siteFound && siteFound.images) || []).map(u => remote(u)), "wide");
+    };
+    const library = async () => {
+      if (!word) { say("Type a name, then search the icon sets.", sets); return; }
+      say("Searching the icon sets…", sets);
+      try {
+        const r = await fpJson("https://api.iconify.design/search?limit=64&prefixes=" + FIND_SETS + "&query=" + encodeURIComponent(word));
+        if (mine !== run) return;
+        const list = (r.icons || []).map(id => {
+          const [set, icon] = String(id).split(":"), at = "https://api.iconify.design/" + encodeURIComponent(set) + "/" + encodeURIComponent(icon) + ".svg?height=512";
+          return { show: at, label: icon.replace(/-/g, " "), get: async () => { try { const x = await fetch(at, { referrerPolicy: "no-referrer" }); return x.ok ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(await x.text()) : ""; } catch (e) { return ""; } } };
+        });
+        if (!list.length) { say("No icons by that name. Try one plain word.", sets); return; }
+        sets.innerHTML = ""; group(sets, "Icon sets", list, "small");
+      } catch (e) { if (mine === run) say("The icon sets didn’t answer. Try again in a moment.", sets); }
+    };
+    await Promise.all([site(), library()]);
+  }
   async function load(){
     const mine = ++run, at = tab, word = input.value.trim();
     chosen = null; lock(); out.innerHTML = "";
-    if (at === "site") {
-      if (!NATIVE) { say("The app reads the site’s pictures."); return; }
-      say("Looking…");
-      if (!siteFound) { const r = await ask("fetchPictures", [o.url], null, 30000); if (mine !== run) return; if (r && !r.err) siteFound = r; }
-      const icons = (siteFound && siteFound.icons) || [], images = (siteFound && siteFound.images) || [];
-      if (!icons.length && !images.length) { say("Nothing found on this site. Try the other tabs."); return; }
-      out.innerHTML = "";
-      group("Icons", icons.map(u => remote(u)), "small");
-      group("Images", images.map(u => remote(u)), "wide");
-    } else if (at === "web") {
-      say("Opens an image search in KlickDock’s browser. Press and hold a picture, then pick how to use it.");
-    } else {
+    if (at === "main") await loadMain(mine, word);
+    else if (at === "web") say("Opens an image search in KlickDock’s browser. Press and hold a picture, then pick how to use it.");
+    else {
       if (!word) { say("Type what to look for, then search."); return; }
       say("Searching…");
       try {
-        if (at === "icons") {
-          const r = await fpJson("https://api.iconify.design/search?limit=64&prefixes=" + FIND_SETS + "&query=" + encodeURIComponent(word));
-          if (mine !== run) return;
-          const list = (r.icons || []).map(id => {
-            const [set, icon] = String(id).split(":"), at2 = "https://api.iconify.design/" + encodeURIComponent(set) + "/" + encodeURIComponent(icon) + ".svg?height=512";
-            return { show: at2, label: icon.replace(/-/g, " "), get: async () => { try { const x = await fetch(at2, { referrerPolicy: "no-referrer" }); return x.ok ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(await x.text()) : ""; } catch (e) { return ""; } } };
-          });
-          if (!list.length) { say("No icons by that name. Try one plain word."); return; }
-          out.innerHTML = ""; group("", list, "small");
-        } else {
-          const r = await fpJson("https://api.openverse.org/v1/images/?page_size=20&mature=false&q=" + encodeURIComponent(word));
-          if (mine !== run) return;
-          const list = (r.results || []).filter(x => x.url && x.thumbnail).map(x => ({ show: x.thumbnail, label: [x.creator, String(x.license || "").toUpperCase()].filter(Boolean).join(", "),
-            get: async () => (await fpFetch(x.url)) || fpFetch(x.thumbnail) }));
-          if (!list.length) { say("No photos found. Try other words."); return; }
-          out.innerHTML = ""; group("", list, "wide");
-        }
+        const r = await fpJson("https://api.openverse.org/v1/images/?page_size=20&mature=false&q=" + encodeURIComponent(word));
+        if (mine !== run) return;
+        const list = (r.results || []).filter(x => x.url && x.thumbnail).map(x => ({ show: x.thumbnail, label: [x.creator, String(x.license || "").toUpperCase()].filter(Boolean).join(", "),
+          get: async () => (await fpFetch(x.url)) || fpFetch(x.thumbnail) }));
+        if (!list.length) { say("No photos found. Try other words."); return; }
+        out.innerHTML = ""; group(out, "", list, "wide");
       } catch (e) { if (mine === run) say("That search didn’t answer. Try again in a moment."); }
     }
   }
@@ -113,7 +125,7 @@ function openFinder(o){
     if (tab !== k) words[tab] = input.value;
     tab = k;
     q("#fpTabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === k));
-    bar.hidden = k === "site"; input.value = words[k] || "";
+    input.value = words[k] || "";
     m.foot.querySelectorAll("#fpPic, #fpIco").forEach(b => { b.hidden = k === "web"; });
     m.foot.querySelector("#fpGo").hidden = k !== "web";
     bar.querySelector("button").hidden = k === "web";
