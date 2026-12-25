@@ -892,17 +892,21 @@ let dsel = null, dsHeld = () => {};
 function initSwipeSel(){
   const c = $("content");
   let touch = null;   // the one finger now down on a link: { id, x, y }
-  const items = () => [...c.querySelectorAll(".tile[data-id], .card[data-id], .row[data-id]")];
-  const begin = (id, on, x, y) => { dsel = { from: id, to: id, on, base: new Set(sel), x, y, sx: x, sy: y, moved: false, raf: 0 }; };
+  const begin = (id, on, x, y) => { dsel = { on, x, y, mx: x, my: y, sx: x, sy: y, moved: false, raf: 0 }; };
   const bounds = () => { const r = c.getBoundingClientRect(), bar = $("selbar"); return { top: r.top, bottom: bar.hidden ? r.bottom : Math.min(r.bottom, bar.getBoundingClientRect().top) }; };
-  // marks everything from the first link to the one under the finger. Coming back puts the others as they were
+  // marks just the links the finger passes over, the ones between two touch reports included
   const mark = () => {
-    const d = dsel, b = bounds(), under = document.elementFromPoint(d.x, Math.min(b.bottom - 2, Math.max(b.top + 2, d.y)));
-    const el = under && under.closest(".tile[data-id], .card[data-id], .row[data-id]"); if (!el || !c.contains(el) || el.dataset.id === d.to) return;
-    const ids = items().map(n => n.dataset.id), a = ids.indexOf(d.from), z = ids.indexOf(el.dataset.id); if (a < 0 || z < 0) return;
-    d.to = el.dataset.id;
-    const run = new Set(ids.slice(Math.min(a, z), Math.max(a, z) + 1));
-    ids.forEach(id => { if (run.has(id) ? d.on : d.base.has(id)) sel.add(id); else sel.delete(id); });
+    const d = dsel, b = bounds(), steps = Math.max(1, Math.ceil(Math.hypot(d.x - d.mx, d.y - d.my) / 16));
+    let changed = false;
+    for (let i = 1; i <= steps; i++) {
+      const x = d.mx + (d.x - d.mx) * i / steps, y = d.my + (d.y - d.my) * i / steps;
+      const under = document.elementFromPoint(x, Math.min(b.bottom - 2, Math.max(b.top + 2, y)));
+      const el = under && under.closest(".tile[data-id], .card[data-id], .row[data-id]");
+      if (!el || !c.contains(el) || sel.has(el.dataset.id) === d.on) continue;
+      sel[d.on ? "add" : "delete"](el.dataset.id); changed = true;
+    }
+    d.mx = d.x; d.my = d.y;
+    if (!changed) return;
     syncSel();
     try { navigator.vibrate && navigator.vibrate(5); } catch (e) {}
   };
@@ -942,7 +946,8 @@ function initSwipeSel(){
       if (dx <= dy) { touch = null; return; }   // that's a scroll
       c.dispatchEvent(new PointerEvent("pointercancel"));   // nor a hold
       begin(touch.id, !sel.has(touch.id), x, y);
-      sel[dsel.on ? "add" : "delete"](dsel.from); syncSel();
+      sel[dsel.on ? "add" : "delete"](touch.id); syncSel();
+      dsel.mx = touch.x; dsel.my = touch.y;   // from where the swipe started
       dsel.moved = true; dsel.raf = requestAnimationFrame(roll);
     }
     if (e.cancelable) e.preventDefault();   // the finger is selecting now, not scrolling
