@@ -3311,12 +3311,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
             override fun afterTextChanged(s: android.text.Editable?) { shown = 100; fill() }
         })
-        body.addView(tabsRow)
-        body.addView(find, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(10); it.bottomMargin = dp(4) })
+        val head = LinearLayout(ctx); head.orientation = LinearLayout.VERTICAL
+        head.isFocusableInTouchMode = true   // so the keyboard waits for a tap on the search box
+        head.addView(tabsRow)
+        head.addView(find, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(10) })
         body.addView(list)
         drawTabs()
         fill()
-        dlg = sheet(ctx, "Library", "Tap to open, hold for a new tab", body, null, true)
+        dlg = sheet(ctx, "Library", "Tap to open, hold for a new tab", body, null, true, head = head)
     }
 
     // ---------- menu ----------
@@ -4715,6 +4717,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val scrollBox = FrameLayout(ctx)
         scrollBox.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         attachHandle(ctx, scrollBox, scroll, 6)
+        // a tab's search box and buttons stay here, above the list, so the scroll handle starts under them
+        val pinned = LinearLayout(ctx); pinned.orientation = LinearLayout.VERTICAL
+        pinned.setPadding(dp(20), dp(14), dp(20), 0)
+        pinned.visibility = View.GONE
+        root.addView(pinned)
         root.addView(scrollBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).also { it.bottomMargin = dp(16) + navH() })   // the list ends level with the bottom of the Done button
         // a Done bar so the window can always be closed
         val doneRow = LinearLayout(ctx)
@@ -4740,15 +4747,18 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val names = if (shortNames) arrayOf("Stats", "Filters", "Rules", "Logs", "Check") else arrayOf("Statistics", "Filter lists", "Custom rules", "Query log", "Check")
         fun select(i: Int, h: String) {
             holder.removeAllViews()
+            pinned.removeAllViews()
             footBtn.visibility = View.GONE
+            val pin = if (roomToPin()) pinned else null
             val v: View = when (i) {
                 0 -> statsView(ctx)
-                1 -> listsView(ctx)
+                1 -> listsView(ctx, pin)
                 2 -> rulesView(ctx, footBtn)
-                3 -> logView(ctx, footBtn) { hh -> select(4, hh) }
+                3 -> logView(ctx, footBtn, pin) { hh -> select(4, hh) }
                 else -> checkView(ctx, h)
             }
             holder.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            pinned.visibility = if (pinned.childCount > 0) View.VISIBLE else View.GONE
             scroll.scrollTo(0, 0)
             for (k in 0 until tabs.childCount) styleChip(tabs.getChildAt(k) as TextView, k == i)
         }
@@ -4772,8 +4782,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         slideIn(dlg.window)
     }
 
+    /** Room to keep search boxes and buttons fixed above a scrolling list. A phone on its side hasn't, they scroll with it there. */
+    private fun roomToPin(): Boolean = resources.displayMetrics.heightPixels / resources.displayMetrics.density >= 520
+
     /** A small window over the Shield filters window, in the same cards-and-pills look. [onPrimary] gets the window and decides when to close it. */
-    private fun sheet(ctx: Context, title: String, sub: String, body: View, primary: String?, tall: Boolean = false, narrow: Boolean = false, onPrimary: (android.app.Dialog) -> Unit = {}): android.app.Dialog {
+    private fun sheet(ctx: Context, title: String, sub: String, body: View, primary: String?, tall: Boolean = false, narrow: Boolean = false, head: View? = null, onPrimary: (android.app.Dialog) -> Unit = {}): android.app.Dialog {
         val dlg = android.app.Dialog(ctx, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar else android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
         val root = LinearLayout(ctx)
         root.orientation = LinearLayout.VERTICAL
@@ -4782,9 +4795,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (sub.isNotEmpty()) root.addView(txt(ctx, sub, 13.5f, mutedC).also { it.setPadding(0, dp(4), 0, 0) })
         val sc = android.widget.ScrollView(ctx)
         sc.isVerticalScrollBarEnabled = false
-        sc.addView(body)
+        val pin = if (roomToPin()) head else null
+        if (head != null && pin == null) {
+            val all = LinearLayout(ctx); all.orientation = LinearLayout.VERTICAL
+            all.addView(head); all.addView(body)
+            sc.addView(all)
+        } else sc.addView(body)
         val lpBody = if (tall) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lpBody.topMargin = dp(14)
+        lpBody.topMargin = dp(if (pin == null) 14 else 4)
+        // a head stays put above the scrolling part, so the scroll handle starts under it
+        if (pin != null) root.addView(pin, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(14) })
         val scBox = FrameLayout(ctx)
         scBox.addView(sc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         attachHandle(ctx, scBox, sc)
@@ -4829,10 +4849,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     /** Which filter lists are on, with the person's own added, like the blocklists page in AdGuard Home. */
-    private fun listsView(ctx: Context): View {
+    private fun listsView(ctx: Context, pin: LinearLayout?): View {
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
-        outer.setPadding(dp(20), dp(14), dp(20), dp(24))
+        outer.setPadding(dp(20), dp(if (pin == null) 14 else 0), dp(20), dp(24))
         val builtBox = LinearLayout(ctx); builtBox.orientation = LinearLayout.VERTICAL
         val mineBox = LinearLayout(ctx); mineBox.orientation = LinearLayout.VERTICAL
         val countTv = txt(ctx, "", 12.5f, mutedC)
@@ -4916,8 +4936,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             AdBlock.update(act) { ok, bad -> act.runOnUiThread { flash(if (bad == 0) "All lists are up to date" else "$ok updated, $bad couldn\u2019t be downloaded"); fill() } }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
         btns.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-        btns.addView(countTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(16) })
-        outer.addView(btns)
+        btns.addView(countTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(if (pin == null) 16 else 0) })
+        (pin ?: outer).addView(btns)
         fill()
         outer.addView(builtBox)
         outer.addView(mineBox)
@@ -5168,17 +5188,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     /** The requests pages made, blocked or processed, with a button to block or unblock a host. Like the query log in AdGuard Home. */
-    private fun logView(ctx: Context, footBtn: TextView, openCheck: (String) -> Unit): View {
+    private fun logView(ctx: Context, footBtn: TextView, pin: LinearLayout?, openCheck: (String) -> Unit): View {
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
-        outer.setPadding(dp(20), dp(14), dp(20), dp(24))
+        outer.setPadding(dp(20), dp(if (pin == null) 14 else 0), dp(20), dp(24))
         var mode = 0   // 0 all, 1 blocked, 2 processed
         val search = field(ctx, "Search domains")
-        outer.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
+        (pin ?: outer).addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
         val chips = LinearLayout(ctx)
         chips.orientation = LinearLayout.HORIZONTAL
         chips.gravity = Gravity.CENTER_VERTICAL
-        outer.addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
+        (pin ?: outer).addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
         var refill: () -> Unit = {}
         var drawChipsRef: () -> Unit = {}
         val painters = HashMap<String, MutableList<() -> Unit>>()
@@ -5283,7 +5303,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             }
             chips.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
             chips.addView(pill(ctx, "\u21BB", false, true) { drawChips(); fill() })
-            chips.addView(pill(ctx, "Clear", false, true) { QueryLog.clear(); drawChips(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(6); it.rightMargin = dp(16) })
+            chips.addView(pill(ctx, "Clear", false, true) { QueryLog.clear(); drawChips(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(6); it.rightMargin = dp(if (pin == null) 16 else 0) })
         }
         drawChipsRef = { drawChips() }
         search.addTextChangedListener(object : android.text.TextWatcher {
@@ -6065,11 +6085,13 @@ else setv(ae,c);
         val ctx: Context = act
         hideAf()
         val box = LinearLayout(ctx); box.orientation = LinearLayout.VERTICAL
-        box.isFocusableInTouchMode = true   // takes the focus first, so the keyboard waits until the search box is tapped
         val f = field(ctx, "Search")
         f.inputType = InputType.TYPE_CLASS_TEXT
+        val head = LinearLayout(ctx); head.orientation = LinearLayout.VERTICAL
+        head.isFocusableInTouchMode = true   // takes the focus first, so the keyboard waits until the search box is tapped
+        head.addView(f)
         val list = LinearLayout(ctx); list.orientation = LinearLayout.VERTICAL
-        box.addView(f); box.addView(list)
+        box.addView(list)
         var dlg: android.app.Dialog? = null
         val all = Vault.logins.sortedBy { it.name.lowercase() }
         fun fill() {
@@ -6096,7 +6118,7 @@ else setv(ae,c);
             override fun afterTextChanged(s: android.text.Editable?) { fill() }
         })
         fill()
-        dlg = sheet(ctx, "My passwords", "", box, null, tall = true)
+        dlg = sheet(ctx, "My passwords", "", box, null, tall = true, head = head)
     }
 
     private fun chooseLogin(t: Tab, host: String, l: Vault.Login) {
