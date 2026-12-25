@@ -2,7 +2,7 @@
 // ---- tools: menu, backup and import, link checker, duplicates ----
 function toolsMenu(){
   const dead = db.links.filter(l => isDead(l)).length;
-  menuSheet("KlickDock", [
+  const m = menuSheet("KlickDock", [
     "# Links",
     { icon: IC.select, label: "Select links", fn: () => { if (!db.links.length) return toast("Nothing to select yet"); startSel(""); selecting = true; render(); } },
     { icon: IC.refresh, label: "Check links", small: dead ? dead + " dead" : "", fn: () => checkDialog(visibleLinks()) },
@@ -16,6 +16,24 @@ function toolsMenu(){
     { icon: IC.gear, label: "Settings", fn: settingsDialog },
     { icon: IC.info, label: "About", fn: aboutDialog }
   ], "", $("toolsBtn"));
+  boxMenu(m, ["Links", "Passwords", "App"]);
+  if (dead) m.el.querySelectorAll(".mi small").forEach(x => { if (x.textContent === dead + " dead") x.className = "lm-bad"; });
+}
+// The library menu's look: each section in its own soft box. Headings show on larger screens only (style.css).
+function boxMenu(m, names){
+  m.el.classList.add("lm-menu");
+  const list = m.body.querySelector(".menu-list"), rows = Array.from(list.children);
+  let box = null, n = 0;
+  list.textContent = "";
+  rows.forEach(el => {
+    if (el.classList.contains("mi-sep")) { box = null; return; }
+    if (!box) {
+      const h = document.createElement("div"); h.className = "lm-h"; h.textContent = names[n++] || "";
+      box = document.createElement("div"); box.className = "lm-box";
+      list.append(h, box);
+    }
+    box.appendChild(el);
+  });
 }
 
 // ---- export ----

@@ -494,7 +494,7 @@ function openAsk(l){
   ], l.url);
 }
 function linkMenu(l, btn){
-  menuSheet(l.title || domain(l.url), [
+  const m = menuSheet(l.title || domain(l.url), [
     { icon: IC.tabs, label: "Open in KlickDock", fn: () => openLink(l, "internal") },
     { icon: IC.ext, label: "Open in external browser", fn: () => openLink(l, "external") },
     "-",
@@ -513,6 +513,10 @@ function linkMenu(l, btn){
     (!query && view.t !== "recent" && visibleLinks().length > 1) ? { icon: GRIP, label: "Reorder", fn: () => { if (!reordering) toggleReorder(); } } : null,
     { icon: IC.trash, label: "Delete", danger: true, fn: () => withUndo("Link deleted", () => { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); }) }
   ], l.url, null, btn);
+  // the header shows the link's own icon (the chosen one first), its letter if there is none, and the rows get icon tiles
+  m.el.classList.add("lt-menu");
+  const pic = l.ico || l.icon;
+  m.el.querySelector(".kw-tile").innerHTML = "<b>" + esc(letter(l)) + "</b>" + (pic ? '<img class="fb' + (l.ico ? " lt-own" : "") + '" src="' + esc(pic) + '" alt="" referrerpolicy="no-referrer">' : "");
 }
 
 function folderMenu(f, held){
