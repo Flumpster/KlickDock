@@ -14,6 +14,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -28,10 +29,11 @@ import java.io.ByteArrayOutputStream
 private const val FIND_PROFILE = "findpriv"
 
 /** A search engine's picture results, shown inside the Find a picture window. A tap picks a picture instead of opening it. */
-class PicSearch(private val act: MainActivity, private val root: FrameLayout, private val library: WebView) {
+class PicSearch(private val act: MainActivity, private val root: FrameLayout, private val library: WebView, private val browser: BrowserView) {
     private var view: WebView? = null
     private var priv = false
     private var engineHost = ""
+    @Volatile private var pageHost = ""
     private var accent = "#4f8cff"
     private var fresh = false   // a new search starts its own history
 
@@ -43,6 +45,7 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
         priv = privately
         engineHost = (Uri.parse(url).host ?: "").removePrefix("www.").removePrefix("search.")
         if (Regex("^#[0-9A-Fa-f]{6}$").matches(colour)) accent = colour
+        pageHost = Uri.parse(url).host ?: ""
         val w = view ?: make()
         fresh = true
         w.loadUrl(url)
@@ -125,6 +128,12 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
         w.setBackgroundColor(Color.WHITE)
         w.addJavascriptInterface(object {
             @JavascriptInterface
+            fun shield(): Boolean = browser.pickerShield(pageHost, priv)
+
+            @JavascriptInterface
+            fun css(): String = browser.pickerCss(pageHost, priv)
+
+            @JavascriptInterface
             fun pick(src: String, small: String) {
                 fun ok(u: String) = u.startsWith("https://") || u.startsWith("http://") || u.startsWith("data:image/")
                 if (!ok(src)) return
@@ -134,7 +143,11 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
         w.webViewClient = object : WebViewClient() {
             // a tap on anything that isn't a picture must not wander off to some other site in this little window
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame && !ours(request.url)
-            override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) { v.evaluateJavascript(script(), null) }
+            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? = browser.pickerBlock(request, pageHost, priv)
+            override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) {
+                url?.let { pageHost = Uri.parse(it).host ?: pageHost }
+                v.evaluateJavascript(script(), null)
+            }
             override fun onPageFinished(v: WebView, url: String?) {
                 v.evaluateJavascript(script(), null)
                 if (fresh) { fresh = false; v.clearHistory() }
@@ -165,5 +178,33 @@ var small=i.currentSrc||i.src||'',full=small;
 var a=i.closest('a[m]');if(a){try{full=JSON.parse(a.getAttribute('m')).murl||small}catch(_){}}
 if(mark){mark.style.outline=mark.__o||'';mark.style.outlineOffset=mark.__f||''}
 mark=i;i.__o=i.style.outline;i.__f=i.style.outlineOffset;i.style.outline='4px solid $accent';i.style.outlineOffset='-4px';
-if(window.kdfp)kdfp.pick(full,full===small?'':small)},true)})();"""
+if(window.kdfp)kdfp.pick(full,full===small?'':small)},true);
+// the Shield's hiding rules, then what they tend to miss here: a row of adverts and "get our app" boxes
+var styled=false;
+function gone(x){x.style.setProperty('display','none','important')}
+function tidy(){
+if(!window.kdfp||!kdfp.shield()||!document.body)return;
+if(!styled){var c=kdfp.css();if(c){var s=document.createElement('style');s.textContent=c;document.documentElement.appendChild(s);styled=true}}
+var l=document.body.querySelectorAll('h1,h2,h3,h4,span,div');
+for(var n=0;n<l.length;n++){var h=l[n];if(h.childElementCount||!/^\s*(ads|sponsored( ads)?)\s*$/i.test(h.textContent))continue;
+var p=h,m=0;for(var k=0;k<6&&m<2&&p.parentElement&&p.parentElement!==document.body;k++){p=p.parentElement;m=p.querySelectorAll('img').length}
+if(m>=2&&m<=12&&p.offsetHeight<innerHeight*1.2)gone(p)}
+var a=document.body.querySelectorAll('a,button');
+for(var j=0;j<a.length;j++){var t=a[j].textContent;if(t.length>60||!/(try|get|install|download|open|switch to|use)\b.{0,30}\b(app|browser)\b/i.test(t))continue;
+for(var q=a[j];q&&q!==document.body;q=q.parentElement){var cs=getComputedStyle(q).position;if(cs==='fixed'||cs==='sticky'){gone(q);break}}}}
+// takes away everything above the first result picture, so the pictures start at the top
+function big(x){var r=x.getBoundingClientRect();return r.width>=90&&r.height>=80}
+function lift(){
+if(!document.body||window.scrollY>60)return;var l=document.images,i=null;
+for(var n=0;n<l.length;n++){if(big(l[n])&&l[n].naturalWidth>=40){i=l[n];break}}
+if(!i)return;
+for(var p=i;p&&p!==document.body;p=p.parentElement){
+for(var x=p.previousElementSibling;x;x=x.previousElementSibling){
+if(/^(SCRIPT|STYLE|LINK|DIALOG)$/.test(x.tagName)||x.matches('[role=dialog],[aria-modal=true]'))continue;
+if(Array.prototype.some.call(x.querySelectorAll('img'),big))continue;
+var cs=getComputedStyle(x),r=x.getBoundingClientRect();if(cs.position==='fixed'&&(r.top>100||r.height>250))continue;
+if(cs.display!=='none')gone(x)}
+if(p!==i){p.style.setProperty('padding-top','0','important');p.style.setProperty('margin-top','0','important')}}
+document.body.style.setProperty('padding-top','0','important')}
+setInterval(function(){tidy();lift()},400)})();"""
 }

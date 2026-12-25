@@ -144,8 +144,8 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this)
         root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        picSearch = PicSearch(this, root, web)   // goes in under the browser, so the browser covers it
         browser = BrowserView(this)
+        picSearch = PicSearch(this, root, web, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claimSides() }
