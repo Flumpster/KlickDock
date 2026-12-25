@@ -1510,7 +1510,8 @@ button:not(:disabled):active, [role="button"]:active { background-image: linear-
 [data-theme="light"] .lm-menu.km-wrap .mi svg, [data-theme="light"] .lt-menu .mi:not(.danger) svg { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 
 /* ---------- find a picture online ---------- */
-.picrow .icobox { align-self: flex-start; width: 114px; height: 114px; min-width: 0; }
+.picrow .icobox { align-self: flex-start; width: 154px; height: 154px; min-width: 0; }
+@media (min-width: 600px) { #layer .modal .sheet:has(.picrow), #layer .modal .sheet.fp-sheet { max-width: 544px; } }
 .sheet.fp-sheet { min-height: min(600px, 88vh); min-height: min(600px, 88dvh); }
 .fp-bar { display: flex; gap: 8px; margin-top: 10px; }
 .fp-bar .field { flex: 1; min-width: 0; }
