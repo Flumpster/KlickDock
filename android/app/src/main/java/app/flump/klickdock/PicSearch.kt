@@ -184,40 +184,43 @@ if(!i||!t||!t.closest)return null;
 var d=t.closest('dialog,[role=dialog],[aria-modal=true]');if(d&&!d.contains(i))return null;
 var b=t.closest('button,input,select,textarea,[role=button],[role=tab]');if(b&&!b.contains(i)&&!b.querySelector('img')){var br=b.getBoundingClientRect(),ir=i.getBoundingClientRect();if(br.width<ir.width/2)return null}
 return i}
-window.addEventListener('click',function(e){var i=find(e);if(!i)return;e.preventDefault();e.stopImmediatePropagation();
+window.addEventListener('click',function(e){if(going)return;var i=find(e);if(!i)return;e.preventDefault();e.stopImmediatePropagation();
 var full=i.currentSrc||i.src||'',big=i.getAttribute('data-full');
 if(mark){mark.style.outline=mark.__o||'';mark.style.outlineOffset=mark.__f||''}
 mark=i;i.__o=i.style.outline;i.__f=i.style.outlineOffset;i.style.outline='4px solid $accent';i.style.outlineOffset='-4px';
 if(window.kdfp)kdfp.pick(big||full,big?full:'')},true);
 // the filter lists' hiding rules, then what they tend to miss here: a row of adverts and "get our app" boxes
-var styled=null,hid=[],lost=0,off=false,calm=0,told=false;
+var styled=null,hid=[],off=false,told=false,going=false;
 function ready(){if(!told&&window.kdfp){told=true;kdfp.ready()}}
 function gone(x){x.style.setProperty('display','none','important')}
-// Bing's page is white with a side column, so its results are laid out again as a plain dark grid over the top of it
+// only the pictures are shown, as a plain dark grid over the top of the engine's own page, which carries on working underneath
+var box=null,seen={};
+function tile(src,full){
+if(seen[full||src])return null;seen[full||src]=1;
+if(!box){box=document.createElement('div');box.id='kd-grid';
+box.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;overflow-y:auto;background:#121212;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:max-content;gap:1.5vw;padding:1.5vw;box-sizing:border-box';
+document.documentElement.appendChild(box)}
+var i=document.createElement('img');i.src=src;if(full)i.setAttribute('data-full',full);i.alt='';
+i.style.cssText='display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:2vw;background:#222';
+i.onerror=function(){this.remove()};box.appendChild(i);return i}
+function low(){return !box||box.scrollTop+box.clientHeight>box.scrollHeight-box.clientHeight}
+// Bing lists the full size address of each picture, and hands out further ones itself
 function bing(){
-var q=new URLSearchParams(location.search).get('q')||'',seen={},box=null,next=0,busy=false,dry=0,waited=0;
+var q=new URLSearchParams(location.search).get('q')||'',next=0,busy=false,dry=0,waited=0;
 function add(doc){
 var l=doc.querySelectorAll('a[m]'),got=0;
 for(var n=0;n<l.length;n++){var m=null;try{m=JSON.parse(l[n].getAttribute('m'))}catch(_){}
-if(!m||!m.murl||!m.turl||seen[m.murl])continue;seen[m.murl]=1;got++;
-if(!box){box=document.createElement('div');box.id='kd-grid';
-box.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;overflow-y:auto;background:#121212;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));grid-auto-rows:max-content;gap:4px;padding:4px;box-sizing:border-box';
-box.addEventListener('scroll',function(){if(box.scrollTop+box.clientHeight>box.scrollHeight-900)more()});
-document.documentElement.appendChild(box)}
-var i=document.createElement('img');i.src=m.turl;i.setAttribute('data-full',m.murl);i.alt='';
-i.style.cssText='display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:#222';
-i.onerror=function(){this.remove()};box.appendChild(i)}
+if(m&&m.murl&&m.turl&&tile(m.turl,m.murl))got++}
 if(got)ready();
 return got}
 function more(){
-if(busy||dry>1)return;busy=true;
+if(busy||dry>1||!low())return;busy=true;
 fetch('/images/async?q='+encodeURIComponent(q)+'&first='+next+'&count=35&mmasync=1').then(function(r){return r.text()}).then(function(t){
-var got=add(new DOMParser().parseFromString(t,'text/html'));next+=35;dry=got?0:dry+1;busy=false;
-if(box&&box.scrollHeight<box.clientHeight+900)more()}).catch(function(){busy=false;dry++})}
+var got=add(new DOMParser().parseFromString(t,'text/html'));next+=35;dry=got?0:dry+1;busy=false}).catch(function(){busy=false;dry++})}
 var wait=setInterval(function(){
 if(!window.kdfp){clearInterval(wait);return}
 if(!document.body)return;
-if(add(document)||++waited>8){clearInterval(wait);next=Object.keys(seen).length;more()}},200)}
+if(add(document)||++waited>8){clearInterval(wait);next=Object.keys(seen).length;more();setInterval(more,400)}},200)}
 if(/(^|\.)bing\.com$/.test(location.hostname)){bing();return}
 function tidy(){
 if(!window.kdfp||!document.body||off)return;
@@ -229,27 +232,25 @@ if(m>=2&&m<=12&&p.offsetHeight<innerHeight*1.2&&!p.querySelector('input,form')&&
 var a=document.body.querySelectorAll('a,button');
 for(var j=0;j<a.length;j++){var t=a[j].textContent;if(t.length>60||!/(try|get|install|download|open|switch to|use)\b.{0,30}\b(app|browser)\b/i.test(t))continue;
 for(var q=a[j];q&&q!==document.body;q=q.parentElement){var cs=getComputedStyle(q).position;if(cs==='fixed'||cs==='sticky'){gone(q);break}}}}
-// takes away everything above the first result picture, so the pictures start at the top
-function big(x){var r=x.getBoundingClientRect();return r.width>=90&&r.height>=80}
-function good(x){return big(x)&&x.naturalWidth>=40}
-function lift(){
-if(!document.body||off)return;
-var l=Array.prototype.filter.call(document.images,good);
-// should the pictures ever vanish along with the clutter, everything is put back and left alone
-if(!l.length&&Array.prototype.filter.call(document.images,function(x){return x.naturalWidth>=90}).length>=4){
-if(++lost<6)return;off=true;if(styled)styled.remove();hid.forEach(function(x){x.style.removeProperty('display')});ready();return}
-lost=0;if(l.length<4)return;
-if(window.scrollY>60){ready();return}
-var i=l[0],was=hid.length;
-for(var p=i;p&&p!==document.body;p=p.parentElement){
-for(var x=p.previousElementSibling;x;x=x.previousElementSibling){
-if(/^(SCRIPT|STYLE|LINK|DIALOG)$/.test(x.tagName)||x.matches('[role=dialog],[aria-modal=true]'))continue;
-if(x.querySelectorAll('img').length>3||Array.prototype.some.call(x.querySelectorAll('img'),big))continue;
-var cs=getComputedStyle(x),r=x.getBoundingClientRect();if(cs.position==='fixed'&&(r.top>100||r.height>250))continue;
-if(cs.display!=='none'){gone(x);hid.push(x)}}
-if(p!==i){p.style.setProperty('padding-top','0','important');p.style.setProperty('margin-top','0','important')}}
-document.body.style.setProperty('padding-top','0','important');
-// shown once nothing more has needed taking away for a moment
-calm=hid.length===was?calm+1:0;if(calm>=2)ready()}
-setInterval(function(){tidy();lift()},200)})();"""
+// the other engines: their result pictures are copied into the grid, and their page is scrolled to fetch more
+var lost=0,still=0;
+function collect(){
+if(!window.kdfp||!document.body)return;
+var l=Array.prototype.filter.call(document.images,function(x){
+if(x.parentElement===box||x.naturalWidth<100||x.naturalHeight<80)return false;
+var r=x.getBoundingClientRect();return r.width>=90&&r.height>=80&&!x.closest('dialog,[role=dialog],[aria-modal=true],header')});
+// should the pictures vanish along with the clutter, everything is put back and left alone
+if(!box&&!l.length&&!off&&Array.prototype.filter.call(document.images,function(x){return x.naturalWidth>=90}).length>=4){
+if(++lost>=6){off=true;if(styled)styled.remove();hid.forEach(function(x){x.style.removeProperty('display')})}return}
+if(!box&&l.length<4)return;   // a consent or "are you human" page is left to be seen
+var got=0;l.forEach(function(x){var u=x.currentSrc||x.src;if(u&&tile(u))got++});
+if(box)ready();
+if(!low()){still=0;return}
+still=got?0:still+1;
+var end=window.scrollY+innerHeight>=document.documentElement.scrollHeight-4;
+if(end&&still%8===4){window.scrollBy(0,-innerHeight/2);
+var b=Array.prototype.filter.call(document.querySelectorAll('button,a,[role=button]'),function(x){return /^\s*(more (results|images)|load more( images| results)?|show more( images| results)?)\s*$/i.test(x.textContent)})[0];
+if(b){going=true;b.click();going=false}}
+else window.scrollBy(0,innerHeight*0.7)}
+setInterval(function(){tidy();collect()},300)})();"""
 }
