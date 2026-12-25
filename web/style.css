@@ -50,7 +50,7 @@ svg { width: 22px; height: 22px; display: block; flex: none; }
 .search .clear { width: 26px; height: 26px; border-radius: 13px; display: grid; place-items: center; }
 .search .clear svg { width: 15px; height: 15px; }
 .icon-btn { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; color: var(--ink); flex: none; }
-@media (hover: hover) { .icon-btn:hover, .row:hover, .side-item:hover { background: var(--surface2); } }
+@media (hover: hover) { .icon-btn:hover, .row:hover { background: var(--surface2); } }
 .icon-btn:active { background: var(--surface3); }
 .btn { height: 42px; padding: 0 16px; border-radius: 12px; background: var(--surface2); border: 1px solid var(--line); font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
 .btn svg { width: 19px; height: 19px; }
@@ -81,7 +81,7 @@ body.selecting #fab { display: none; }
 .side-item { width: 100%; min-height: 44px; padding: 0 10px; border-radius: 12px; display: flex; align-items: center; gap: 12px; text-align: left; color: var(--muted); font-weight: 500; }
 .side-item svg { width: 20px; height: 20px; }
 .side-item .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-item .ct { font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.side-item .ct { position: relative; top: 1.5px; min-width: 30px; text-align: center; font-size: 12.5px; color: var(--faint); font-variant-numeric: tabular-nums; }   /* numbers sit centred under the 30px folder drag button */
 .side-item.on { background: var(--accent-soft); color: var(--ink); }
 .side-item.on svg { color: var(--accent); }
 .side-item.on .ct { color: var(--ink); }
@@ -111,7 +111,9 @@ button.more.km-lit.km-lit { border-radius: 50%; }
 select.field { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2398a1b3' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
 
 /* selection bar */
-#selbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); overflow-x: auto; }
+/* sits over the bottom of the list so nothing moves when selecting starts */
+#selbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 25; display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface); overflow-x: auto; }
+body.selecting #toasts { bottom: 74px; }
 #selbar .cnt { font-weight: 700; padding: 0 10px; white-space: nowrap; min-width: 7.6em; font-variant-numeric: tabular-nums; }
 #selbar .icon-btn { width: auto; min-width: 42px; padding: 0 10px; gap: 6px; grid-auto-flow: column; font-size: 14px; font-weight: 600; white-space: nowrap; }
 #selbar .icon-btn svg { width: 20px; height: 20px; }
@@ -368,6 +370,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .btn.openall.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 @media (max-width: 640px) {
   #selbar { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px 0; padding: 6px 4px; overflow: visible; }
+  body.selecting #toasts { bottom: 122px; }
+  body.selecting #content { padding-bottom: 130px; }
   #selbar [data-sel="cancel"] { grid-row: 1; grid-column: 1; height: 40px; }
   #selbar .cnt { grid-row: 1; grid-column: 2 / span 5; min-width: 0; padding: 0 6px; margin-left: -16px; align-self: center; }
   #selbar .icon-btn:not([data-sel="cancel"]) { grid-row: 2; }
@@ -377,7 +381,21 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 }
 #tabsBtn { width: auto; min-width: 40px; padding: 0 12px; gap: 7px; display: flex; align-items: center; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 14px; }
 #tabsBtn[hidden] { display: none; }
+@media (hover: hover) { #tabsBtn:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); } }
+#tabsBtn:active { background: color-mix(in srgb, var(--accent) 45%, transparent); transform: scale(.94); }
 #tabsBtn svg { width: 20px; height: 20px; }
+#tabsBtn { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* the list of open tabs under the hold menu's actions. Only the list scrolls */
+.tm-list { position: relative; max-height: calc(100vh - 250px); max-height: calc(100dvh - 250px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.tm-row { display: flex; align-items: center; border-radius: 12px; }
+.tm-row.on { background: var(--accent-soft); }
+.tm-go { flex: 1; min-width: 0; min-height: 44px; }
+.tm-ic { width: 22px; height: 22px; flex: none; border-radius: 6px; overflow: hidden; display: grid; place-items: center; background: var(--surface3); font-size: 12px; font-weight: 800; }
+.tm-ic img { width: 100%; height: 100%; object-fit: contain; }
+.tm-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-x { width: 42px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 12px; color: var(--muted); }
+.tm-x svg { width: 17px; height: 17px; }
+.tm-x:active { background: var(--surface3); }
 
 /* reorder mode */
 .grip { position: absolute; z-index: 6; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: rgba(15,17,21,.78); color: #fff; touch-action: none; cursor: grab; backdrop-filter: blur(4px); }
@@ -1412,3 +1430,10 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .kse-box { position: relative; }
 .kse-box > span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .kse-box select.field { width: 100%; padding-left: 46px; }
+
+/* every button answers a mouse and a press. A wash of the text colour sits over whatever the button already is,
+   so it lightens on dark themes and darkens on light ones. Kept at the end of the file so it wins over each button's own background */
+@media (hover: hover) { button:not(:disabled):hover, [role="button"]:hover { background-image: linear-gradient(color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 10%, transparent)); } }
+button:not(:disabled):active, [role="button"]:active { background-image: linear-gradient(color-mix(in srgb, var(--ink) 22%, transparent), color-mix(in srgb, var(--ink) 22%, transparent)); }
+/* not the sidebar list: there the wash only reads as a flash when a folder is picked */
+#side .side-item:hover, #side .side-item:active { background-image: none; }

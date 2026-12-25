@@ -399,6 +399,8 @@ const moreWatch = window.IntersectionObserver ? new IntersectionObserver(es => {
 }, { root: $("content"), rootMargin: "0px 0px 900px 0px" }) : null;
 function watchMore(){ if (!moreWatch) return; moreWatch.disconnect(); const b = document.querySelector("#content .more-btn"); if (b) moreWatch.observe(b); }
 function renderSel(){
+  // here rather than in syncSel only, because a redraw keeps the old Pinned row with whatever marks it had
+  document.querySelectorAll("#content .tile[data-id], #content .card[data-id], #content .row[data-id]").forEach(el => el.classList.toggle("sel", sel.has(el.dataset.id)));
   const bar = $("selbar");
   document.body.classList.toggle("selecting", selecting);
   document.querySelectorAll('[data-act="select"]').forEach(b => b.classList.toggle("on", selecting));
@@ -423,10 +425,7 @@ function render(){
 // ---- selecting ----
 function clearSel(){ sel.clear(); selecting = false; selManual = false; }
 // Changes the marks in place so the icons are not rebuilt (rebuilding them made some flicker)
-function syncSel(){
-  document.querySelectorAll("#content .tile[data-id], #content .card[data-id], #content .row[data-id]").forEach(el => el.classList.toggle("sel", sel.has(el.dataset.id)));
-  renderSel();
-}
+function syncSel(){ renderSel(); }
 function startSel(id){ selecting = true; selManual = !id; if (id) sel.add(id); syncSel(); try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
 function toggleSel(id){ if (sel.has(id)) sel.delete(id); else sel.add(id); if (!sel.size && !selManual) selecting = false; syncSel(); }
 function selected(){ return db.links.filter(l => sel.has(l.id)); }
@@ -569,12 +568,13 @@ function bindList(){
   let lastPointer = "";
   c.addEventListener("pointerdown", e => {
     lastPointer = e.pointerType;
+    swallow = false;   // a new touch is never the tail of a long press, even when Android ended that one without lifting
     if (reordering) return;
     const item = e.target.closest("[data-id]"); if (!item || e.target.closest("[data-act]") || e.button > 0) return;
     if (item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;
     pressId = item.dataset.id; pressX = e.clientX; pressY = e.clientY;
     clearTimeout(pressT);
-    pressT = setTimeout(() => { if (pressId) { swallow = true; if (!selecting) startSel(pressId); else toggleSel(pressId); pressId = ""; } }, 480);
+    pressT = setTimeout(() => { if (pressId) { swallow = true; if (!selecting) startSel(pressId); else toggleSel(pressId); pressId = ""; } }, 340);
   });
   const cancel = () => { clearTimeout(pressT); pressId = ""; };
   c.addEventListener("pointermove", e => { if (pressId && (Math.abs(e.clientX - pressX) > 8 || Math.abs(e.clientY - pressY) > 8)) cancel(); });

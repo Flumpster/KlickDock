@@ -837,6 +837,56 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     val isOpen: Boolean get() = visibility == View.VISIBLE
     val tabCount: Int get() = normalTabs.size
 
+    // ---- the library's hold menu on its tabs button. It only ever sees the normal tabs ----
+    fun tabListJson(): String {
+        val arr = JSONArray()
+        val cur = if (priv) otherCurrent else current
+        normalTabs.forEach { t ->
+            val o = org.json.JSONObject().put("id", System.identityHashCode(t)).put("url", t.url).put("title", t.title).put("cur", t === cur)
+            iconOf(t, hostOf(t.url))?.let { b ->
+                val out = java.io.ByteArrayOutputStream()
+                Bitmap.createScaledBitmap(b, 48, 48, true).compress(Bitmap.CompressFormat.PNG, 100, out)
+                o.put("icon", "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
+            }
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    private fun tabById(id: Int): Tab? = normalTabs.firstOrNull { System.identityHashCode(it) == id }
+
+    fun showTab(id: Int) {
+        val t = tabById(id) ?: return
+        if (priv) switchMode(false)
+        select(t)
+        show()
+    }
+
+    fun closeTabById(id: Int) {
+        if (priv) switchMode(false)
+        tabById(id)?.let { closeTabNow(it, true) }
+    }
+
+    fun closeNormalTabs() {
+        if (priv) switchMode(false)
+        closeAll()
+    }
+
+    fun newFromLibrary(privately: Boolean) {
+        if (!privately) {
+            if (priv) switchMode(false)
+            show()
+            newTab()
+            return
+        }
+        if (!privateSupported()) { act.toast("Private mode needs a newer Android System WebView"); return }
+        act.requireUnlock({
+            if (!priv) enterPrivate()
+            newTab()
+            show()
+        })
+    }
+
     fun show() {
         if (tabs.isEmpty()) newTab()
         visibility = View.VISIBLE

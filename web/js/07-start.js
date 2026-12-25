@@ -61,6 +61,46 @@ window.__tabs = n => {
   const b = $("tabsBtn"), t = n > 99 ? "99+" : n;
   b.hidden = !SHOW_NAT; b.innerHTML = IC.tabs + '<span>' + t + '</span>';
 };
+// ---- a tap on the tabs button opens the browser, a hold opens a menu with every open tab ----
+function bindTabsBtn(){
+  const b = $("tabsBtn");
+  let t = 0, x = 0, y = 0, held = false;
+  const stop = () => { clearTimeout(t); t = 0; };
+  b.addEventListener("pointerdown", e => {
+    held = false; x = e.clientX; y = e.clientY; stop();
+    if (e.button === 0) t = setTimeout(() => { held = true; openTabMenu(); try { navigator.vibrate && navigator.vibrate(12); } catch (err) {} }, 340);
+  });
+  b.addEventListener("pointermove", e => { if (t && Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach(n => b.addEventListener(n, stop));
+  b.addEventListener("contextmenu", e => { e.preventDefault(); stop(); if (!held) { held = true; openTabMenu(); } });
+  b.onclick = () => { if (held) { held = false; return; } nat("showBrowser"); };
+}
+// the browser answers with its open tabs through __tabList. Private tabs are never in the list
+function openTabMenu(){ nat("tabMenu"); }
+window.__tabList = list => {
+  if (modals.length) return;
+  const n = list.length;
+  const m = menuSheet("Tabs", [
+    { icon: IC.plus, label: "New tab", fn: () => nat("newTab", false) },
+    { icon: IC.lock, label: "New private tab", fn: () => nat("newTab", true) },
+    n ? { icon: IC.x, label: "Close all tabs", danger: true, fn: () => confirmBox("Close all tabs?", n === 1 ? "1 tab will be closed." : n + " tabs will be closed.", "Close all", true).then(ok => { if (ok) nat("closeAllTabs"); }) } : null,
+    n ? "-" : null
+  ], "", $("tabsBtn"));
+  if (!n) return;
+  const box = document.createElement("div"); box.className = "tm-list";
+  list.forEach(tab => {
+    const saved = tab.url ? findByUrl(tab.url) : null;
+    const src = (saved && saved.icon) || tab.icon || "";
+    const name = tab.title || (saved && saved.title) || (tab.url ? domain(tab.url) : "New tab");
+    const row = document.createElement("div"); row.className = "tm-row" + (tab.cur ? " on" : "");
+    row.innerHTML = '<button class="mi tm-go"><span class="tm-ic">' + (src ? '<img src="' + esc(src) + '" alt="">' : esc(name.charAt(0).toUpperCase())) + '</span><span class="tm-nm">' + esc(name) + '</span></button><button class="tm-x" aria-label="Close tab">' + IC.x + '</button>';
+    row.querySelector(".tm-go").onclick = () => { m.close(); nat("showTab", tab.id); };
+    row.querySelector(".tm-x").onclick = () => { nat("closeTab", tab.id); row.remove(); if (!box.children.length) m.close(); };
+    box.appendChild(row);
+  });
+  m.body.querySelector(".menu-list").appendChild(box);
+  const cur = box.querySelector(".tm-row.on"); if (cur) box.scrollTop = cur.offsetTop - box.clientHeight / 2 + cur.offsetHeight / 2;
+};
 window.__resumed = () => { setTimeout(checkClipboard, 250); syncSoon(1500); };
 window.__shared = () => {
   let s = null;
@@ -88,7 +128,7 @@ function boot(){
   $("searchIc").innerHTML = IC.search;
   $("qClear").innerHTML = IC.x;
   $("toolsBtn").innerHTML = IC.dots;
-  $("tabsBtn").onclick = () => nat("showBrowser");
+  bindTabsBtn();
   window.__tabs(tabsN);
   $("fab").innerHTML = IC.plus + '<span>Add link</span>';
   applyTheme(); pushEngine(); pushHues(); nat("setLock", db.settings.lockWhen || "away");

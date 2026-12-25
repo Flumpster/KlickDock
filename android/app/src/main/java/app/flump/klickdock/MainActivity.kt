@@ -973,6 +973,22 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun showBrowser() { runOnUiThread { browser.show() } }
 
+        /** The hold menu on the library's tabs button. The list goes back through the page's __tabList. */
+        @JavascriptInterface
+        fun tabMenu() { runOnUiThread { this@MainActivity.js("window.__tabList&&window.__tabList(" + browser.tabListJson() + ")") } }
+
+        @JavascriptInterface
+        fun showTab(id: Int) { runOnUiThread { browser.showTab(id) } }
+
+        @JavascriptInterface
+        fun closeTab(id: Int) { runOnUiThread { browser.closeTabById(id) } }
+
+        @JavascriptInterface
+        fun closeAllTabs() { runOnUiThread { browser.closeNormalTabs() } }
+
+        @JavascriptInterface
+        fun newTab(privately: Boolean) { runOnUiThread { browser.newFromLibrary(privately) } }
+
         /** The library asks the browser to step aside (its tabs stay) so a box it wants to show, like the update prompt, is seen. */
         @JavascriptInterface
         fun hideBrowser() { runOnUiThread { if (browser.isOpen) browser.hide() } }
