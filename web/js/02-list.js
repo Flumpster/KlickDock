@@ -91,8 +91,9 @@ function viewTitle(){
   return VIEW_NAMES[view.t] || "All links";
 }
 // cards, list or launcher is remembered for each section and each folder. Recently opened starts as a list.
-function layoutKey(){ return query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t; }
-function layoutMode(){ const k = layoutKey(); return (db.settings.views || {})[k] || (k === "recent" ? "list" : db.settings.view); }
+function layoutKey(){ return view.t === "vault" ? "vault:" + (query ? "search" : VAULT.tab) : query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t; }
+// "vault" alone is the one choice all password lists used to share, still the start for any not yet picked
+function layoutMode(){ const k = layoutKey(), v = db.settings.views || {}; return v[k] || (k.startsWith("vault:") && v.vault) || (k === "recent" ? "list" : db.settings.view); }
 function setLayout(mode){ db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
 function setView(t, id){
   const came = view.t;

@@ -1392,6 +1392,16 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             fun focus(key: String, kind: String) { if (key == afKey) act.runOnUiThread { onFormFocus(t, kind) } }
             @JavascriptInterface
             fun submit(key: String, user: String, pass: String) { if (key == afKey) act.runOnUiThread { onFormSubmit(t, user.take(300), pass.take(300)) } }
+            // whether login boxes get the key icon
+            @JavascriptInterface
+            fun can(key: String): Boolean { if (key != afKey || !afOn) return false; val u = Uri.parse(t.url); return u.scheme == "https" && !afBlocked(u.host ?: return false) && Vault.exists(act) }
+            // the list under a login box. The numbers only say where the box is on the screen
+            @JavascriptInterface
+            fun list(key: String, kind: String, x: Double, y: Double, w: Double, h: Double, vw: Double, asked: Boolean) { if (key == afKey) act.runOnUiThread { showList(t, kind, doubleArrayOf(x, y, w, h, vw), asked) } }
+            @JavascriptInterface
+            fun move(key: String, x: Double, y: Double, w: Double, h: Double, vw: Double) { if (key == afKey) act.runOnUiThread { if (t === current) placeList(t, doubleArrayOf(x, y, w, h, vw)) } }
+            @JavascriptInterface
+            fun close(key: String) { if (key == afKey) act.runOnUiThread { if (t === current && listShown) hideAf() } }
         }, "kdpw")
         // the check frames of Cloudflare and hCaptcha get no app bridge, so nothing in them looks different from Chrome
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(w, "try{delete window.kdab;delete window.kdpw;delete window.kdctx}catch(e){}", setOf("https://challenges.cloudflare.com", "https://*.hcaptcha.com")) } catch (e: Exception) { }
@@ -1530,6 +1540,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         pullSpin.hide()
         if (t !== current) closeFind()
         hideAf()
+        saveChip?.visibility = if (t.priv) View.GONE else View.VISIBLE   // never shown over a private tab
         current?.let { if (it !== t) snap(it) }
         dropCover()
         // a page last seen at another width draws the old one for a moment, so the tab being left stays over it until it has caught up
@@ -3119,6 +3130,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (customView != null) { leaveFullscreen(); return }
         // menus that leave the keyboard alone (cut and copy, password fill) don't get the Back press themselves
         menuPw?.let { if (it.isShowing) { it.dismiss(); return } }
+        if (listShown) { hideAf(); return }
         if (address.hasFocus()) { address.clearFocus(); hideKeyboard(); return }
         if (findBar.visibility == View.VISIBLE) { closeFind(); return }
         val t = current
@@ -3894,12 +3906,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // this page gets the same details and log as every other error page, it had neither so its check never finished
                 val det0 = "Secure connection to " + hostOf(request.url.toString()) + " failed.\nError: " + (error.description?.toString() ?: "") + " (code " + error.errorCode + ")"
                 t.errLog = errReport(t, request, error, det0)
-                showError(view, t) { errorPage(orig, "KlickDock opens sites over a secure connection first, and this one didn’t answer securely.", "No secure connection", if (isBank(hostOf(orig), t.priv)) "" else "<a href=\"kd://http?k=$docKey\">Continue over http</a>", details = det0) }
+                showError(view, t) { errorPage(orig, "KlickDock tries a secure connection first, and this site wouldn’t make one.", "No secure connection", if (isBank(hostOf(orig), t.priv)) "" else "<a href=\"kd://http?k=$docKey\">Continue over http</a>", details = det0) }
                 probeSite(view, orig)
                 return
             }
             t.url = request.url.toString()
-            val whyText = if (request.url.scheme == "https" && hostOf(t.url) == t.httpTried) "This site sends plain http visitors on to https, and its https doesn’t work, so it can’t be opened here." else why(error.errorCode, error.description?.toString() ?: "")
+            val whyText = if (request.url.scheme == "https" && hostOf(t.url) == t.httpTried) "This site pushes you to its secure address, but that address isn’t working, so it can’t be opened." else why(error.errorCode, error.description?.toString() ?: "")
             // a dropped connection while opening a page is often a one-off, so the error page tries again by itself a few times, with a visible countdown
             val transient = error.errorCode == WebViewClient.ERROR_UNKNOWN || error.errorCode == WebViewClient.ERROR_IO || error.errorCode == WebViewClient.ERROR_CONNECT
             val det = AdProxy.noteFor(hostOf(t.url)) + (if (t.trace.contains("->")) "\nRedirects: " + t.trace else "") + "\nError: " + (error.description?.toString() ?: "") + " (code " + error.errorCode + ")" + (if (t.blocked > 0) "\n" + t.blocked + " blocked on this page" else "")
@@ -3933,7 +3945,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (!bank && bad.isNotEmpty() && sslOk.contains(bad)) { handler.proceed(); return }
             handler.cancel()
             t.url = error.url ?: t.url
-            showError(view, t) { errorPage(t.url, "The site’s security certificate can’t be trusted, so the page wasn’t opened.", "Connection not secure", if (bank) "" else "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>") }
+            showError(view, t) { errorPage(t.url, "This site’s security certificate doesn’t check out, so the page wasn’t opened. Someone could be listening in.", "Connection not secure", if (bank) "" else "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>") }
         }
 
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
@@ -3974,12 +3986,25 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (current === t) current = null
     }
 
-    private fun why(code: Int, raw: String): String = when (code) {
-        WebViewClient.ERROR_HOST_LOOKUP -> "That address doesn’t exist, or you have no connection."
-        WebViewClient.ERROR_CONNECT -> "Nothing answered at that address."
-        WebViewClient.ERROR_TIMEOUT -> "The site took too long to answer."
-        WebViewClient.ERROR_IO -> "The connection dropped while loading."
-        else -> raw.ifEmpty { "The page couldn’t be loaded." }
+    /** What went wrong in everyday words. The engine's own error name stays under Show details. */
+    private fun why(code: Int, raw: String): String {
+        fun has(x: String) = raw.contains(x)
+        return when {
+            has("INTERNET_DISCONNECTED") -> "You\u2019re offline. Check your Wi-Fi or mobile data."
+            has("NETWORK_CHANGED") -> "Your connection changed while the page was loading. Try again."
+            has("NAME_NOT_RESOLVED") || code == WebViewClient.ERROR_HOST_LOOKUP -> "There\u2019s no site at this address, or you\u2019re offline. Check the spelling and your connection."
+            has("EMPTY_RESPONSE") -> "The site hung up without sending anything. It may be busy or down, so give it a moment."
+            has("CONNECTION_REFUSED") -> "The site turned the connection away. It may be down for now."
+            has("CONNECTION_RESET") || has("CONNECTION_CLOSED") -> "The connection was cut off before the page arrived. Trying again often fixes it."
+            has("TIMED_OUT") || code == WebViewClient.ERROR_TIMEOUT -> "The site took too long to reply. It may be busy, so give it a moment."
+            has("ADDRESS_UNREACHABLE") -> "This device couldn\u2019t reach the site. Check your connection, or your VPN if you use one."
+            has("TOO_MANY_REDIRECTS") || code == WebViewClient.ERROR_REDIRECT_LOOP -> "The site keeps sending you round in circles. Clearing your cookies may help."
+            has("SSL_") || code == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE -> "A secure connection couldn\u2019t be set up with this site."
+            code == WebViewClient.ERROR_UNSUPPORTED_SCHEME -> "This kind of link can\u2019t be opened here."
+            code == WebViewClient.ERROR_CONNECT -> "Couldn\u2019t connect to the site. It may be down for now."
+            code == WebViewClient.ERROR_IO -> "The connection dropped while the page was loading."
+            else -> "Something went wrong loading this page. Show details says what."
+        }
     }
 
     private var lastProbe = ""
@@ -4171,7 +4196,7 @@ a.p{background:rgba(255,178,36,.16);color:var(--acc);border-color:var(--acc)}
 a.lg{display:inline-block;margin-top:12px;padding:9px 16px;border:1px solid var(--acc);border-radius:999px;color:var(--acc);font-size:.85rem;text-decoration:none}details{margin-top:14px;color:var(--muted);font-size:.85rem}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;border-radius:10px;border:1px solid var(--line);font:12px/1.5 monospace}
 </style></head><body><i class="o"></i><i class="o b"></i><script>(function(){var o=document.querySelectorAll(".o"),t=Date.now()/1000;o[0].style.animationDelay=-(t%18)+"s";o[1].style.animationDelay=-(t%26)+"s"})();window.kdTheme=function(v){var s=document.documentElement.style;for(var k in v)s.setProperty("--"+k,v[k])}</script><div class="c"><div class="t">$letter</div><div class="k">${TextUtils.htmlEncode(kicker)}</div><h1>${TextUtils.htmlEncode(host)}</h1><p>${TextUtils.htmlEncode(why)}</p>$bar
-<div class="r"><a class="p" href="$retry">$primary</a><a href="kd://external?k=$docKey">Browser</a></div><div class="x">$extra</div>
+<div class="r"><a class="p" href="$retry">$primary</a><a href="kd://external?k=$docKey">Other browser</a></div><div class="x">$extra</div>
 <details ontoggle="this.firstChild.textContent=this.open?'Hide details ‹':'Show details ›'"><summary>Show details ›</summary><pre>$moreInfo</pre><pre id="kdx">$probeInfo</pre><a class="lg" href="kd://log?k=$docKey">Download log</a></details></div>$script</body></html>"""
     }
 
@@ -5779,8 +5804,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private var afChip: View? = null
     private var afHideRun: Runnable? = null
     private var lastSubmit = 0L
+    // the offer to save a password has its own button, so it stays while the sign-in moves from page to page
+    private var saveChip: View? = null
+    private var saveHideRun: Runnable? = null
 
-    fun setAutofill(on: Boolean) { afOn = on; prefs.edit().putBoolean("autofill", on).apply(); if (!on) hideAf() }
+    fun setAutofill(on: Boolean) { afOn = on; prefs.edit().putBoolean("autofill", on).apply(); if (!on) { hideAf(); hideSave() } }
     fun autofillOn(): Boolean = afOn
 
     // The vault's autofill choices, sent by the library page: copy the one-time code, ask to save, how sites match, and sites to leave alone.
@@ -5812,11 +5840,31 @@ function isUser(e){if(!e||e.tagName!=='INPUT')return false;var t=ty(e);if(t!=='t
 function isOtp(e){if(!e||e.tagName!=='INPUT')return false;var t=ty(e),ac=(e.autocomplete||'').toLowerCase();if(ac.indexOf('one-time-code')>=0)return true;if(t!=='text'&&t!=='tel'&&t!=='number')return false;if(ac.indexOf('cc-')===0||ac.indexOf('username')>=0)return false;var s=((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();if(/card|cvv|cvc|csc/.test(s))return false;if(e.maxLength===1){var sb=e.parentNode?e.parentNode.querySelectorAll('input'):[],n=0,i;for(i=0;i<sb.length;i++)if(sb[i].maxLength===1)n++;if(n>=4&&n<=8)return true}return /otp|totp|one.?time|2fa|two.?factor|mfa|verification.?code|verify.?code|auth(entication|enticator)?.?code|security.?code|passcode|6.?digit/.test(s)}
 function pwFields(){return [].filter.call(document.querySelectorAll('input[type=password]'),vis)}
 function userFor(p){var all=[].slice.call((p&&p.form?p.form:document).querySelectorAll('input')),i=all.indexOf(p),k,t;for(k=i-1;k>=0;k--){t=ty(all[k]);if((t==='text'||t==='email'||t==='tel')&&vis(all[k]))return all[k]}return null}
-document.addEventListener('focusin',function(ev){var e=ev.target;if(isOtp(e)){P.focus(K,'otp')}else if(isPw(e)){P.focus(K,(e.autocomplete||'').toLowerCase()==='new-password'||(e.form?e.form.querySelectorAll('input[type=password]').length:pwFields().length)>1?'newpw':'pw')}else if(isUser(e)){P.focus(K,'user')}},true);
+function isLogin(e){return !!e&&!isOtp(e)&&(isPw(e)||isUser(e))}
+function kind(e){return !isPw(e)?'user':(e.autocomplete||'').toLowerCase()==='new-password'||(e.form?e.form.querySelectorAll('input[type=password]').length:pwFields().length)>1?'newpw':'pw'}
+function where(e){var r=e.getBoundingClientRect(),v=window.visualViewport;return [r.left-(v?v.offsetLeft:0),r.top-(v?v.offsetTop:0),r.width,r.height,v?v.width:window.innerWidth]}
+function open(e,asked){var p=where(e);P.list(K,kind(e),p[0],p[1],p[2],p[3],p[4],asked)}
+var wait=0,mv=0;
+document.addEventListener('focusin',function(ev){var e=ev.target;clearTimeout(wait);P.close(K);if(isOtp(e)){P.focus(K,'otp')}else if(isLogin(e)&&!e.value){wait=setTimeout(function(){if(document.activeElement===e&&!e.value)open(e,false)},350)}},true);
+document.addEventListener('focusout',function(){setTimeout(function(){if(!isLogin(document.activeElement)){clearTimeout(wait);P.close(K)}},200)},true);
+document.addEventListener('input',function(ev){if(ev.isTrusted){clearTimeout(wait);P.close(K)}},true);
+function follow(){if(!mv)mv=setTimeout(function(){mv=0;var e=document.activeElement;if(isLogin(e)){var p=where(e);P.move(K,p[0],p[1],p[2],p[3],p[4])}},80)}
+window.addEventListener('scroll',follow,true);window.addEventListener('resize',follow);if(window.visualViewport){visualViewport.addEventListener('resize',follow);visualViewport.addEventListener('scroll',follow)}
 function grab(form){var fs=form&&form.querySelectorAll?[].slice.call(form.querySelectorAll('input[type=password]')):pwFields(),p=null,i;for(i=0;i<fs.length;i++){if(fs[i].value){p=fs[i];break}}if(!p)return;var u=userFor(p);P.submit(K,u?u.value:'',p.value)}
 document.addEventListener('submit',function(ev){try{grab(ev.target)}catch(x){}},true);
 document.addEventListener('click',function(ev){try{var b=ev.target.closest&&ev.target.closest('button,input[type=submit],input[type=button],[role=button]');if(!b)return;var tx=(b.innerText||b.value||'');if(b.type==='submit'||/log|sign|continue|submit|register|create|join|enter|next/i.test(tx))grab(b.form||null)}catch(x){}},true);
 document.addEventListener('keydown',function(ev){try{if(ev.key==='Enter'&&isPw(ev.target)&&ev.target.value)grab(ev.target.form||null)}catch(x){}},true);
+var KEY='url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7a8494" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>')+'")';
+function keyable(e){if(isOtp(e))return false;if(isPw(e))return true;if(!isUser(e))return false;return (e.autocomplete||'').toLowerCase().indexOf('username')>=0||[].some.call(document.querySelectorAll('input[type=password]'),function(p){return p.form===e.form&&vis(p)})}
+function mark(e){if(e.__kdk!=null||!vis(e))return;var r=e.getBoundingClientRect();if(r.width<120||r.height<22)return;var s=getComputedStyle(e);if(s.backgroundImage!=='none')return;
+var off=8,hit=document.elementFromPoint(r.right-20,r.top+r.height/2);if(hit&&hit!==e)off=44;
+function put(k,v){e.style.setProperty(k,v,'important')}
+put('background-image',KEY);put('background-repeat','no-repeat');put('background-position','right '+off+'px center');put('background-size','22px 22px');if(s.boxSizing==='border-box'&&parseFloat(s.paddingRight)<off+28)put('padding-right',(off+28)+'px');e.__kdk=off}
+function scan(){try{var all=[].filter.call(document.querySelectorAll('input'),function(e){return e.__kdk==null&&keyable(e)});if(all.length&&P.can(K))all.forEach(mark)}catch(x){}}
+var due=0;function soon(){if(!due)due=setTimeout(function(){due=0;scan()},400)}
+document.addEventListener('DOMContentLoaded',soon);window.addEventListener('load',soon);document.addEventListener('focusin',soon,true);
+new MutationObserver(soon).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','type','hidden']});soon();
+document.addEventListener('click',function(ev){var e=ev.target;if(!ev.isTrusted||!e||e.__kdk==null)return;var x=e.getBoundingClientRect().right-e.__kdk;if(ev.clientX>=x-32&&ev.clientX<=x+8){ev.preventDefault();open(e,true)}},true);
 }catch(e){}})();"""
 
     /** Puts a login (or, with strong = true, a new password in every password box) into the page. */
@@ -5850,6 +5898,7 @@ else setv(ae,c);
         afHideRun?.let { removeCallbacks(it) }; afHideRun = null
         afChip?.let { (it.parent as? ViewGroup)?.removeView(it) }
         afChip = null
+        listShown = false; listAsked = false
     }
 
     private fun showAfChip(label: String, ms: Long = 25000L, onTap: (View) -> Unit) {
@@ -5857,11 +5906,52 @@ else setv(ae,c);
         val v = pill(context, label, true, true) { }
         v.setOnClickListener { onTap(v) }
         v.elevation = dp(6).toFloat()
+        v.minHeight = dp(42)
+        val ic = context.getDrawable(R.drawable.ic_key)!!.mutate()
+        ic.setTint(onAccent); ic.setBounds(0, 0, dp(18), dp(18))
+        v.setCompoundDrawables(ic, null, null, null); v.compoundDrawablePadding = dp(8)
         content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(14) })
         afChip = v
         val r = Runnable { hideAf() }
         afHideRun = r
         postDelayed(r, ms)
+        liftAf()
+    }
+
+    private fun hideSave() {
+        saveHideRun?.let { removeCallbacks(it) }; saveHideRun = null
+        saveChip?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        saveChip = null
+        liftAf()
+    }
+
+    /** The fill button sits above the save offer while both are showing. */
+    private fun liftAf() {
+        val v = afChip ?: return
+        if (listShown) return   // sits by its box, not at the bottom
+        val lp = v.layoutParams as? FrameLayout.LayoutParams ?: return
+        lp.bottomMargin = dp(if (saveChip != null) 62 else 14)
+        v.layoutParams = lp
+    }
+
+    private fun showSaveChip(url: String, host: String, user: String, pass: String) {
+        hideSave()
+        val v = pill(context, "Save password?", true, true) { }
+        val r = Runnable { hideSave() }
+        v.setOnClickListener {
+            removeCallbacks(r)   // once it has been tapped it waits for the answer
+            showThemedMenu(v, false, listOf(
+                MItem("Save to Passwords", sub = if (user.isNotEmpty()) user else host) { saveLogin(url, user, pass) },
+                MItem("Not now") { hideSave() },
+                MItem("Never for this site") { neverSave(host); hideSave() }
+            ), keepFocus = true)
+        }
+        v.elevation = dp(6).toFloat()
+        content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(14) })
+        saveChip = v
+        saveHideRun = r
+        postDelayed(r, 10000L)
+        liftAf()
     }
 
     private fun afHost(t: Tab): String? {
@@ -5870,31 +5960,17 @@ else setv(ae,c);
     }
 
     private fun onFormFocus(t: Tab, kind: String) {
-        if (!afOn || t !== current || !isOpen) return
+        if (kind != "otp" || !afOn || t !== current || !isOpen) return
         val host = afHost(t) ?: return
         if (!Vault.exists(act) || afBlocked(host)) return
         if (!Vault.open) { showAfChip("Unlock passwords") { askUnlock { onFormFocus(t, kind) } }; return }
-        if (kind == "otp") {
-            val withCode = Vault.match(host, afMatch).filter { it.totp.isNotEmpty() && Totp.parse(it.totp) != null }
-            if (withCode.isEmpty()) return
-            val say = if (withCode.size == 1) "Fill code" else "Fill code (" + withCode.size + ")"
-            showAfChip(say) { v ->
-                if (withCode.size == 1) { fillCode(t, withCode[0]); return@showAfChip }
-                val items = ArrayList<MItem>()
-                withCode.forEach { l -> items.add(MItem(l.user.ifEmpty { l.name }, sub = if (l.user.isNotEmpty()) l.name else null) { fillCode(t, l) }) }
-                showThemedMenu(v, false, items, keepFocus = true)
-            }
-            return
-        }
-        val m = Vault.match(host, afMatch)
-        val strong = kind == "newpw"
-        if (m.isEmpty() && !strong) return
-        val label = if (m.size == 1 && !strong) "Fill " + m[0].user.ifEmpty { m[0].name } else if (m.isEmpty()) "Suggest a strong password" else "Passwords (" + m.size + ")"
-        showAfChip(label) { v ->
-            if (m.size == 1 && !strong) { fillLogin(t, m[0]); return@showAfChip }
+        val withCode = Vault.match(host, afMatch).filter { it.totp.isNotEmpty() && Totp.parse(it.totp) != null }
+        if (withCode.isEmpty()) return
+        val say = if (withCode.size == 1) "Fill code" else "Fill code (" + withCode.size + ")"
+        showAfChip(say) { v ->
+            if (withCode.size == 1) { fillCode(t, withCode[0]); return@showAfChip }
             val items = ArrayList<MItem>()
-            m.forEach { l -> items.add(MItem(l.user.ifEmpty { l.name }, sub = if (l.user.isNotEmpty()) l.name else null) { fillLogin(t, l) }) }
-            if (strong) items.add(MItem("Use a strong password") { fillStrong(t) })
+            withCode.forEach { l -> items.add(MItem(l.user.ifEmpty { l.name }, sub = if (l.user.isNotEmpty()) l.name else null) { fillCode(t, l) }) }
             showThemedMenu(v, false, items, keepFocus = true)
         }
     }
@@ -5902,9 +5978,144 @@ else setv(ae,c);
     private fun fillLogin(t: Tab, l: Vault.Login) {
         val host = afHost(t) ?: return
         if (Vault.match(host, afMatch).none { it.id == l.id }) return   // the page changed under the chip
+        putLogin(t, l)
+    }
+
+    private fun putLogin(t: Tab, l: Vault.Login) {
         t.web.evaluateJavascript(fillJs(l.user, l.pass, false), null)
         if (afTotp) act.evalJs("(function(){try{KD.vaultTotp(" + JSONObject.quote(l.id) + ")}catch(e){}})()") { }
         hideAf()
+    }
+
+    // ---- the list under a login box ----
+    private var listShown = false
+    private var listAsked = false   // opened with the key, so it shows even with nothing saved for this site
+    private var listAt = DoubleArray(5)
+
+    /** This site's logins, with a way through to all of them. It takes no focus, so the keyboard and the box stay as they are. */
+    private fun showList(t: Tab, kind: String, at: DoubleArray, asked: Boolean) {
+        if (!afOn || t !== current || !isOpen) return
+        val host = afHost(t) ?: return
+        if (!Vault.exists(act) || afBlocked(host)) return
+        val want = asked || (listShown && listAsked)
+        val strong = kind == "newpw"
+        val m = if (Vault.open) Vault.match(host, afMatch) else emptyList()
+        if (Vault.open && m.isEmpty() && !strong && !want) return
+        val ctx: Context = act
+        val col = LinearLayout(ctx); col.orientation = LinearLayout.VERTICAL
+        col.setPadding(0, dp(4), 0, dp(4))
+        fun row(title: String, sub: String, icon: Int, go: () -> Unit) {
+            val r = LinearLayout(ctx); r.gravity = Gravity.CENTER_VERTICAL
+            r.setPadding(dp(14), dp(6), dp(14), dp(6)); r.minimumHeight = dp(48)
+            r.background = ripple(Color.TRANSPARENT)
+            val ic = ImageView(ctx); ic.setImageResource(icon); ic.setColorFilter(accent)
+            r.addView(ic, LinearLayout.LayoutParams(dp(20), dp(20)).also { it.rightMargin = dp(12) })
+            val words = LinearLayout(ctx); words.orientation = LinearLayout.VERTICAL
+            words.addView(txt(ctx, title, 15.5f, inkC))
+            if (sub.isNotEmpty()) words.addView(txt(ctx, sub, 12.5f, mutedC))
+            r.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.setOnClickListener { go() }
+            col.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        if (!Vault.open) row("Unlock passwords", "", R.drawable.ic_lock) { askUnlock { showList(t, kind, at, true) } }
+        else {
+            m.forEach { l -> row(l.user.ifEmpty { l.name }, if (l.user.isNotEmpty()) l.name else "", R.drawable.ic_key) { fillLogin(t, l) } }
+            if (strong) row("Use a strong password", "", R.drawable.ic_key) { fillStrong(t) }
+            row("Go to my passwords", "", R.drawable.ic_search) { searchLogins(t, host) }
+        }
+        val sc = android.widget.ScrollView(ctx)
+        sc.isVerticalScrollBarEnabled = false
+        sc.addView(col)
+        sc.background = roundBg(sheetC, 16, lineC)
+        sc.clipToOutline = true
+        sc.elevation = dp(8).toFloat()
+        hideAf()
+        content.addView(sc, FrameLayout.LayoutParams(dp(260), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT))
+        afChip = sc; listShown = true; listAsked = want
+        placeList(t, at)
+    }
+
+    /** Under the box, lined up with its right hand end, or above it when there is more room there. */
+    private fun placeList(t: Tab, at: DoubleArray) {
+        val v = afChip as? android.widget.ScrollView ?: return
+        if (!listShown || at[4] <= 0 || t.web.width <= 0 || content.width <= 0) return
+        listAt = at
+        val k = t.web.width / at[4]
+        val a = IntArray(2); t.web.getLocationInWindow(a)
+        val b = IntArray(2); content.getLocationInWindow(b)
+        val left = a[0] - b[0] + (at[0] * k).toInt()
+        val top = a[1] - b[1] + (at[1] * k).toInt()
+        val bw = (at[2] * k).toInt(); val bh = (at[3] * k).toInt()
+        val w = bw.coerceIn(dp(230), dp(300)).coerceAtMost(content.width - dp(16))
+        val inner = v.getChildAt(0)
+        inner.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val full = inner.measuredHeight.coerceAtMost(dp(280))
+        val below = content.height - (top + bh + dp(4)) - dp(6)
+        val above = top - dp(4) - dp(6)
+        val under = below >= full || below >= above
+        val h = full.coerceAtMost(maxOf(if (under) below else above, dp(52)))
+        val lp = v.layoutParams as FrameLayout.LayoutParams
+        lp.width = w; lp.height = h
+        lp.leftMargin = (left + bw - w).coerceIn(dp(8), maxOf(dp(8), content.width - w - dp(8)))
+        lp.topMargin = if (under) top + bh + dp(4) else maxOf(dp(6), top - dp(4) - h)
+        v.layoutParams = lp
+    }
+
+    private fun searchLogins(t: Tab, host: String) {
+        val ctx: Context = act
+        hideAf()
+        val box = LinearLayout(ctx); box.orientation = LinearLayout.VERTICAL
+        box.isFocusableInTouchMode = true   // takes the focus first, so the keyboard waits until the search box is tapped
+        val f = field(ctx, "Search")
+        f.inputType = InputType.TYPE_CLASS_TEXT
+        val list = LinearLayout(ctx); list.orientation = LinearLayout.VERTICAL
+        box.addView(f); box.addView(list)
+        var dlg: android.app.Dialog? = null
+        val all = Vault.logins.sortedBy { it.name.lowercase() }
+        fun fill() {
+            list.removeAllViews()
+            val q = f.text.toString().trim().lowercase()
+            val hit = all.filter { l -> q.isEmpty() || l.name.lowercase().contains(q) || l.user.lowercase().contains(q) || l.hosts.any { it.contains(q) } }
+            hit.take(100).forEach { l ->
+                val row = LinearLayout(ctx); row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(dp(4), dp(8), dp(4), dp(8))
+                row.background = ripple(Color.TRANSPARENT)
+                row.addView(avatar(ctx, initials(l.name), accentInk))
+                val col = LinearLayout(ctx); col.orientation = LinearLayout.VERTICAL
+                col.addView(txt(ctx, l.name, 16f, inkC))
+                if (l.user.isNotEmpty()) col.addView(txt(ctx, l.user, 13f, mutedC))
+                row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.setOnClickListener { dlg?.dismiss(); chooseLogin(t, host, l) }
+                list.addView(row)
+            }
+            if (hit.isEmpty()) list.addView(txt(ctx, "Nothing matches.", 13.5f, mutedC).also { it.setPadding(dp(4), dp(12), 0, 0) })
+        }
+        f.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { }
+            override fun afterTextChanged(s: android.text.Editable?) { fill() }
+        })
+        fill()
+        dlg = sheet(ctx, "My passwords", "", box, null, tall = true)
+    }
+
+    private fun chooseLogin(t: Tab, host: String, l: Vault.Login) {
+        val ctx: Context = act
+        val box = LinearLayout(ctx); box.orientation = LinearLayout.VERTICAL
+        var dlg: android.app.Dialog? = null
+        fun add(title: String, sub: String, go: () -> Unit) { box.addView(choiceCard(ctx, title, sub) { dlg?.dismiss(); go() }, cardLp()) }
+        // the address was read when the list opened, nothing goes in if the page has moved since
+        fun put() { if (afHost(t) == host) putLogin(t, l) else act.toast("The page changed, nothing was filled") }
+        add("Autofill", "Fill it in on $host") { put() }
+        add("Autofill and save", "Fill it in and offer it on this site from now on") {
+            if (afHost(t) == host) act.evalJs("(function(){try{KD.vaultAddSite(" + JSONObject.quote(l.id) + "," + JSONObject.quote("https://$host/") + ")}catch(e){}})()") { }
+            put()
+        }
+        add("View", "Open this login in Passwords") {
+            act.js("try{KD.vaultShow(" + JSONObject.quote(l.id) + ")}catch(e){}")
+            hide()
+        }
+        dlg = sheet(ctx, l.name, l.user, box, null, narrow = true)
     }
 
     private fun fillCode(t: Tab, l: Vault.Login) {
@@ -5932,15 +6143,8 @@ else setv(ae,c);
         lastSubmit = nowMs
         val url = t.web.url ?: return
         postDelayed({
-            if (t === current && isOpen && normalTabs.contains(t)) {
-                showAfChip("Save password?", 40000L) { v ->
-                    showThemedMenu(v, false, listOf(
-                        MItem("Save to Passwords", sub = if (user.isNotEmpty()) user else host) { saveLogin(url, user, pass) },
-                        MItem("Not now") { hideAf() },
-                        MItem("Never for this site") { neverSave(host); hideAf() }
-                    ), keepFocus = true)
-                }
-            }
+            // a sign-in window may have closed itself by now, the offer still shows
+            if (isOpen && current?.priv != true) showSaveChip(url, host, user, pass)
         }, 1200L)
     }
 
@@ -5953,7 +6157,7 @@ else setv(ae,c);
     }
 
     private fun saveLogin(url: String, user: String, pass: String) {
-        hideAf()
+        hideSave()
         val go = {
             act.evalJs("(function(){try{return KD.vaultSaveLogin(" + JSONObject.quote(url) + "," + JSONObject.quote(user) + "," + JSONObject.quote(pass) + ")}catch(e){return 'bad'}})()") { r ->
                 act.toast(when (r) { "added" -> "Password saved"; "updated" -> "Password updated"; "same" -> "Already saved"; else -> "Couldn’t save it" })

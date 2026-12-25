@@ -502,7 +502,7 @@ class MainActivity : Activity() {
         web.onResume()
         browser.onResume()
         // the private areas lock again when the app was away for a while
-        val limit = if (lockPolicy == "always") 5_000L else 180_000L
+        val limit = when (lockPolicy) { "always" -> 5_000L; "custom" -> lockCustomMs; else -> 180_000L }
         val away = leftAt != 0L && System.currentTimeMillis() - leftAt > limit
         if (!unlocking && lockPolicy != "restart" && away) {
             unlockedAt = 0L
@@ -558,6 +558,7 @@ class MainActivity : Activity() {
     private var fileCb: ValueCallback<Array<Uri>>? = null
     // ---------- lock for the private areas ----------
     private var lockPolicy = "away"
+    private var lockCustomMs = 600_000L
     private var unlockedAt = 0L
     private var leftAt = 0L
     private var unlocking = false
@@ -1037,7 +1038,12 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun setLock(policy: String) { lockPolicy = if (policy == "always" || policy == "restart") policy else "away" }
+        fun setLock(policy: String) {
+            // a custom time arrives as "custom:minutes"
+            val mins = policy.removePrefix("custom:").toLongOrNull()
+            if (mins != null && mins > 0) { lockCustomMs = mins * 60_000L; lockPolicy = "custom" }
+            else lockPolicy = if (policy == "always" || policy == "restart") policy else "away"
+        }
 
         @JavascriptInterface
         fun setSecure(on: Boolean) { this@MainActivity.setSecure(on) }

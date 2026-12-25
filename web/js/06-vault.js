@@ -285,7 +285,8 @@ function vLogins(){ return VAULT.data ? VAULT.data.items.filter(i => i.type === 
 // The list the browser gets for autofill: only while the vault is open, only in memory.
 function vaultPush(){
   if (!VAULT.open || !VAULT.data) return;
-  const list = vLogins().filter(i => i.login && i.login.password && i.login.uris.length).map(i => ({ id: i.id, n: i.name, u: i.login.username, p: i.login.password, h: i.login.uris.map(vHost).filter(Boolean), t: i.login.totp || "" }));
+  // every login with a password goes over, so any can be picked by hand. One with no website is never offered by itself
+  const list = vLogins().filter(i => i.login && i.login.password).map(i => ({ id: i.id, n: i.name, u: i.login.username, p: i.login.password, h: i.login.uris.map(vHost).filter(Boolean), t: i.login.totp || "" }));
   nat("vaultPush", JSON.stringify(list)); vaultOpts();
 }
 // The autofill and screen capture choices the app side needs (no passwords in here).
@@ -472,11 +473,23 @@ function vaultSaveLogin(url, user, pass){
   if (have) {
     if (have.login.password === pass) return "same";
     have.history = (have.history || []).concat([{ p: have.login.password, t: now() }]).slice(-5);
-    have.login.password = pass; have.updated = now(); vaultSave(); return "updated";
+    have.login.password = pass; have.updated = now(); vaultSave(); vaultDraw(); return "updated";
   }
   const it = vItem(1); it.name = host; it.login.username = user || ""; it.login.password = pass;
   try { it.login.uris = [new URL(url).origin + "/"]; } catch (e) { it.login.uris = ["https://" + host + "/"]; }
-  D.items.push(it); vaultSave(); return "added";
+  D.items.push(it); vaultSave(); vaultDraw(); return "added";
+}
+// "Autofill and save": this site joins the login's websites.
+function vaultAddSite(id, url){
+  if (!VAULT.open) return;
+  const it = vLogins().find(i => i.id === id); if (!it || vHostMatch(url, it)) return;
+  it.login.uris.push(url); it.updated = now(); vaultSave(); vaultDraw();
+}
+async function vaultShow(id){
+  openVault();
+  const it = VAULT.open && VAULT.data.items.find(x => x.id === id); if (!it) return;
+  if (it.reprompt && !(await vReprompt())) return;
+  itemView(it);
 }
 // What the browser may ask, in one place.
 window.KD = window.KD || {};
@@ -484,6 +497,8 @@ window.KD.vaultState = () => VAULT.open ? "open" : (vaultExists() ? "locked" : "
 window.KD.vaultUnlockPw = (pw, id) => { vaultUnlockPw(String(pw)).then(ok => nat("vaultResult", String(id), !!ok)); return "pending"; };
 window.KD.vaultUnlockQuick = id => { vaultUnlockQuick().then(ok => nat("vaultResult", String(id), !!ok)); return "pending"; };
 window.KD.vaultSaveLogin = (u, n, p) => vaultSaveLogin(String(u), String(n), String(p));
+window.KD.vaultAddSite = (id, u) => vaultAddSite(String(id), String(u));
+window.KD.vaultShow = id => { vaultShow(String(id)); };
 
 // ---- password vault: the screens ----
 const VIC = {
@@ -648,17 +663,18 @@ function vfilter(tab){
 const vSub = i => i.type === 1 ? i.login.username : i.type === 3 ? (i.card.brand || "Card") + (i.card.number ? " •••• " + i.card.number.slice(-4) : "") : V_TYPES[i.type];
 const vTypeIc = t => t === 1 ? VIC.key : t === 3 ? VIC.card : VIC.noteIc;
 function vFolderName(i){ const f = VAULT.data.folders.find(x => x.id === i.folder); return f ? f.name : ""; }
+const vKeyBtn = i => i.type === 1 && i.login.password ? '<button class="vkey" data-v="key" data-vid="' + i.id + '" aria-label="Copy password" title="Copy password">' + VIC.key + '</button>' : "";
 function vCardHtml(i){
   const fold = vFolderName(i);
   return '<article class="card" data-v="open" data-vid="' + i.id + '"><div class="prev" style="--h:' + vHue(i.name) + '"><div class="ph">' + (i.type === 3 && vBrandKey(i.card) ? vBrandMark(vBrandKey(i.card)).replace('class="vbrand"', 'class="vbrand big"') : '<span>' + esc((i.name || "?").trim().charAt(0).toUpperCase() || "?") + '</span>') + '</div>' +
     '<div class="flags"><span class="flag">' + vTypeIc(i.type) + V_TYPES[i.type] + '</span>' + (i.fav ? '<span class="flag pin">' + VIC.star + '</span>' : "") + (i.login && i.login.totp ? '<span class="flag">' + IC.clock + '</span>' : "") + '</div>' +
     '<button class="more" data-v="menu" data-vid="' + i.id + '" aria-label="More">' + IC.dots + '</button></div>' +
-    '<div class="cbody"><div class="ttl">' + esc(i.name || "(no name)") + '</div><div class="meta"><span class="dm">' + esc(vSub(i) || "") + '</span>' + (fold ? '<span class="dot"></span><span class="fold">' + IC.folder + esc(fold) + '</span>' : "") + '</div></div></article>';
+    '<div class="cbody"><div class="ttl">' + esc(i.name || "(no name)") + '</div><div class="meta"><span class="dm">' + esc(vSub(i) || "") + '</span>' + (fold ? '<span class="dot"></span><span class="fold">' + IC.folder + esc(fold) + '</span>' : "") + '</div>' + vKeyBtn(i) + '</div></article>';
 }
 function vRowHtml(i){
   const fold = vFolderName(i);
   return '<div class="row" data-v="open" data-vid="' + i.id + '" style="--h:' + vHue(i.name) + '"><div class="ric' + (i.type === 3 && vBrandKey(i.card) ? " vbr" : "") + '">' + (i.type === 3 && vBrandKey(i.card) ? vBrandMark(vBrandKey(i.card)) : '<b>' + esc((i.name || "?").trim().charAt(0).toUpperCase() || "?") + '</b>') + '</div><div class="rb"><div class="ttl">' + esc(i.name || "(no name)") + '</div><div class="meta"><span class="dm">' + esc(vSub(i) || "") + '</span>' + (fold ? '<span class="dot"></span><span class="fold">' + IC.folder + esc(fold) + '</span>' : "") + '</div></div>' +
-    '<div class="rt">' + (i.fav ? '<span style="color:var(--accent)">' + VIC.star.replace("<svg", '<svg width="17" height="17"') + '</span>' : "") + '</div><button class="more" data-v="menu" data-vid="' + i.id + '" aria-label="More">' + IC.dots + '</button></div>';
+    '<div class="rt">' + (i.fav ? '<span style="color:var(--accent)">' + VIC.star.replace("<svg", '<svg width="17" height="17"') + '</span>' : "") + '</div>' + vKeyBtn(i) + '<button class="more" data-v="menu" data-vid="' + i.id + '" aria-label="More">' + IC.dots + '</button></div>';
 }
 // ---- the pages of the vault: My vault (types and folders), a list, Generator and Settings, with a bar along the bottom ----
 const vNav = pg => '<nav class="vnav" aria-label="Passwords">' + [["home", VIC.key, "My vault"], ["gen", VIC.wand, "Generator"], ["set", IC.gear, "Settings"]].map(([k, ic, nm]) => '<button data-v="nav" data-p="' + k + '" class="' + (pg === k ? "on" : "") + '">' + ic + '<span>' + nm + '</span></button>').join("") + '</nav>';
@@ -739,6 +755,7 @@ async function vaultClick(e){
   if (act === "imp") { VAULT.page = "set"; VAULT.sub = "vault"; return vaultDraw(); }
   if (act === "add") return menuSheet("New item", [{ icon: VIC.key, label: "Login", fn: () => itemEdit(vNewItem(1), true) }, { icon: VIC.card, label: "Card", fn: () => itemEdit(vNewItem(3), true) }, { icon: VIC.person, label: "Identity", fn: () => itemEdit(vNewItem(4), true) }, { icon: VIC.noteIc, label: "Secure note", fn: () => itemEdit(vNewItem(2), true) }]);
   if (act === "menu" && it) { if (it.reprompt && !(await vReprompt())) return; return vItemMenu(it, b); }
+  if (act === "key" && it) { if (it.reprompt && !(await vReprompt())) return; return vCopy(it.login.password, "Password"); }
   if (act === "open" && it) { if (it.reprompt && !(await vReprompt())) return; return itemView(it); }
 }
 document.addEventListener("click", vaultClick, true);

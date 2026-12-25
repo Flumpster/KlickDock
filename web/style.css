@@ -1431,6 +1431,13 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .kse-box > span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .kse-box select.field { width: 100%; padding-left: 46px; }
 
+/* the key at the end of a saved login */
+.vkey { width: 32px; height: 32px; flex: none; border-radius: 16px; display: grid; place-items: center; color: var(--accent); }
+.vkey svg { width: 18px; height: 18px; }
+.card .cbody { position: relative; }
+.card .cbody .vkey { position: absolute; right: 8px; bottom: 7px; }
+.card .cbody:has(.vkey) .meta { padding-right: 32px; }
+
 /* every button answers a mouse and a press. A wash of the text colour sits over whatever the button already is,
    so it lightens on dark themes and darkens on light ones. Kept at the end of the file so it wins over each button's own background */
 @media (hover: hover) { button:not(:disabled):hover, [role="button"]:hover { background-image: linear-gradient(color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 10%, transparent)); } }

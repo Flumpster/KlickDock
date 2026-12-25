@@ -236,7 +236,9 @@ async function restorePrivate(list, replace){
   return n;
 }
 // Restored settings take effect at once.
-function applySettings(){ applyTheme(); pushEngine(); nat("setLock", db.settings.lockWhen || "away"); nat("setAdblock", db.settings.adblock !== false); render(); }
+// the lock timing as the app takes it, a custom one carries its minutes
+function lockSpec(){ const s = db.settings, p = s.lockWhen || "away"; return p === "custom" ? "custom:" + (s.lockCustom || 10) : p; }
+function applySettings(){ applyTheme(); pushEngine(); nat("setLock", lockSpec()); nat("setAdblock", db.settings.adblock !== false); render(); }
 function shieldNow(){ try { return JSON.parse(nat("shieldExport") || "null") || undefined; } catch (e) { return undefined; } }
 function restoreShield(sh, replace){ if (!NATIVE || !sh || typeof sh !== "object") return false; nat("shieldImport", JSON.stringify(sh), !!replace); return true; }
 async function runImport(text, name, m){
