@@ -1503,7 +1503,26 @@ button:not(:disabled):active, [role="button"]:active { background-image: linear-
 .lt-menu .kw-tile { position: relative; overflow: hidden; font-size: 20px; }
 .lt-menu .kw-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 6px; background: #fff; }
 .lt-menu .kw-tile img.lt-own { object-fit: cover; padding: 0; }
+.lt-menu .sh-head .kw-words h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .lt-menu .mi { flex: none; min-height: 42px; }
 .lt-menu .mi svg { width: 30px; height: 30px; flex: none; padding: 5px; border-radius: 9px; color: var(--accent); background: color-mix(in srgb, var(--ink) 8%, transparent); border: 1px solid transparent; }
 .lt-menu .mi.danger svg { color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 [data-theme="light"] .lm-menu.km-wrap .mi svg, [data-theme="light"] .lt-menu .mi:not(.danger) svg { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+
+/* ---------- find a picture online ---------- */
+.picrow .icobox { align-self: flex-start; width: 114px; height: 114px; min-width: 0; }
+.sheet.fp-sheet { min-height: min(600px, 88vh); min-height: min(600px, 88dvh); }
+.fp-bar { display: flex; gap: 8px; margin-top: 10px; }
+.fp-bar .field { flex: 1; min-width: 0; }
+.fp-bar .btn { flex: none; padding: 0 14px; }
+.fp-out { margin-top: 10px; }
+.fp-say { margin: 14px 2px; }
+.fp-h { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 10px 0 6px; }
+.fp-grid { display: grid; gap: 8px; }
+.fp-grid.small { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); }
+.fp-grid.wide { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.fp-it { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 4px; border-radius: 12px; border: 2px solid transparent; }
+.fp-it.on { border-color: var(--accent); background: var(--accent-soft); }
+.fp-it img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 8px; background: var(--surface2); padding: 8px; }
+.fp-grid.wide .fp-it img { aspect-ratio: 16 / 10; object-fit: cover; padding: 0; }
+.fp-it small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }

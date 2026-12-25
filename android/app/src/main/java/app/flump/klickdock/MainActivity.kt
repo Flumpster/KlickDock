@@ -1038,6 +1038,14 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun fetchPictures(id: String, url: String) {
+            pool.execute { reply(id, Net.pictures(url)) }
+        }
+
+        @JavascriptInterface
+        fun pickPicture(words: String, privately: Boolean) { runOnUiThread { browser.pickPicture(words, privately) } }
+
+        @JavascriptInterface
         fun setLock(policy: String) {
             // a custom time arrives as "custom:minutes"
             val mins = policy.removePrefix("custom:").toLongOrNull()

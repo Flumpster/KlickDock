@@ -36,6 +36,7 @@ function quickSave(url, title, folder, later){
 }
 // Called by the built-in browser's "Save to KlickDock" button.
 window.KD = {
+  picked(kind, data){ findPicked(kind, data); },
   editLink(id){ const l = byId(id); if (l) openEditor(l); },
   unpinLink(id){ const l = byId(id); if (l) { l.pin = false; persist(); render(); } },
   deleteLink(id){ const l = byId(id); if (l) { trashLinks([l]); db.links = db.links.filter(x => x.id !== id); persist(); render(); } },
@@ -97,8 +98,8 @@ function openEditor(link, pre){
     '<div class="fld"><label for="eTag">Tags</label><div class="tagwrap"><div class="chips" id="eChips"><input id="eTag" placeholder="Add a tag" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div><div class="sugs" id="eSugs" hidden></div></div></div>' +
     '<div class="fld"><label for="eNote">Note</label><div class="inline top"><textarea class="field" id="eNote" placeholder="Why you saved it, a login hint, anything">' + esc(d.note) + '</textarea>' + clipBtns("eNote") + '</div></div>' +
     '<div class="fld"><span class="lbl">Open with</span><div class="seg full" id="eOpen">' + [["default", "Default"], ["internal", "KlickDock"], ["external", "External"], ["ask", "Ask"]].map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + (d.openIn === k ? "on" : "") + '">' + n + '</button>').join("") + '</div><span class="hint" id="eOpenHint"></span></div>' +
-    '<div class="fld"><span class="lbl">Card picture</span><div class="picrow"><div class="picbox" id="ePicPrev" role="button" tabindex="0"><div class="ph"><span></span></div><img id="ePicCur" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="ePicPick">' + IC.upload + '<span id="ePicPickT">Choose photo</span></button>' + (link && NATIVE ? '<button class="btn sm" type="button" id="ePicGet">' + IC.refresh + '<span>Page picture</span></button>' : "") + '<button class="btn sm" type="button" id="ePicEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="ePicDel">' + IC.trash + '<span>Remove</span></button></div></div><input type="file" id="ePicIn" accept="image/*" hidden></div>' +
-    '<div class="fld"><span class="lbl">Icon</span><div class="picrow"><div class="icobox" id="eIcoPrev" role="button" tabindex="0"><span class="ltr"></span><img id="eIcoImg" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="eIcoPick">' + IC.upload + '<span id="eIcoPickT">Choose icon</span></button><button class="btn sm" type="button" id="eIcoEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="eIcoDel">' + IC.trash + '<span>Remove</span></button></div></div><div class="muted" style="font-size:13px;margin-top:6px">Shown on pins, tiles and browser tabs</div><input type="file" id="eIcoIn" accept="image/*" hidden></div>' +
+    '<div class="fld"><span class="lbl">Card picture</span><div class="picrow"><div class="picbox" id="ePicPrev" role="button" tabindex="0"><div class="ph"><span></span></div><img id="ePicCur" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="ePicPick">' + IC.upload + '<span id="ePicPickT">Choose photo</span></button><button class="btn sm pri" type="button" id="ePicFind">' + IC.search + '<span>Find online</span></button>' + (link && NATIVE ? '<button class="btn sm" type="button" id="ePicGet">' + IC.refresh + '<span>Page picture</span></button>' : "") + '<button class="btn sm" type="button" id="ePicEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="ePicDel">' + IC.trash + '<span>Remove</span></button></div></div><input type="file" id="ePicIn" accept="image/*" hidden></div>' +
+    '<div class="fld"><span class="lbl">Icon</span><div class="picrow"><div class="icobox" id="eIcoPrev" role="button" tabindex="0"><span class="ltr"></span><img id="eIcoImg" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="eIcoPick">' + IC.upload + '<span id="eIcoPickT">Choose icon</span></button><button class="btn sm pri" type="button" id="eIcoFind">' + IC.search + '<span>Find online</span></button><button class="btn sm" type="button" id="eIcoEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="eIcoDel">' + IC.trash + '<span>Remove</span></button></div></div><div class="muted" style="font-size:13px;margin-top:6px">Shown on pins, tiles and browser tabs</div><input type="file" id="eIcoIn" accept="image/*" hidden></div>' +
     '<div class="fld"><span class="lbl">Colour</span><div class="swatches" id="eHue">' + [null].concat(PALETTE).map(h => '<button type="button" class="swatch' + (h === null ? " auto" : "") + ((d.hue == null ? null : d.hue) === h ? " on" : "") + '" data-h="' + (h === null ? "" : h) + '" aria-label="' + (h === null ? "Automatic" : "Colour " + h) + '"' + (h === null ? "" : ' style="--h:' + h + '"') + '>' + (h === null ? "A" : "") + '</button>').join("") + '</div></div>' +
     toggleHtml("ePin", "Pin to the top", "Pinned links also appear in the quick launcher", d.pin) +
     toggleHtml("eLater", "Reading list", "Keep it to read later", d.later);
@@ -171,6 +172,18 @@ function openEditor(link, pre){
     try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 1, outW: 192, mime: "image/png", title: "Position your icon", clear: true }); if (r) { d.ico = r; drawIco(); } } catch (e) { toast("That file isn’t a picture I can use"); }
   };
   titleIn.addEventListener("input", paintCover); urlIn.addEventListener("input", paintCover);
+  // a picture found online goes to the editor like one from a file, so the part to keep can be chosen
+  async function useFound(kind, data){
+    try {
+      const ico = kind === "ico", src = ico ? data : /^data:image\/(svg|png|gif|x-icon|vnd)/.test(data) ? await fpBack(data) : data;
+      const r = await openImageEditor({ src, ratio: ico ? 1 : 16 / 9, outW: ico ? 192 : 720, mime: ico ? "image/png" : "image/jpeg", title: ico ? "Position your icon" : "Position your picture", clear: ico });
+      if (!r) return;
+      if (ico) { d.ico = r; drawIco(); } else { d.pic = r; drawPic(); }
+    } catch (e) { toast("That picture can’t be opened"); }
+  }
+  const find = kind => openFinder({ kind, url: cleanUrl(urlIn.value) || d.url || "", title: titleIn.value.trim(), priv: fsel.has(PRIV), done: useFound });
+  q("#ePicFind").onclick = () => find("pic");
+  q("#eIcoFind").onclick = () => find("ico");
   q("#ePicPick").onclick = () => picIn.click();
   q("#ePicEdit").onclick = editPic;
   // With no picture of your own, the page picture is fetched in the background so Edit can work on it straight away.

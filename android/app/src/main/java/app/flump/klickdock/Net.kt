@@ -160,6 +160,48 @@ object Net {
         return o.toString()
     }
 
+    /** {"icons":[...],"images":[...]} The pictures a page offers, for choosing a card picture or an icon by hand. */
+    fun pictures(url: String): String {
+        val o = JSONObject()
+        try {
+            val r = open(url, "GET", 10000)
+            if (r.code !in 200..299) { r.conn.disconnect(); return o.put("err", "Answered ${r.code}").toString() }
+            val raw = r.conn.inputStream.use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (buf.size() < 800_000) { val n = input.read(chunk); if (n < 0) break; buf.write(chunk, 0, n) }
+                buf.toByteArray()
+            }
+            r.conn.disconnect()
+            val html = String(raw, Charsets.UTF_8)
+            fun tags(name: String) = Regex("<$name\\s[^>]*>", RegexOption.IGNORE_CASE).findAll(html).map { it.value }
+            val icons = LinkedHashSet<String>()
+            val images = LinkedHashSet<String>()
+            // drawn (SVG) pictures can't be fetched as they are, so they are left out
+            fun add(set: LinkedHashSet<String>, ref: String?) {
+                val u = abs(r.url, ref?.replace("&amp;", "&"))
+                if (u.startsWith("http") && !u.substringBefore('?').endsWith(".svg", true)) set.add(u)
+            }
+            for (l in tags("link")) if (attr(l, "rel")?.lowercase()?.contains("icon") == true) add(icons, attr(l, "href"))
+            add(icons, "/apple-touch-icon.png")
+            add(icons, "/favicon.ico")
+            for (m in tags("meta")) {
+                val key = (attr(m, "property") ?: attr(m, "name") ?: continue).lowercase()
+                if (key.startsWith("og:image") && (key == "og:image" || key.endsWith("url")) || key == "twitter:image" || key == "twitter:image:src") add(images, attr(m, "content"))
+            }
+            for (i in tags("img")) {
+                if (images.size >= 40) break
+                val w = attr(i, "width")?.toIntOrNull()
+                if (w != null && w < 48) continue   // spacers and tiny marks
+                add(images, attr(i, "data-src") ?: attr(i, "src")?.takeIf { !it.startsWith("data:") } ?: attr(i, "srcset")?.trim()?.substringBefore(' ')?.trimEnd(','))
+            }
+            o.put("icons", org.json.JSONArray(icons.take(12))).put("images", org.json.JSONArray(images.take(40)))
+        } catch (e: Exception) {
+            o.put("err", e.message?.take(80) ?: "Couldn’t read the page")
+        }
+        return o.toString()
+    }
+
     /** {"title":"...","desc":"...","img":"...","icon":"...","final":"..."} (empty fields when the page doesn't have them) */
     fun meta(url: String): String {
         val o = JSONObject()
