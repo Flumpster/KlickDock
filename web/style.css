@@ -1444,3 +1444,34 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 button:not(:disabled):active, [role="button"]:active { background-image: linear-gradient(color-mix(in srgb, var(--ink) 22%, transparent), color-mix(in srgb, var(--ink) 22%, transparent)); }
 /* not the sidebar list: there the wash only reads as a flash when a folder is picked */
 #side .side-item:hover, #side .side-item:active { background-image: none; }
+
+/* ---------- popup windows: gold line, icon tile, button strip ---------- */
+.kw-words { flex: 1; min-width: 0; }
+.sh-head .kw-words h2 { overflow-wrap: anywhere; }
+.kw-sub { margin: 3px 0 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kw-tile { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; flex: none; color: var(--kw); background: color-mix(in srgb, var(--kw) 12%, transparent); border: 1px solid color-mix(in srgb, var(--kw) 34%, transparent); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+.kw-tile svg { width: 22px; height: 22px; }
+.kw-hint { margin: -4px 2px 8px; font-size: 12.5px; color: var(--faint); }
+#layer .modal:not(.km-wrap) .sheet { --kw: var(--accent); position: relative; background: linear-gradient(180deg, var(--surface2), var(--surface) 60%); }
+#layer .modal:not(.km-wrap) .sheet.kw-bad { --kw: var(--bad); }
+#layer .modal:not(.km-wrap) .sheet::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 3; pointer-events: none; background: linear-gradient(90deg, transparent, var(--kw) 30%, var(--kw) 70%, transparent); }
+#layer .modal:not(.km-wrap) .sh-head { gap: 14px; padding: 18px 12px 12px 20px; }
+#layer .modal:not(.km-wrap) .sh-head .kb-back { margin-right: -8px; }
+#layer .modal:not(.km-wrap) .sh-foot { padding-top: 14px; background: #12141a; background: color-mix(in srgb, var(--surface) 70%, #000); }
+[data-theme="light"] #layer .modal:not(.km-wrap) .sh-foot { background: #ebe7dd; }
+#layer .modal:not(.km-wrap) .sh-foot .btn { border-radius: 11px; }
+#layer .modal:not(.km-wrap) .sh-foot .btn:not(.pri):not(.danger) { background: linear-gradient(180deg, var(--surface3), var(--surface2)); }
+#layer .modal:not(.km-wrap) .sh-foot .btn.pri:not(.danger-pri) { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, #fff), var(--accent)); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 6px 16px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* one-box windows carry the label inside the box */
+.kw-fld { border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); border-radius: 12px; background: var(--bg); padding: 9px 14px 8px; gap: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
+.kw-fld > label { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.kw-fld .field { border: 0; background: none; padding: 3px 0; min-height: 30px; border-radius: 0; font-size: 16px; }
+/* settings sit in their own panel on wide windows */
+#layer .modal:not(.km-wrap) .sheet:has(.kset) .sh-head{padding-bottom:14px}
+.kset{min-height:0}
+@media(min-width:720px){
+  #layer .sheet:has(.kset) .sh-body{padding:0 14px 14px;display:flex;flex-direction:column}
+  .kset{flex:1 0 auto;min-height:0}
+  .kset-nav{padding:14px 14px 0 0;align-self:stretch}
+  .kset-panes{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+}

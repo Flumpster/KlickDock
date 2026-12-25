@@ -362,7 +362,7 @@ async function folderAct(f, what){
   else if (what === "ren") { const n = await promptBox("Rename folder", "Folder name", f.name, "Save"); if (n) { f.name = n.slice(0, 80); persist(); render(); } }
   else if (what === "del") {
     const n = db.links.filter(l => fids(l).includes(f.id)).length;
-    const how = await new Promise(res => modal({ title: "Delete “" + f.name + "”?", body: '<p class="muted" style="margin:6px 0 8px">' + esc(n ? "It holds " + plural(n, "link") + ". Keep " + (n === 1 ? "it" : "them") + " in your library, or move " + (n === 1 ? "it" : "them") + " to the trash too? A link that is also in another folder stays. Subfolders move up one level." : "The folder is empty.") + '</p>', onClose: () => res(""),
+    const how = await new Promise(res => modal({ title: "Delete folder?", sub: "“" + f.name + "” · " + plural(n, "link"), body: '<p class="muted" style="margin:6px 0 8px">' + esc(n ? "It holds " + plural(n, "link") + ". Keep " + (n === 1 ? "it" : "them") + " in your library, or move " + (n === 1 ? "it" : "them") + " to the trash too? A link that is also in another folder stays. Subfolders move up one level." : "The folder is empty.") + '</p>', onClose: () => res(""),
       actions: n ? [{ label: "Cancel" }, { label: "Keep links", fn: () => res("keep") }, { label: "Trash links", cls: "danger", fn: () => res("trash") }] : [{ label: "Cancel" }, { label: "Delete folder", cls: "danger", fn: () => res("keep") }] }));
     if (!how) return;
     withUndo("Folder deleted", () => {

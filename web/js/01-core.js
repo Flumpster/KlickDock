@@ -376,12 +376,27 @@ const modals = [];
 // A page opened from another page gets a back arrow to it. The X still closes the lot.
 let pageBack = null;
 function goDeeper(open, back){ pageBack = back; try { open(); } finally { pageBack = null; } }
+// every popup window has a tile beside its title with an icon to suit it
+function kwIcon(t){
+  const rules = [[/^(delete|wipe)/i,"trash"], [/^move/i,"moveto"], [/^“/,"link"], [/couldn|can.t|failed|not ready|discard|^reset/i,"alert"], [/password|vault|recovery|private|one more step/i,"lock"],
+    [/^new (sub)?folder/i,"folderPlus"], [/folder/i,"folder"], [/tag/i,"tag"], [/^add a link/i,"plus"], [/^edit/i,"edit"], [/position/i,"edit"], [/settings/i,"gear"], [/about/i,"info"],
+    [/import/i,"upload"], [/^update \d/i,"refresh"], [/sync|cloud/i,"refresh"], [/restore|backup|download|install|update available|^$/i,"download"], [/updated|check links/i,"check"],
+    [/duplicates/i,"copy"], [/tabs/i,"tabs"], [/^open/i,"ext"]];
+  const r = rules.find(x => x[0].test(t));
+  return IC[r ? r[1] : "info"] || IC.info;
+}
 function modal(o){
   const from = pageBack; pageBack = null;
   const wrap = document.createElement("div");
   wrap.className = "modal";
   wrap.innerHTML = '<div class="sheet' + (o.wide ? " wide" : "") + '" role="dialog" aria-modal="true"><div class="sh-head"><button class="icon-btn kb-back" data-kb aria-label="Back" title="Back" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2></h2><button class="icon-btn" data-x aria-label="Close">' + IC.x + '</button></div><div class="sh-body"></div><div class="sh-foot"></div></div>';
   wrap.querySelector("h2").textContent = o.title || "";
+  // a menu's title can be the person's own words, so those are never read for the icon or the red look
+  const h2 = wrap.querySelector("h2"), tile = document.createElement("span"), words = document.createElement("div");
+  tile.className = "kw-tile"; tile.innerHTML = o.icon || kwIcon(o.title || ""); words.className = "kw-words";
+  h2.before(tile, words); words.appendChild(h2);
+  if (o.sub) { const p = document.createElement("p"); p.className = "kw-sub"; p.textContent = o.sub; words.appendChild(p); }
+  if (!o.menu && (/^(Delete|Wipe|Reset)/.test(o.title || "") || (o.actions || []).some(a => /danger-pri/.test(a.cls || "")))) wrap.querySelector(".sheet").classList.add("kw-bad");
   const body = wrap.querySelector(".sh-body"), foot = wrap.querySelector(".sh-foot");
   if (typeof o.body === "string") body.innerHTML = o.body; else if (o.body) body.appendChild(o.body);
   const m = { el: wrap, body, foot, closed: false };
@@ -419,14 +434,14 @@ function closeTopModal(){
   else m.close();
   return true;
 }
-function confirmBox(title, text, okLabel, danger){
-  return new Promise(res => modal({ title, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', cancelValue: false, onClose: v => res(!!v),
+function confirmBox(title, text, okLabel, danger, sub){
+  return new Promise(res => modal({ title, sub, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', cancelValue: false, onClose: v => res(!!v),
     actions: [{ label: "Cancel", value: false }, { label: okLabel || "OK", cls: danger ? "pri danger-pri" : "pri", value: true }] }));
 }
 function promptBox(title, label, value, okLabel, hint){
   return new Promise(res => {
     let out = null;
-    const m = modal({ title, body: '<div class="fld"><label for="pbIn">' + esc(label) + '</label><input class="field" id="pbIn" autocomplete="off" autocapitalize="sentences" value="' + esc(value || "") + '">' + (hint ? '<span class="hint">' + esc(hint) + '</span>' : "") + '</div>',
+    const m = modal({ title, body: '<div class="fld kw-fld"><label for="pbIn">' + esc(label) + '</label><input class="field" id="pbIn" autocomplete="off" autocapitalize="sentences" value="' + esc(value || "") + '"' + (/folder/i.test(title) ? ' placeholder="Untitled folder"' : "") + '></div>' + (hint ? '<p class="kw-hint">' + esc(hint) + '</p>' : ""),
       onClose: () => res(out), actions: [{ label: "Cancel" }, { label: okLabel || "Save", cls: "pri", fn: mm => { const v = mm.body.querySelector("#pbIn").value.trim(); if (!v) return false; out = v; } }] });
     const inp = m.body.querySelector("#pbIn");
     inp.addEventListener("keydown", e => { if (e.key === "Enter") { const v = inp.value.trim(); if (v) { out = v; m.close(); } } });
@@ -435,7 +450,7 @@ function promptBox(title, label, value, okLabel, hint){
 // A list of actions in a sheet: items are { icon, label, fn, danger, small } or "-" for a divider.
 // With "at" (a button) it drops down from that button like the browser's menu, with lines between the sections and no title.
 function menuSheet(title, items, sub, at, from){
-  const m = modal({ title, body: (sub ? '<div class="lnk-head">' + esc(sub) + '</div>' : "") + '<div class="menu-list"></div>' });
+  const m = modal({ title, menu: true, icon: IC.list, body: (sub ? '<div class="lnk-head">' + esc(sub) + '</div>' : "") + '<div class="menu-list"></div>' });
   if (at) {
     const r = at.getBoundingClientRect();
     m.el.classList.add("km-wrap");

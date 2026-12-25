@@ -1104,7 +1104,7 @@ function foldersDialog(){
   m.body.addEventListener("click", async e => {
     const r = e.target.closest("[data-ren]"), d = e.target.closest("[data-del]");
     if (r) { const f = D.folders.find(x => x.id === r.dataset.ren); const n = await promptBox("Rename folder", "Name", f.name, "Rename"); if (n) { f.name = n; await vaultSave(); draw(); vaultDraw(); } }
-    if (d) { const f = D.folders.find(x => x.id === d.dataset.del); if (await confirmBox("Delete “" + f.name + "”?", "The items in it are kept and move out of the folder.", "Delete", true)) { D.items.forEach(i => { if (i.folder === f.id) i.folder = ""; }); D.folders = D.folders.filter(x => x !== f); if (VAULT.tab === "f:" + f.id) VAULT.tab = "all"; await vaultSave(); draw(); vaultDraw(); } }
+    if (d) { const f = D.folders.find(x => x.id === d.dataset.del); if (await confirmBox("Delete folder?", "The items in it are kept and move out of the folder.", "Delete", true, "“" + f.name + "”")) { D.items.forEach(i => { if (i.folder === f.id) i.folder = ""; }); D.folders = D.folders.filter(x => x !== f); if (VAULT.tab === "f:" + f.id) VAULT.tab = "all"; await vaultSave(); draw(); vaultDraw(); } }
   });
 }
 
