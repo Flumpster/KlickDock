@@ -36,6 +36,10 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
     @Volatile private var pageHost = ""
     private var accent = "#4f8cff"
     private var fresh = false   // a new search starts its own history
+    private var started = false
+    private val main = Handler(Looper.getMainLooper())
+    // the results stay unseen until the clutter is gone, so it never flashes. A page with no pictures, such as a consent box, shows after a while anyway
+    private val reveal = Runnable { view?.alpha = 1f }
 
     fun privateSupported(): Boolean = try { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) } catch (e: Exception) { false }
 
@@ -46,8 +50,13 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
         engineHost = (Uri.parse(url).host ?: "").removePrefix("www.").removePrefix("search.")
         if (Regex("^#[0-9A-Fa-f]{6}$").matches(colour)) accent = colour
         pageHost = Uri.parse(url).host ?: ""
+        browser.pickerStart()
         val w = view ?: make()
         fresh = true
+        started = false
+        w.alpha = 0.01f   // not zero, so the page still draws and loads its pictures
+        main.removeCallbacks(reveal)
+        main.postDelayed(reveal, 6000)
         w.loadUrl(url)
     }
 
@@ -74,6 +83,7 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
 
     fun close() {
         val w = view ?: return
+        main.removeCallbacks(reveal)
         view = null
         root.removeView(w)
         w.destroy()
@@ -95,7 +105,7 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
                     b.compress(Bitmap.CompressFormat.JPEG, 85, out)
                     send("data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
                 }
-            }, Handler(Looper.getMainLooper()))
+            }, main)
         } catch (e: Exception) { send("") }
     }
 
@@ -128,10 +138,10 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
         w.setBackgroundColor(Color.WHITE)
         w.addJavascriptInterface(object {
             @JavascriptInterface
-            fun shield(): Boolean = browser.pickerShield(pageHost, priv)
+            fun css(): String = browser.pickerCss(pageHost)
 
             @JavascriptInterface
-            fun css(): String = browser.pickerCss(pageHost, priv)
+            fun ready() { main.post { if (started) reveal.run() } }
 
             @JavascriptInterface
             fun pick(src: String, small: String) {
@@ -143,9 +153,10 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
         w.webViewClient = object : WebViewClient() {
             // a tap on anything that isn't a picture must not wander off to some other site in this little window
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean = request.isForMainFrame && !ours(request.url)
-            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? = browser.pickerBlock(request, pageHost, priv)
+            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? = browser.pickerBlock(request, pageHost)
             override fun onPageStarted(v: WebView, url: String?, favicon: Bitmap?) {
                 url?.let { pageHost = Uri.parse(it).host ?: pageHost }
+                started = true
                 v.evaluateJavascript(script(), null)
             }
             override fun onPageFinished(v: WebView, url: String?) {
@@ -174,37 +185,71 @@ var d=t.closest('dialog,[role=dialog],[aria-modal=true]');if(d&&!d.contains(i))r
 var b=t.closest('button,input,select,textarea,[role=button],[role=tab]');if(b&&!b.contains(i)&&!b.querySelector('img')){var br=b.getBoundingClientRect(),ir=i.getBoundingClientRect();if(br.width<ir.width/2)return null}
 return i}
 window.addEventListener('click',function(e){var i=find(e);if(!i)return;e.preventDefault();e.stopImmediatePropagation();
-var small=i.currentSrc||i.src||'',full=small;
-var a=i.closest('a[m]');if(a){try{full=JSON.parse(a.getAttribute('m')).murl||small}catch(_){}}
+var full=i.currentSrc||i.src||'',big=i.getAttribute('data-full');
 if(mark){mark.style.outline=mark.__o||'';mark.style.outlineOffset=mark.__f||''}
 mark=i;i.__o=i.style.outline;i.__f=i.style.outlineOffset;i.style.outline='4px solid $accent';i.style.outlineOffset='-4px';
-if(window.kdfp)kdfp.pick(full,full===small?'':small)},true);
-// the Shield's hiding rules, then what they tend to miss here: a row of adverts and "get our app" boxes
-var styled=false;
+if(window.kdfp)kdfp.pick(big||full,big?full:'')},true);
+// the filter lists' hiding rules, then what they tend to miss here: a row of adverts and "get our app" boxes
+var styled=null,hid=[],lost=0,off=false,calm=0,told=false;
+function ready(){if(!told&&window.kdfp){told=true;kdfp.ready()}}
 function gone(x){x.style.setProperty('display','none','important')}
+// Bing's page is white with a side column, so its results are laid out again as a plain dark grid over the top of it
+function bing(){
+var q=new URLSearchParams(location.search).get('q')||'',seen={},box=null,next=0,busy=false,dry=0,waited=0;
+function add(doc){
+var l=doc.querySelectorAll('a[m]'),got=0;
+for(var n=0;n<l.length;n++){var m=null;try{m=JSON.parse(l[n].getAttribute('m'))}catch(_){}
+if(!m||!m.murl||!m.turl||seen[m.murl])continue;seen[m.murl]=1;got++;
+if(!box){box=document.createElement('div');box.id='kd-grid';
+box.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;overflow-y:auto;background:#121212;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));grid-auto-rows:max-content;gap:4px;padding:4px;box-sizing:border-box';
+box.addEventListener('scroll',function(){if(box.scrollTop+box.clientHeight>box.scrollHeight-900)more()});
+document.documentElement.appendChild(box)}
+var i=document.createElement('img');i.src=m.turl;i.setAttribute('data-full',m.murl);i.alt='';
+i.style.cssText='display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:#222';
+i.onerror=function(){this.remove()};box.appendChild(i)}
+if(got)ready();
+return got}
+function more(){
+if(busy||dry>1)return;busy=true;
+fetch('/images/async?q='+encodeURIComponent(q)+'&first='+next+'&count=35&mmasync=1').then(function(r){return r.text()}).then(function(t){
+var got=add(new DOMParser().parseFromString(t,'text/html'));next+=35;dry=got?0:dry+1;busy=false;
+if(box&&box.scrollHeight<box.clientHeight+900)more()}).catch(function(){busy=false;dry++})}
+var wait=setInterval(function(){
+if(!window.kdfp){clearInterval(wait);return}
+if(!document.body)return;
+if(add(document)||++waited>8){clearInterval(wait);next=Object.keys(seen).length;more()}},200)}
+if(/(^|\.)bing\.com$/.test(location.hostname)){bing();return}
 function tidy(){
-if(!window.kdfp||!kdfp.shield()||!document.body)return;
-if(!styled){var c=kdfp.css();if(c){var s=document.createElement('style');s.textContent=c;document.documentElement.appendChild(s);styled=true}}
+if(!window.kdfp||!document.body||off)return;
+if(!styled){var c=kdfp.css();if(c){styled=document.createElement('style');styled.textContent=c;document.documentElement.appendChild(styled)}}
 var l=document.body.querySelectorAll('h1,h2,h3,h4,span,div');
 for(var n=0;n<l.length;n++){var h=l[n];if(h.childElementCount||!/^\s*(ads|sponsored( ads)?)\s*$/i.test(h.textContent))continue;
 var p=h,m=0;for(var k=0;k<6&&m<2&&p.parentElement&&p.parentElement!==document.body;k++){p=p.parentElement;m=p.querySelectorAll('img').length}
-if(m>=2&&m<=12&&p.offsetHeight<innerHeight*1.2)gone(p)}
+if(m>=2&&m<=12&&p.offsetHeight<innerHeight*1.2&&!p.querySelector('input,form')&&(p.textContent.match(/[£€$] ?[0-9]/g)||[]).length>=2){gone(p);hid.push(p)}}
 var a=document.body.querySelectorAll('a,button');
 for(var j=0;j<a.length;j++){var t=a[j].textContent;if(t.length>60||!/(try|get|install|download|open|switch to|use)\b.{0,30}\b(app|browser)\b/i.test(t))continue;
 for(var q=a[j];q&&q!==document.body;q=q.parentElement){var cs=getComputedStyle(q).position;if(cs==='fixed'||cs==='sticky'){gone(q);break}}}}
 // takes away everything above the first result picture, so the pictures start at the top
 function big(x){var r=x.getBoundingClientRect();return r.width>=90&&r.height>=80}
+function good(x){return big(x)&&x.naturalWidth>=40}
 function lift(){
-if(!document.body||window.scrollY>60)return;var l=document.images,i=null;
-for(var n=0;n<l.length;n++){if(big(l[n])&&l[n].naturalWidth>=40){i=l[n];break}}
-if(!i)return;
+if(!document.body||off)return;
+var l=Array.prototype.filter.call(document.images,good);
+// should the pictures ever vanish along with the clutter, everything is put back and left alone
+if(!l.length&&Array.prototype.filter.call(document.images,function(x){return x.naturalWidth>=90}).length>=4){
+if(++lost<6)return;off=true;if(styled)styled.remove();hid.forEach(function(x){x.style.removeProperty('display')});ready();return}
+lost=0;if(l.length<4)return;
+if(window.scrollY>60){ready();return}
+var i=l[0],was=hid.length;
 for(var p=i;p&&p!==document.body;p=p.parentElement){
 for(var x=p.previousElementSibling;x;x=x.previousElementSibling){
 if(/^(SCRIPT|STYLE|LINK|DIALOG)$/.test(x.tagName)||x.matches('[role=dialog],[aria-modal=true]'))continue;
-if(Array.prototype.some.call(x.querySelectorAll('img'),big))continue;
+if(x.querySelectorAll('img').length>3||Array.prototype.some.call(x.querySelectorAll('img'),big))continue;
 var cs=getComputedStyle(x),r=x.getBoundingClientRect();if(cs.position==='fixed'&&(r.top>100||r.height>250))continue;
-if(cs.display!=='none')gone(x)}
+if(cs.display!=='none'){gone(x);hid.push(x)}}
 if(p!==i){p.style.setProperty('padding-top','0','important');p.style.setProperty('margin-top','0','important')}}
-document.body.style.setProperty('padding-top','0','important')}
-setInterval(function(){tidy();lift()},400)})();"""
+document.body.style.setProperty('padding-top','0','important');
+// shown once nothing more has needed taking away for a moment
+calm=hid.length===was?calm+1:0;if(calm>=2)ready()}
+setInterval(function(){tidy();lift()},200)})();"""
 }

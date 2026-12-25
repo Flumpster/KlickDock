@@ -39,7 +39,7 @@ function openFinder(o){
   const words = o.priv ? { main: "", web: "" } : { main: name, web: title + (o.kind === "ico" ? " logo" : "") };
   const tabs = [["web", "Search"], ["main", "Site & icons"]];
   let tab = "web", chosen = null, run = 0, siteFound = null, busy = false;
-  let eng = FIND_PICS[db.settings.picEngine] ? db.settings.picEngine : FIND_PICS[db.settings.engine] ? db.settings.engine : "ddg";
+  let eng = FIND_PICS[db.settings.picEngine] ? db.settings.picEngine : "ddg";   // this window's own choice, apart from the browser's
   let shownUrl = "", tapped = null, menu = null, placed = "";
   const m = modal({ title: "Find a picture", sticky: true, over: true, icon: IC.search,
     body: '<div class="seg full txt" id="fpTabs">' + tabs.map(([k, n]) => '<button type="button" data-t="' + k + '">' + n + '</button>').join("") + '</div>' +
@@ -113,6 +113,7 @@ function openFinder(o){
       const accent = getComputedStyle(m.el.querySelector(".sheet")).getPropertyValue("--accent").trim();
       if (!nat("findOpen", url, !!o.priv, accent)) { note("Searching from a private link needs a newer Android System WebView."); return; }
       shownUrl = url; tapped = null; placed = "";
+      note("Searching…");   // shows until the app has the pictures ready
     }
     chosen = tapped; lock();
   }

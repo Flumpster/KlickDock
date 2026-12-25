@@ -887,17 +887,16 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         })
     }
 
-    // ---- the Shield, for the picture results in the Find a picture window ----
-    fun pickerShield(host: String, isPriv: Boolean): Boolean = adsOn && !siteOff(host, isPriv)
+    // ---- blocking for the picture results in the Find a picture window, which are always kept clean, Shield on or off ----
+    fun pickerStart() = AdBlock.start(act)
 
-    fun pickerCss(host: String, isPriv: Boolean): String = if (pickerShield(host, isPriv)) AdBlock.css(host) else ""
+    fun pickerCss(host: String): String = AdBlock.css(host)
 
-    fun pickerBlock(r: WebResourceRequest, page: String, isPriv: Boolean): WebResourceResponse? {
-        if (r.isForMainFrame || !pickerShield(page, isPriv)) return null
+    fun pickerBlock(r: WebResourceRequest, page: String): WebResourceResponse? {
+        if (r.isForMainFrame) return null
         AdBlock.awaitReady()
         val u = r.url.toString()
         if (!u.startsWith("http") || humanCheckUrl(r.url) || !AdBlock.shouldBlock(u, page, reqType(r))) return null
-        Shield.count(Shield.ADS)
         val swap = AdBlock.redirect(u, page, reqType(r))?.let { Standins.get(it) }
         return if (swap != null) swapResponse(r, swap) else blockedResponse(r)
     }
