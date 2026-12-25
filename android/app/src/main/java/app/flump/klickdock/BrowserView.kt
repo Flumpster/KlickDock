@@ -2095,8 +2095,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         out
     }.also { softIcons.put(b, it) }
 
-    /** The ring a tab shows while a site seen for the first time is loading. */
-    private fun spinRing(size: Int) = object : android.graphics.drawable.Drawable() {
+    /** The ring a tab shows for a site seen for the first time. It turns faintly while the tab waits and in colour while it loads. */
+    private fun spinRing(size: Int, loading: Boolean = true) = object : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
         private val box = android.graphics.RectF()
         override fun draw(c: Canvas) {
@@ -2104,7 +2104,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             box.set(bounds.exactCenterX() - r, bounds.exactCenterY() - r, bounds.exactCenterX() + r, bounds.exactCenterY() + r)
             paint.color = (mutedC and 0x00FFFFFF) or 0x40000000
             c.drawOval(box, paint)
-            paint.color = accent
+            paint.color = if (loading) accent else (mutedC and 0x00FFFFFF) or 0x90000000.toInt()
             c.drawArc(box, (android.os.SystemClock.uptimeMillis() % 800) * 0.45f, 100f, false, paint)
             invalidateSelf()   // keeps turning for as long as it is on screen
         }
@@ -2135,9 +2135,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val own = iconOf(t, hostOf(t.url))
             val pic = chosen ?: own
             val spin = pic == null && t.iconWait
-            val text = if (pic != null || spin) "" else hostOf(t.url).ifEmpty { "+" }.take(1).uppercase()
+            val idle = pic == null && !t.loaded && t.url.startsWith("http")   // not opened yet, so no letter
+            val text = if (pic != null || spin || idle) "" else hostOf(t.url).ifEmpty { "+" }.take(1).uppercase()
             if (label.text?.toString() != text) label.text = text
-            label.background = if (spin) t.spinner ?: spinRing(dp(22)).also { t.spinner = it } else pic?.let { sideMark(it) }
+            label.background = if (spin) t.spinner ?: spinRing(dp(22)).also { t.spinner = it } else if (idle) spinRing(dp(22), false) else pic?.let { sideMark(it) }
             return
         }
         label.background = null
@@ -2146,10 +2147,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val letter = host.ifEmpty { "+" }.take(1).uppercase()
         val tint = tabColor(t)
         val spin = icon == null && t.iconWait
-        val key = "${icon?.generationId} $letter $tint $spin"
+        val idle = icon == null && !t.loaded && t.url.startsWith("http")
+        val key = "${icon?.generationId} $letter $tint $spin $idle"
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
-        val d: android.graphics.drawable.Drawable = if (spin) spinRing(dp(18)) else if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, softIcon(icon)) else object : android.graphics.drawable.Drawable() {
+        val d: android.graphics.drawable.Drawable = if (spin || idle) spinRing(dp(18), spin) else if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, softIcon(icon)) else object : android.graphics.drawable.Drawable() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(17).toFloat() }
             override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
             override fun setAlpha(a: Int) { paint.alpha = a }
