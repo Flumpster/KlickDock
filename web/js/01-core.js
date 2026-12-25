@@ -523,3 +523,41 @@ document.addEventListener("error", e => { const t = e.target; if (t && t.tagName
   const card = t.classList.contains("pv") && t.closest(".card[data-id]"), cl = card && byId(card.dataset.id);
   if (cl && t.src.slice(0, 5) !== "data:") { t.src = coverFor(cl); return; }
   const ic = t.parentNode; t.remove(); if (ic && ic.classList && !ic.querySelector("img")) ic.classList.remove("hasimg"); } }, true);
+
+// a see-through icon with only dark drawing on it disappears on the dark theme, so it is marked for a light tile.
+// Kept in memory only, so nothing about private links is written anywhere
+const dkSeen = new Map(), dkWait = [];
+let dkBusy = 0;
+// true or false, or null when the picture's pixels may not be read (it came straight from a site)
+function dkTest(img){
+  try {
+    const c = document.createElement("canvas"); c.width = c.height = 32;
+    const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0, 32, 32);
+    const px = g.getImageData(0, 0, 32, 32).data; let seen = 0, dark = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128) { seen++; if (px[i] * .299 + px[i + 1] * .587 + px[i + 2] * .114 < 80) dark++; }
+    return seen > 0 && seen <= 1024 * .85 && dark >= seen * .85;
+  } catch (e) { return null; }
+}
+// the app fetches a copy it can read, a few at a time
+function dkNext(){
+  if (dkBusy >= 3 || !dkWait.length) return;
+  dkBusy++;
+  const job = dkWait.shift();
+  job().finally(() => { dkBusy--; dkNext(); });
+  dkNext();
+}
+function dkCheck(img){
+  if (!img.closest(".tm-ic, .ric, .tile .ic, .kw-tile")) return;
+  const src = img.src;
+  let found = dkSeen.get(src);
+  if (found === undefined) {
+    const now = dkTest(img);
+    found = now !== null ? Promise.resolve(now) : new Promise(done => {
+      dkWait.push(() => ask("fetchImage", [src], null, 30000).then(r => r && r.data ? loadImg(r.data) : null).then(im => done(!!im && dkTest(im) === true), () => done(false)));
+      dkNext();
+    });
+    dkSeen.set(src, found);
+  }
+  found.then(dk => { if (img.src === src) img.classList.toggle("dk-ic", dk); });
+}
+document.addEventListener("load", e => { if (e.target.tagName === "IMG") dkCheck(e.target); }, true);

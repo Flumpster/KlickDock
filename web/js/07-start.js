@@ -90,7 +90,8 @@ window.__tabList = list => {
   const box = document.createElement("div"); box.className = "tm-list";
   list.forEach(tab => {
     const saved = tab.url ? findByUrl(tab.url) : null;
-    const src = (saved && saved.icon) || tab.icon || "";
+    // the same icon the tab itself shows: a chosen one, else what the browser has, else the saved link's
+    const src = (saved && saved.ico) || tab.icon || (saved && saved.icon) || "";
     const name = tab.title || (saved && saved.title) || (tab.url ? domain(tab.url) : "New tab");
     const row = document.createElement("div"); row.className = "tm-row" + (tab.cur ? " on" : "");
     row.innerHTML = '<button class="mi tm-go"><span class="tm-ic">' + (src ? '<img src="' + esc(src) + '" alt="">' : esc(name.charAt(0).toUpperCase())) + '</span><span class="tm-nm">' + esc(name) + '</span></button><button class="tm-x" aria-label="Close tab">' + IC.x + '</button>';

@@ -1549,3 +1549,6 @@ button:not(:disabled):active, [role="button"]:active { background-image: linear-
 [data-theme="light"] .fp-grid.small .fp-it img { background: #a9b0bd; border-color: #6b7385; }
 .fp-grid.wide .fp-it img { aspect-ratio: 16 / 10; object-fit: cover; padding: 0; }
 .fp-it small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+/* a light tile behind see-through icons too dark to see (dk- in 01-core.js) */
+img.dk-ic { background: #e8eaef; box-sizing: border-box; padding: 2px; border-radius: 6px; }
+[data-theme="light"] img.dk-ic { background: none; padding: 0; }

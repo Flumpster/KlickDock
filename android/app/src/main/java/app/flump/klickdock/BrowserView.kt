@@ -2144,6 +2144,29 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         try { java.io.File(act.cacheDir, "siteicons").deleteRecursively() } catch (e: Exception) { }
     }
 
+    private val backedIcons = android.util.LruCache<Bitmap, Bitmap>(64)
+    /** A see-through icon with only dark drawing on it can't be seen on the dark colours, so it gets a light tile. */
+    private fun backed(b: Bitmap): Bitmap {
+        if (light && !priv) return b
+        return backedIcons.get(b) ?: run {
+            val px = IntArray(1024)
+            Bitmap.createScaledBitmap(b, 32, 32, true).getPixels(px, 0, 32, 0, 0, 32, 32)
+            var seen = 0; var dark = 0
+            for (p in px) if (p ushr 24 > 128) {
+                seen++
+                if ((android.graphics.Color.red(p) * 299 + android.graphics.Color.green(p) * 587 + android.graphics.Color.blue(p) * 114) / 1000 < 80) dark++
+            }
+            if (seen == 0 || seen > 1024 * 85 / 100 || dark < seen * 85 / 100) return@run b
+            val s = maxOf(b.width, dp(48)); val pad = s * 0.1f
+            val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = 0xFFE8EAEF.toInt() }
+            val canvas = Canvas(out)
+            canvas.drawRoundRect(android.graphics.RectF(0f, 0f, s.toFloat(), s.toFloat()), s * 0.28f, s * 0.28f, paint)
+            canvas.drawBitmap(b, null, android.graphics.RectF(pad, pad, s - pad, s - pad), paint)
+            out
+        }.also { backedIcons.put(b, it) }
+    }
+
     private val softIcons = android.util.LruCache<Bitmap, Bitmap>(64)
     /** A site icon that fills its square gets rounded corners. One with a see-through background or a round shape is left alone. */
     private fun softIcon(b: Bitmap): Bitmap = softIcons.get(b) ?: run {
@@ -2219,7 +2242,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val idle = pic == null && !t.loaded && t.url.startsWith("http")   // not opened yet, so no letter
             val text = if (pic != null || spin || idle) "" else hostOf(t.url).ifEmpty { "+" }.take(1).uppercase()
             if (label.text?.toString() != text) label.text = text
-            label.background = if (spin) t.spinner ?: spinRing(dp(22)).also { t.spinner = it } else if (idle) spinRing(dp(22), false) else pic?.let { sideMark(it) }
+            label.background = if (spin) t.spinner ?: spinRing(dp(22)).also { t.spinner = it } else if (idle) spinRing(dp(22), false) else pic?.let { sideMark(backed(it)) }
             return
         }
         label.background = null
@@ -2229,10 +2252,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val tint = tabColor(t)
         val spin = icon == null && t.iconWait
         val idle = icon == null && !t.loaded && t.url.startsWith("http")
-        val key = "${icon?.generationId} $letter $tint $spin $idle"
+        val key = "${icon?.generationId} $letter $tint $spin $idle ${light && !priv}"
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
-        val d: android.graphics.drawable.Drawable = if (spin || idle) spinRing(dp(18), spin) else if (chosen != null) roundMark(chosen) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, softIcon(icon)) else object : android.graphics.drawable.Drawable() {
+        val d: android.graphics.drawable.Drawable = if (spin || idle) spinRing(dp(18), spin) else if (chosen != null) roundMark(backed(chosen)) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, softIcon(backed(icon))) else object : android.graphics.drawable.Drawable() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(17).toFloat() }
             override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
             override fun setAlpha(a: Int) { paint.alpha = a }
@@ -3095,7 +3118,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         shieldBtn.contentDescription = if (blocking) "Shield is on" else "Shield is off for this page"
         shieldLine.setBackgroundColor(splitC)
         val ic = current?.let { t -> iconOf(t, hostOf(pageUrl)) }
-        if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(softIcon(ic)) }
+        if (ic != null) { siteIcon.clearColorFilter(); siteIcon.setImageBitmap(softIcon(backed(ic))) }
         else { siteIcon.setImageResource(R.drawable.ic_lock); siteIcon.setColorFilter(if (pageUrl.startsWith("https")) mutedC else 0xFFE5484D.toInt()) }
         // Banking mode shows a white padlock on a green round badge in place of the site's icon
         val bankPage = pageUrl.startsWith("https") && isBank(hostOf(pageUrl), current?.priv == true)

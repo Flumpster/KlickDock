@@ -140,7 +140,7 @@ object Net {
             val r = open(url, "GET", 12000)
             if (r.code !in 200..299) { r.conn.disconnect(); return o.put("err", "Answered ${r.code}").toString() }
             val type = (r.conn.contentType ?: "").substringBefore(";").trim().lowercase()
-            if (!type.startsWith("image/") || type.contains("svg")) { r.conn.disconnect(); return o.put("err", "Not a picture").toString() }
+            if (!type.startsWith("image/")) { r.conn.disconnect(); return o.put("err", "Not a picture").toString() }
             val raw = r.conn.inputStream.use { input ->
                 val buf = java.io.ByteArrayOutputStream()
                 val chunk = ByteArray(16384)
