@@ -14,14 +14,15 @@ function getAppVersion(){
   try { if (NATIVE && typeof Android.appVersion === "function") return Promise.resolve(Android.appVersion()).then(v => String(v || ""), () => ""); } catch (e) {}
   return Promise.resolve("");
 }
-async function fetchLatest(){
+// the newest release, or with test set the newest test build, which keeps its version in its title
+async function fetchLatest(test){
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 9000);
   try {
     const headers = { Accept: "application/vnd.github+json" };
-    const r = await fetch("https://api.github.com/repos/" + REPO + "/releases/latest", { headers, signal: ctl.signal, cache: "no-store" });
+    const r = await fetch("https://api.github.com/repos/" + REPO + "/releases/" + (test ? "tags/latest-test" : "latest"), { headers, signal: ctl.signal, cache: "no-store" });
     if (r.status === 404) return { none: true };
     if (!r.ok) throw new Error("http " + r.status);
-    const j = await r.json(), tag = String(j.tag_name || "");
+    const j = await r.json(), tag = String((test ? j.name : j.tag_name) || "");
     if (!verParts(tag)) throw new Error("bad tag");
     const page = String(j.html_url || "").startsWith("https://github.com/") ? String(j.html_url) : RELEASES_PAGE;
     const assets = (Array.isArray(j.assets) ? j.assets : []).map(a => ({ name: String(a.name || ""), url: String(a.browser_download_url || "") })).filter(a => a.url.startsWith("https://github.com/") || a.url.startsWith("https://api.github.com/"));
@@ -116,6 +117,12 @@ async function runUpdate(rel){
   start();
 }
 
+// a test build counts as newer than the release it is numbered from, and by its test number after that
+const testNo = v => +((String(v).match(/-test\.(\d+)/) || [])[1] || 0);
+const isNewerTest = (a, b) => isNewer(a, b) || (!isNewer(b, a) && testNo(a) > testNo(b));
+async function newerTest(){
+  try { const t = await fetchLatest(true); return !t.none && isNewerTest(t.version, appVersion) && hasApk(t) ? t : null; } catch (e) { return null; }
+}
 let latestRel = null;
 let dvDemo = false;
 function dvOn(){ try { return NATIVE ? !!Android.devMode() : dvDemo; } catch (e) { return false; } }
@@ -144,8 +151,10 @@ function aboutSection(box){
   chk.onclick = async () => {
     msg.textContent = "Checking…"; chk.disabled = true;
     try {
-      const rel = await fetchLatest();
-      if (rel.none) msg.textContent = "No release has been published yet.";
+      const test = dvOn() && appVersion ? await newerTest() : null;
+      const rel = test || await fetchLatest();
+      if (test) { latestRel = test; msg.textContent = "Version " + test.version + " is available."; get.hidden = false; }
+      else if (rel.none) msg.textContent = "No release has been published yet.";
       else if (!appVersion) { latestRel = rel; msg.textContent = "The newest release is " + rel.tag + "."; get.hidden = false; }
       else if (isNewer(rel.version, appVersion)) { if (canSelfUpdate() && !hasApk(rel)) { msg.textContent = "Version " + rel.version + " is being built. Try again in a few minutes."; } else { latestRel = rel; msg.textContent = "Version " + rel.version + " is available."; get.hidden = false; } }
       else msg.textContent = "You’re up to date.";
@@ -161,11 +170,13 @@ let lastUpdCheck = 0;
 async function atStart(attempt){
   attempt = attempt || 1;
   if (!NATIVE || !appVersion) return;
-  if (/-test/i.test(appVersion)) return;   // a test build never offers a release, the About page still checks on request
-  let rel;
-  try { rel = await fetchLatest(); } catch (e) { if (attempt < 4) setTimeout(() => atStart(attempt + 1), 3000 * attempt); return; }   // the network may not be up yet
+  const testing = dvOn();
+  if (!testing && /-test/i.test(appVersion)) return;   // a test build never offers a release, the About page still checks on request
+  let rel = testing ? await newerTest() : null;
+  const isTest = !!rel;
+  if (!rel) try { rel = await fetchLatest(); } catch (e) { if (attempt < 4) setTimeout(() => atStart(attempt + 1), 3000 * attempt); return; }   // the network may not be up yet
   lastUpdCheck = now();
-  if (rel.none || !isNewer(rel.version, appVersion)) return;
+  if (!isTest && (rel.none || !isNewer(rel.version, appVersion))) return;
   if (!hasApk(rel)) return;   // the release is up but the Android file isn't built yet, so say nothing until it is
   latestRel = rel;
   try { const l = JSON.parse(lsGet(LATER, "{}")); if (l.v === rel.version && now() - l.t < 864e5) return; } catch (e) {}
@@ -180,5 +191,5 @@ async function atStart(attempt){
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) hiddenAt = now();
-  else if (hiddenAt && now() - hiddenAt > 36e5 && now() - lastUpdCheck > 36e5) atStart();
+  else { const wait = dvOn() ? 6e4 : 36e5; if (hiddenAt && now() - hiddenAt > wait && now() - lastUpdCheck > wait && !(updM && !updM.closed)) atStart(); }
 });

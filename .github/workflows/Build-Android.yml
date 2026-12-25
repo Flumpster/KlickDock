@@ -2,7 +2,7 @@ name: Build APK
 on:
   push:
     tags: ['v*']
-    branches: ['test-android', 'test-all']   # test builds: artifacts only, no release (the release job only runs for v* tags)
+    branches: ['test-android', 'test-all', 'release']   # test builds go to one pre-release. 'release' publishes the version named in .github/release/version
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -12,18 +12,28 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - name: Work out the version
+        id: ver
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             V="${GITHUB_REF_NAME#v}"
+          elif [[ "$GITHUB_REF" == refs/heads/release ]]; then
+            V=$(tr -d ' \r\nv' < .github/release/version)
+            if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::.github/release/version must look like 1.2.3"; exit 1; fi
+            LATEST=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+            # installed apps only take a higher number
+            if [[ -n "$LATEST" && ( "$V" == "$LATEST" || "$(printf '%s\n%s\n' "$V" "$LATEST" | sort -V | tail -1)" != "$V" ) ]]; then echo "::error::v$V is not higher than v$LATEST"; exit 1; fi
           else
             # test build: the latest release number with -test.N added, so it installs over that release
             LATEST=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
             V="${LATEST:-0.0.0}-test.${GITHUB_RUN_NUMBER}"
           fi
           echo "APP_VERSION=$V" >> "$GITHUB_ENV"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -62,11 +72,14 @@ jobs:
           retention-days: 3
   release:
     needs: [build]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/release'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: v${{ needs.build.outputs.version }}
     steps:
+      - uses: actions/checkout@v7
       - name: Get the APK (try 1)
         id: get1
         continue-on-error: true
@@ -101,15 +114,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "KlickDock $GITHUB_REF_NAME" --generate-notes || true
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [[ "$GITHUB_REF" == refs/heads/release ]]; then
+              # a draft until the files are on it, so nothing half made is ever offered
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "KlickDock $TAG" --notes-file .github/release/notes.md
+            else
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "KlickDock $TAG" --generate-notes || true
+            fi
+          fi
           (cd dist && sha256sum * > "../SHA256SUMS-android.txt")
           for try in 1 2 3 4; do
-            gh release upload "$GITHUB_REF_NAME" dist/* "SHA256SUMS-android.txt" --repo "$GITHUB_REPOSITORY" --clobber && exit 0
+            gh release upload "$TAG" dist/* "SHA256SUMS-android.txt" --repo "$GITHUB_REPOSITORY" --clobber && break
+            if [[ $try == 4 ]]; then echo "Could not upload to the release after 4 tries."; exit 1; fi
             echo "Upload failed (try $try of 4), waiting before trying again..."
             sleep $((try * 15))
           done
-          echo "Could not upload to the release after 4 tries."
-          exit 1
+          if [[ "$GITHUB_REF" == refs/heads/release ]]; then gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest; fi
+      - name: Remove the unfinished release
+        if: failure() && github.ref == 'refs/heads/release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" == true ]]; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+  # The newest test build, replaced every time. A pre-release, so the normal update check never offers it.
+  testpost:
+    needs: [build]
+    if: startsWith(github.ref, 'refs/heads/test-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: KlickDock-*
+          path: dist
+          merge-multiple: true
+      - name: Replace the test pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          (cd dist && sha256sum * > "../SHA256SUMS-android.txt")
+          gh release delete latest-test --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          sleep 5
+          gh release create latest-test dist/* SHA256SUMS-android.txt --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" --title "$VERSION" --notes "The newest test build. It may have faults."
   # A broken release never stays up, so the version number can be used again.
   cleanup:
     needs: [build, release]
