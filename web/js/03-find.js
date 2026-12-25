@@ -98,22 +98,61 @@ function openFinder(o){
     };
     await Promise.all([site(), library()]);
   }
+  // photos come from two free libraries at once, a page at a time
+  const photosOpen = async (word, page) => {
+    const r = await fpJson("https://api.openverse.org/v1/images/?page_size=20&mature=false&page=" + page + "&q=" + encodeURIComponent(word));
+    return { more: page < (r.page_count || 0), list: (r.results || []).filter(x => x.url && x.thumbnail).map(x => ({ show: x.thumbnail, label: [x.creator, String(x.license || "").toUpperCase()].filter(Boolean).join(", "),
+      get: async () => (await fpFetch(x.url)) || fpFetch(x.thumbnail) })) };
+  };
+  const photosWiki = async (word, page) => {
+    const r = await fpJson("https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=40&gsroffset=" + (page - 1) * 40 + "&prop=imageinfo&iiprop=url&iiurlwidth=320&gsrsearch=" + encodeURIComponent("filetype:bitmap " + word));
+    const found = Object.values((r.query && r.query.pages) || {}).sort((x, y) => x.index - y.index);
+    return { more: !!r.continue, list: found.filter(x => x.imageinfo && x.imageinfo[0].thumburl).map(x => {
+      const small = x.imageinfo[0].thumburl;
+      return { show: small, label: String(x.title || "").replace(/^File:|\.[a-z0-9]+$/gi, ""), get: async () => (await fpFetch(small.replace("/320px-", "/960px-"))) || fpFetch(small) };
+    }) };
+  };
+  async function loadPhotos(mine, word){
+    let page = 0, grid = null, loading = false;
+    let sources = [photosOpen, photosWiki];
+    const more = document.createElement("p"); more.className = "muted fp-say fp-more"; more.textContent = "Loading more…";
+    const near = () => m.body.scrollHeight - m.body.scrollTop - m.body.clientHeight < 400;
+    const next = async () => {
+      if (loading || mine !== run || !sources.length) return;
+      loading = true; page++;
+      if (grid) out.appendChild(more);
+      const got = await Promise.allSettled(sources.map(f => f(word, page)));
+      if (mine !== run) return;
+      const lists = got.map(g => g.status === "fulfilled" ? g.value.list : []), list = [];
+      for (let i = 0; i < Math.max(0, ...lists.map(l => l.length)); i++) lists.forEach(l => { if (l[i]) list.push(l[i]); });
+      // a source with nothing further is left out of the next page
+      sources = sources.filter((f, i) => got[i].status === "rejected" || got[i].value.more);
+      const failed = got.length > 0 && got.every(g => g.status === "rejected");
+      if (!grid) {
+        if (!list.length) { say(failed ? "That search didn’t answer. Try again in a moment." : "No photos found. Try other words."); return; }
+        out.innerHTML = "";
+      }
+      if (list.length) {
+        const part = document.createElement("div"); group(part, "", list, "wide");
+        if (grid) grid.append(...part.firstChild.children); else { grid = part.firstChild; out.appendChild(grid); }
+      }
+      more.remove(); loading = false;
+      // a page that didn't answer is asked for again on the next scroll
+      if (failed) page--;
+      else if (near()) setTimeout(next, 0);
+    };
+    m.body.onscroll = () => { if (near()) next(); };
+    say("Searching…");
+    await next();
+  }
   async function load(){
     const mine = ++run, at = tab, word = input.value.trim();
-    chosen = null; lock(); out.innerHTML = "";
+    chosen = null; lock(); out.innerHTML = ""; m.body.onscroll = null;
     if (at === "main") await loadMain(mine, word);
     else if (at === "web") say("Opens an image search in KlickDock’s browser. Press and hold a picture, then pick how to use it.");
     else {
       if (!word) { say("Type what to look for, then search."); return; }
-      say("Searching…");
-      try {
-        const r = await fpJson("https://api.openverse.org/v1/images/?page_size=20&mature=false&q=" + encodeURIComponent(word));
-        if (mine !== run) return;
-        const list = (r.results || []).filter(x => x.url && x.thumbnail).map(x => ({ show: x.thumbnail, label: [x.creator, String(x.license || "").toUpperCase()].filter(Boolean).join(", "),
-          get: async () => (await fpFetch(x.url)) || fpFetch(x.thumbnail) }));
-        if (!list.length) { say("No photos found. Try other words."); return; }
-        out.innerHTML = ""; group(out, "", list, "wide");
-      } catch (e) { if (mine === run) say("That search didn’t answer. Try again in a moment."); }
+      await loadPhotos(mine, word);
     }
   }
   function webGo(){

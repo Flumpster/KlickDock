@@ -1518,6 +1518,7 @@ button:not(:disabled):active, [role="button"]:active { background-image: linear-
 .fp-bar .btn { flex: none; padding: 0 14px; }
 .fp-out { margin-top: 10px; }
 .fp-say { margin: 14px 2px; }
+.fp-more { text-align: center; }
 .fp-h { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 10px 0 6px; }
 .fp-grid { display: grid; gap: 8px; }
 .fp-grid.small { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); }
