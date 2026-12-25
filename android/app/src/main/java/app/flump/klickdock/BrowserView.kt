@@ -5488,6 +5488,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         }
         bhead.setOnClickListener(toggleStats)
         bshow.setOnClickListener(toggleStats)
+        val statRows = ArrayList<View>()
         fun row(label: String, value: String, dot: Int) {
             val r = LinearLayout(ctx)
             r.orientation = LinearLayout.HORIZONTAL
@@ -5497,7 +5498,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             r.addView(dv, LinearLayout.LayoutParams(dp(9), dp(9)).also { it.rightMargin = dp(10) })
             r.addView(text(label, 15f, inkC), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             r.addView(text(value, 15f, mutedC, true))
-            blockedBox.addView(r)
+            statRows.add(r)
         }
         row("On this page", t.blocked.toString(), mutedC)
         cats.forEach { row(it.first, it.second.toString(), it.third) }
@@ -5512,6 +5513,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val sideways = act.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val cols = if (winDp >= 560 || sideways) 2 else 1
         val wide = cols > 1
+        // the blocked counts sit two to a line on wide screens, so the whole panel still fits with the stats open
+        statRows.chunked(cols).forEach { pair ->
+            val line = LinearLayout(ctx); line.orientation = LinearLayout.HORIZONTAL
+            pair.forEachIndexed { c, v ->
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                if (c > 0) lp.leftMargin = dp(12)
+                if (c < cols - 1) lp.rightMargin = dp(12)
+                line.addView(v, lp)
+            }
+            blockedBox.addView(line)
+        }
         val items = ArrayList<View>()   // the protection settings, laid out in two columns on wide screens so nothing needs scrolling
         // more room between the settings on tablets, phones stay tight so they scroll less
         val air = if (winDp >= 600) 10 else 7
@@ -5610,17 +5622,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
         outer.setPadding(0, 0, 0, dp(16) + navH())
-        // on tablets the panel is as tall as the filters window, with the buttons at the bottom. Phones fit the contents
+        // on tablets the panel is at least as tall as the filters window, and still grows when the stats are opened
         val dmP = resources.displayMetrics
         val tall = if (maxOf(dmP.widthPixels, 1) / dmP.density >= 600) filtersHeight() else ViewGroup.LayoutParams.WRAP_CONTENT
         if (tall > 0) outer.minimumHeight = tall
-        outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (tall > 0) 0 else ViewGroup.LayoutParams.WRAP_CONTENT, if (tall > 0) 1f else 0f))
+        outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         AlertDialog.Builder(ctx).setView(outer)
             .create().also {
                 dl = it
                 shieldDlg = it
                 it.show(); themeDialog(it)
-                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, tall); slideIn(it.window); it.window?.decorView?.post { val h = it.window?.decorView?.height ?: 0; if (h > 0) { panelH = h; panelHKey = screenKey() } } }
+                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window); it.window?.decorView?.post { val h = it.window?.decorView?.height ?: 0; if (h > 0) { panelH = h; panelHKey = screenKey() } } }
                 // the columns depend on the screen shape, so a rotation builds the panel again
                 val sz = { if (flashFn == null) { resizers.clear(); it.window?.setWindowAnimations(0); it.dismiss(); showShield(t) } }
                 resizers.add(sz)
