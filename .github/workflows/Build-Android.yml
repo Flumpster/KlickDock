@@ -117,9 +117,9 @@ jobs:
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             if [[ "$GITHUB_REF" == refs/heads/release ]]; then
               # a draft until the files are on it, so nothing half made is ever offered
-              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "KlickDock $TAG" --notes-file .github/release/notes.md
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file .github/release/notes.md
             else
-              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "KlickDock $TAG" --generate-notes || true
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes || true
             fi
           fi
           (cd dist && sha256sum * > "../SHA256SUMS-android.txt")
