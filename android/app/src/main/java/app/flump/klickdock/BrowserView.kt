@@ -4587,7 +4587,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         fx(back, 20)
         back.setOnClickListener { dlg.dismiss() }
         head.addView(back, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = dp(4) })
-        head.addView(txt(ctx, "\uD83D\uDEE1\uFE0F", 26f, inkC))
+        val shield = txt(ctx, "\uD83D\uDEE1\uFE0F", 26f, inkC)
+        head.addView(shield)
+        // the shield and the back arrow sit level with the title, not between the two lines
+        shield.translationY = -dp(8).toFloat(); back.translationY = -dp(8).toFloat()
         val tcol = LinearLayout(ctx); tcol.orientation = LinearLayout.VERTICAL
         tcol.setPadding(dp(12), 0, dp(8), 0)
         val title = txt(ctx, "", 19f, inkC, true)
@@ -5517,7 +5520,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         // on tablets the Protection part sits lower to use the height, and moves back up while the stats are open
         val sec = text("PROTECTION", 11f, mutedC)
         sec.letterSpacing = 0.08f
-        fun secPad(open: Boolean) = sec.setPadding(0, dp(if (roomy && !open) 20 else 16), 0, dp(if (roomy) 8 else 2))
+        var secTop = if (roomy) 20 else 16
+        var secBottom = if (roomy) 8 else 2
+        fun secPad(open: Boolean) = sec.setPadding(0, dp(if (open) 16 else secTop), 0, dp(secBottom))
         secPad(false)
         val toggleStats = View.OnClickListener {
             val open = blockedBox.visibility != View.VISIBLE
@@ -5639,7 +5644,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         box.addView(note)
         // the list runs down behind the buttons and fades out, gone by the bottom of the Done button, like the filters window
         note.setPadding(0, dp(if (roomy) air + 7 else air + 3), 0, dp(8))
-        box.setPadding(dp(24), dp(20), dp(24), dp(44))
+        box.setPadding(dp(24), dp(14), dp(24), dp(44))
         val sc = android.widget.ScrollView(ctx)
         sc.isVerticalScrollBarEnabled = false
         sc.isVerticalFadingEdgeEnabled = true
@@ -5664,6 +5669,25 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val tall = if (maxOf(dmP.widthPixels, 1) / dmP.density >= 600) filtersHeight() else ViewGroup.LayoutParams.WRAP_CONTENT
         if (tall > 0) outer.minimumHeight = tall
         outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // a minimum alone lets the content push this panel past the filters window, so spacing is taken back until they match
+        if (tall > 0) {
+            val across = View.MeasureSpec.makeMeasureSpec(dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
+            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > tall }
+            var gap = air
+            var noteTop = air + 7
+            var foot = 44
+            while (over()) {
+                if (secTop > 12) secTop -= 2
+                else if (noteTop > gap + 3) noteTop -= 2
+                else if (secBottom > 4) secBottom -= 2
+                else if (gap > 7) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
+                else if (foot > 32) foot -= 4
+                else break
+                secPad(false)
+                note.setPadding(0, dp(noteTop), 0, dp(8))
+                box.setPadding(dp(24), dp(14), dp(24), dp(foot))
+            }
+        }
         AlertDialog.Builder(ctx).setView(outer)
             .create().also {
                 dl = it
