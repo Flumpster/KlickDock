@@ -5226,12 +5226,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun statsView(ctx: Context): View {
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
-        outer.setPadding(dp(20), dp(14), dp(20), dp(24))
+        outer.setPadding(dp(20), dp(12), dp(20), dp(24))
         var range = 0       // 0 = 24 hours, 1 = 7 days
         var listMode = 0    // 0 = most blocked, 1 = most requested
         val segRow = LinearLayout(ctx); segRow.orientation = LinearLayout.HORIZONTAL
         val body = LinearLayout(ctx); body.orientation = LinearLayout.VERTICAL
-        outer.addView(segRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
+        outer.addView(segRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(12) })
         outer.addView(body)
         fun num(n: Long) = String.format("%,d", n)
         fun draw() {
@@ -5383,10 +5383,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val head = LinearLayout(ctx)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        val ic = text("\uD83D\uDEE1\uFE0F", 22f, inkC)
+        val ic = text("\uD83D\uDEE1\uFE0F", 26f, inkC)
         head.addView(ic)
-        val ht = text(if (on) "Shield is on" else "Shield is off", 18f, inkC, true)
-        ht.setPadding(dp(10), 0, 0, 0)
+        val ht = text(if (on) "Shield is on" else "Shield is off", 19f, inkC, true)
+        ht.setPadding(dp(12), 0, 0, 0)
         head.addView(ht, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // the switch that turns ad blocking on and off. Only the title and the status line change, so the panel is not drawn again.
         val mainSw = Switch(ctx)
@@ -5401,10 +5401,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         showState(on)
         head.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
         head.addView(mainSw)
-        box.addView(head)
+        // lowered so "AD BLOCKING" starts level with the title, as in the filters window. Nothing below moves
+        swLbl.translationY = dp(8).toFloat(); mainSw.translationY = dp(8).toFloat()
+        head.clipChildren = false; box.clipChildren = false
+        box.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(4) })
         val since = Shield.since()
-        if (since.isNotEmpty()) { val sn = text("Counting since $since", 12f, mutedC); sn.setPadding(0, dp(4), 0, 0); box.addView(sn) }
-        val st = text(AdBlock.status(), 12f, mutedC); st.setPadding(0, dp(2), 0, 0)
+        if (since.isNotEmpty()) { val sn = text("Counting since $since", 12.5f, mutedC); sn.setPadding(0, dp(4), 0, 0); box.addView(sn) }
+        val st = text(AdBlock.status(), 12.5f, mutedC); st.setPadding(0, dp(2), 0, 0)
         st.visibility = if (on) View.VISIBLE else View.INVISIBLE
         box.addView(st)
         var syncing = false
@@ -5510,11 +5513,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val cols = if (winDp >= 560 || sideways) 2 else 1
         val wide = cols > 1
         val items = ArrayList<View>()   // the protection settings, laid out in two columns on wide screens so nothing needs scrolling
+        // more room between the settings on tablets, phones stay tight so they scroll less
+        val air = if (winDp >= 600) 10 else 7
         fun toggle(label: String, caption: String, isOn: Boolean, change: (Boolean) -> Unit) {
             val r = LinearLayout(ctx)
             r.orientation = LinearLayout.HORIZONTAL
             r.gravity = Gravity.CENTER_VERTICAL
-            r.setPadding(0, dp(7), 0, dp(7))
+            r.setPadding(0, dp(air), 0, dp(air))
             val col = LinearLayout(ctx); col.orientation = LinearLayout.VERTICAL
             col.addView(text(label, 15f, inkC))
             col.addView(text(caption, 12f, mutedC))
@@ -5537,11 +5542,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         toggle("Warn about dangerous sites", "Android safe browsing", Shield.safeOn) { Shield.safeOn = it; applyShield() }
         fun choice(label: String, caption: String, cur: String, change: (String) -> Unit) {
             val col = LinearLayout(ctx); col.orientation = LinearLayout.VERTICAL
-            col.setPadding(0, dp(7), 0, dp(7))
+            col.setPadding(0, dp(air), 0, dp(air))
             col.addView(text(label, 15f, inkC))
             col.addView(text(caption, 12f, mutedC))
             val seg = LinearLayout(ctx); seg.orientation = LinearLayout.HORIZONTAL
-            seg.setPadding(0, dp(8), 0, 0)
+            seg.setPadding(0, dp(12), 0, 0)
             val opts = listOf("ask" to "Ask", "always" to "Always", "off" to "Off")
             val views = ArrayList<TextView>()
             fun paint(sel: String) {
@@ -5582,9 +5587,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             }
         } else items.forEach { box.addView(it) }
         val note = text("Fingerprinting and cookie changes apply to pages you open next.", 12f, mutedC)
-        note.setPadding(0, dp(10), 0, dp(8)); box.addView(note)
+        box.addView(note)
         // the list runs down behind the buttons and fades out, gone by the bottom of the Done button, like the filters window
-        note.setPadding(0, dp(10), 0, dp(8))
+        note.setPadding(0, dp(air + 3), 0, dp(8))
         box.setPadding(dp(24), dp(20), dp(24), dp(44))
         val sc = android.widget.ScrollView(ctx)
         sc.isVerticalScrollBarEnabled = false
@@ -5605,13 +5610,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
         outer.setPadding(0, 0, 0, dp(16) + navH())
-        outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // on tablets the panel is as tall as the filters window, with the buttons at the bottom. Phones fit the contents
+        val dmP = resources.displayMetrics
+        val tall = if (maxOf(dmP.widthPixels, 1) / dmP.density >= 600) filtersHeight() else ViewGroup.LayoutParams.WRAP_CONTENT
+        if (tall > 0) outer.minimumHeight = tall
+        outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, if (tall > 0) 0 else ViewGroup.LayoutParams.WRAP_CONTENT, if (tall > 0) 1f else 0f))
         AlertDialog.Builder(ctx).setView(outer)
             .create().also {
                 dl = it
                 shieldDlg = it
                 it.show(); themeDialog(it)
-                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window); it.window?.decorView?.post { val h = it.window?.decorView?.height ?: 0; if (h > 0) { panelH = h; panelHKey = screenKey() } } }
+                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, tall); slideIn(it.window); it.window?.decorView?.post { val h = it.window?.decorView?.height ?: 0; if (h > 0) { panelH = h; panelHKey = screenKey() } } }
                 // the columns depend on the screen shape, so a rotation builds the panel again
                 val sz = { if (flashFn == null) { resizers.clear(); it.window?.setWindowAnimations(0); it.dismiss(); showShield(t) } }
                 resizers.add(sz)
