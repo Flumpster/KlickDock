@@ -5437,26 +5437,60 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         hero.gravity = Gravity.TOP
         hero.setPadding(0, dp(16), 0, dp(4))
         val numCol = LinearLayout(ctx); numCol.orientation = LinearLayout.VERTICAL
-        numCol.addView(text(Shield.week().toString(), 44f, accent, true))
-        numCol.addView(text("blocked this week", 14f, mutedC))
+        val roomy = act.resources.displayMetrics.let { it.widthPixels / it.density >= 600 }
+        val big = text(Shield.week().toString(), 44f, accent, true)
+        val under = text("blocked this week", 14f, mutedC)
+        numCol.addView(big)
+        numCol.addView(under)
+        // how much of the week's traffic that was, worded like the Statistics tab
+        val wk = QueryLog.stats(24 * 7)
+        val share = if (wk.total > 0) text("of " + String.format("%,d", wk.total) + " requests  \u00B7  " + String.format("%.1f%%", wk.blocked * 100.0 / wk.total), 12.5f, mutedC) else null
+        if (share != null) numCol.addView(share)
         hero.addView(numCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val d = Shield.days()
         val mx = (d.maxOrNull() ?: 0L).coerceAtLeast(1L)
         val bars = LinearLayout(ctx)
         bars.orientation = LinearLayout.HORIZONTAL
         bars.gravity = Gravity.BOTTOM
+        // on tablets the graph is wide with day names. The tallest bar stops level with the top of the number
+        // and the names sit level with the last line under it
+        var barTop = 0
+        var barBox = dp(48)
+        var names: LinearLayout? = null
+        if (roomy) {
+            fun tall(v: TextView): Int { v.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); return v.measuredHeight }
+            val digits = android.graphics.Rect()
+            val bigH = tall(big)
+            big.paint.getTextBounds("0", 0, 1, digits)
+            barTop = big.baseline + digits.top
+            val underH = tall(under)
+            val lineMid = if (share != null) bigH + underH + tall(share) / 2 else bigH + underH / 2
+            val row = LinearLayout(ctx); row.orientation = LinearLayout.HORIZONTAL
+            val dayName = java.text.SimpleDateFormat("EEE", java.util.Locale.UK)
+            var nameH = 0
+            for (k in 0..6) {
+                val cal = java.util.Calendar.getInstance(); cal.add(java.util.Calendar.DAY_OF_YEAR, k - 6)
+                val n = text(dayName.format(cal.time), 12.5f, mutedC)
+                n.gravity = Gravity.CENTER_HORIZONTAL; n.maxLines = 1
+                nameH = tall(n)
+                row.addView(n, LinearLayout.LayoutParams(dp(32), ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
+            }
+            names = row
+            barBox = (lineMid - nameH / 2 - barTop).coerceAtLeast(dp(48))
+        }
         for (k in 0..6) {
-            val h = dp(6) + ((d[k].toFloat() / mx) * dp(36)).toInt()
+            val h = dp(6) + ((d[k].toFloat() / mx) * (if (roomy) barBox - dp(6) else dp(36))).toInt()
             val bar = View(ctx)
             bar.background = rounded(if (k == 6) accent else lineC, 2)
-            bars.addView(bar, LinearLayout.LayoutParams(dp(8), h).also { it.leftMargin = dp(4) })
+            bars.addView(bar, LinearLayout.LayoutParams(dp(if (roomy) 32 else 8), h).also { it.leftMargin = dp(if (roomy) 8 else 4) })
         }
         // the graph sits level with the big number and Show stats level with the line under it
         val bshow = text("Show stats  ▾", 13f, accent, true)
         val rightCol = LinearLayout(ctx); rightCol.orientation = LinearLayout.VERTICAL; rightCol.gravity = Gravity.END
-        rightCol.addView(bars, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).also { it.gravity = Gravity.END })
+        rightCol.addView(bars, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, barBox).also { it.gravity = Gravity.END; it.topMargin = barTop })
+        names?.let { rightCol.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { p -> p.gravity = Gravity.END }) }
         bshow.gravity = Gravity.END; bshow.setPadding(dp(8), dp(4), 0, dp(4))
-        rightCol.addView(bshow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.END; it.topMargin = dp(10) })
+        rightCol.addView(bshow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.END; it.topMargin = dp(if (roomy) 4 else 10) })
         hero.addView(rightCol)
         box.addView(hero)
         // what was blocked, each with its own colour dot
@@ -5480,10 +5514,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         blockedBox.orientation = LinearLayout.VERTICAL
         blockedBox.visibility = View.GONE
         box.addView(blockedBox)
+        // on tablets the Protection part sits lower to use the height, and moves back up while the stats are open
+        val sec = text("PROTECTION", 11f, mutedC)
+        sec.letterSpacing = 0.08f
+        fun secPad(open: Boolean) = sec.setPadding(0, dp(if (roomy && !open) 20 else 16), 0, dp(if (roomy) 8 else 2))
+        secPad(false)
         val toggleStats = View.OnClickListener {
             val open = blockedBox.visibility != View.VISIBLE
             blockedBox.visibility = if (open) View.VISIBLE else View.GONE
             bhead.visibility = blockedBox.visibility
+            secPad(open)
             bshow.text = if (open) "Hide stats  ▴" else "Show stats  ▾"
         }
         bhead.setOnClickListener(toggleStats)
@@ -5502,9 +5542,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         }
         row("On this page", t.blocked.toString(), mutedC)
         cats.forEach { row(it.first, it.second.toString(), it.third) }
-        val sec = text("PROTECTION", 11f, mutedC)
-        sec.letterSpacing = 0.08f
-        sec.setPadding(0, dp(16), 0, dp(2))
         box.addView(sec)
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         // columns for the protection settings: read the real window size, and treat any sideways screen as wide
@@ -5601,7 +5638,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val note = text("Fingerprinting and cookie changes apply to pages you open next.", 12f, mutedC)
         box.addView(note)
         // the list runs down behind the buttons and fades out, gone by the bottom of the Done button, like the filters window
-        note.setPadding(0, dp(air + 3), 0, dp(8))
+        note.setPadding(0, dp(if (roomy) air + 7 else air + 3), 0, dp(8))
         box.setPadding(dp(24), dp(20), dp(24), dp(44))
         val sc = android.widget.ScrollView(ctx)
         sc.isVerticalScrollBarEnabled = false
