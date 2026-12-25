@@ -94,7 +94,7 @@ function viewTitle(){
 function layoutKey(){ return view.t === "vault" ? "vault:" + (query ? "search" : VAULT.tab) : query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t; }
 // "vault" alone is the one choice all password lists used to share, still the start for any not yet picked
 function layoutMode(){ const k = layoutKey(), v = db.settings.views || {}; return v[k] || (k.startsWith("vault:") && v.vault) || (k === "recent" ? "list" : db.settings.view); }
-function setLayout(mode){ db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
+function setLayout(mode){ if (mode !== layoutMode()) kzForget(layoutKey()); db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
 function setView(t, id){
   const came = view.t;
   view = { t, id: id || "" };
@@ -321,6 +321,7 @@ function backToSpot(spot){
 }
 function renderMain(){
   if (held()) return;
+  kzApply();   // each section has its own pinched size
   if (view.t === "vault") { renderVaultMain(); return; }
   if (view.t === "trash" && !query) { renderTrash(); return; }
   const list = visibleLinks();
@@ -552,7 +553,7 @@ function clipDismiss(){ clipSeen = clipOffer; lsSet("kd.clipSeen", clipSeen); cl
 let pressT = 0, pressId = "", pressX = 0, pressY = 0, swallow = false;
 function bindList(){
   const c = $("content");
-  initReorder(); initFolderReorder();
+  initReorder(); initFolderReorder(); initPinch();
   c.addEventListener("click", e => {
     if (swallow) { swallow = false; return; }
     const tb = e.target.closest("[data-tact]"); if (tb) { trashAct(tb.dataset.tact, tb.dataset.tid); return; }
@@ -783,6 +784,107 @@ function initFolderReorder(){
     dragEnd = done;
     place();
   });
+}
+// Pinching grows or shrinks the cards or launcher icons under your fingers, packed from the left. One that no longer fits glides to the next line.
+// Each section keeps the size it was left at, on this device. Picking another view puts it back to normal.
+let kzSize = {};   // by layoutKey(): { cards, grid }
+function kzStore(){ try { localStorage.setItem("kdzoom", JSON.stringify(kzSize)); } catch (e) {} }
+function kzForget(key){ delete kzSize[key]; kzStore(); }
+function kzApply(){
+  const r = document.documentElement.style, set = (k, v) => v ? r.setProperty(k, v) : r.removeProperty(k);
+  const own = kzSize[layoutKey()] || {};
+  set("--kz-card", own.cards && own.cards + "px");
+  // a pinched launcher keeps its slots at that width, packed from the left, with the icon in step
+  set("--kz-tile", own.grid && own.grid + "px"); set("--kz-tile-max", own.grid && own.grid + "px"); set("--kz-tk", own.grid && kzTk(own.grid));
+}
+function kzTk(width){ return Math.min(1.75, Math.max(0.78, width / 98)).toFixed(3); }
+function kzGrid(){ return document.querySelector("#content #items.cards, #content #items.grid-tiles") || document.querySelector("#content .cards"); }
+// what a pinch is working on: the grid, how wide a card is now, and the narrowest and widest it can go
+function kzBegin(){
+  const grid = kzGrid(); if (!grid) return null;
+  const tiles = grid.classList.contains("grid-tiles"), cs = getComputedStyle(grid), gap = parseFloat(cs.columnGap) || 0, w = grid.clientWidth;
+  const cols = cs.gridTemplateColumns.split(" "), start = parseFloat(cols[0]) || 100;
+  // the limits are sizes that fill a line exactly, so letting go at either end leaves them where they are
+  const fill = n => Math.floor((w - gap * (n - 1)) / n) - 1;
+  const most = Math.max(1, Math.floor((w + gap) / ((tiles ? 76 : 130) + gap)));
+  const least = Math.min(most, tiles ? Math.ceil((w + gap) / (200 + gap)) : (w > 500 ? 2 : 1));
+  const narrowest = tiles ? 76 : fill(most), widest = tiles ? 170 : fill(least);   // icons stay at whatever size they are left at
+  return { key: layoutKey(), grid, tiles, gap, w, start, widest, narrowest, size: start, row: cols.length };
+}
+const kzRow = (k, size) => Math.max(1, Math.floor((k.w + k.gap) / (size + k.gap)));
+// gives every card this width. When that changes how many fit on a line, the ones that have to move glide there
+function kzResize(k, size){
+  const row = kzRow(k, size), moved = row !== k.row, box = $("content").getBoundingClientRect();
+  const seen = el => { const r = el.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom ? r : null; };
+  // the card at the top stays at the top, so the list doesn't run away while things above it grow
+  const all = [...document.querySelectorAll("#content [data-id]")];
+  const held = all.find(el => { const r = seen(el); return r && r.top >= box.top - 4; }), top = held && held.getBoundingClientRect().top;
+  const was = new Map();
+  if (moved) [...k.grid.children].forEach(el => { const r = seen(el); if (r) was.set(el, r); });
+  k.size = size; k.row = row;
+  k.grid.style.gridTemplateColumns = "repeat(auto-fill, " + size + "px)";
+  if (k.tiles) k.grid.style.setProperty("--kz-tk", kzTk(size));   // pinned keeps its own size
+  if (held && $("content").scrollTop > 0) $("content").scrollBy({ top: held.getBoundingClientRect().top - top, behavior: "instant" });
+  if (!was.size || !document.body.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  was.forEach((from, el) => {
+    el.getAnimations().forEach(a => { if (a.id === "kz") a.cancel(); });
+    const to = el.getBoundingClientRect(), dx = from.left - to.left, dy = from.top - to.top;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) el.animate([{ transform: "translate(" + dx + "px," + dy + "px)" }, { transform: "none" }], { duration: 230, easing: "cubic-bezier(.25,.8,.25,1)", id: "kz" });
+  });
+}
+// the fingers are up: the cards ease to the size that fills the line, and that is what is kept
+function kzSettle(k, done){
+  const most = kzRow(k, k.narrowest), least = Math.min(most, kzRow(k, k.widest));
+  const n = Math.min(most, Math.max(least, Math.round((k.w + k.gap) / (k.size + k.gap))));
+  const from = k.size, end = k.tiles ? Math.round(from) : Math.floor((k.w - k.gap * (n - 1)) / n) - 1, began = performance.now();
+  const step = now => {
+    const t = Math.min(1, Math.max(0, (now - began) / 180)), size = from + (end - from) * (1 - Math.pow(1 - t, 3));
+    if (!k.grid.isConnected) { done(); return; }
+    kzResize(k, size);
+    if (t < 1) { requestAnimationFrame(step); return; }
+    (kzSize[k.key] = kzSize[k.key] || {})[k.tiles ? "grid" : "cards"] = end;
+    k.grid.style.gridTemplateColumns = "";
+    k.grid.style.removeProperty("--kz-tk");
+    kzApply();
+    kzStore();
+    done();
+  };
+  requestAnimationFrame(step);
+}
+function initPinch(){
+  try { kzSize = JSON.parse(localStorage.getItem("kdzoom")) || {}; } catch (e) {}
+  kzApply();
+  const c = $("content");
+  let pin = null, two = false, settling = false, ended = 0;
+  const apart = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const draw = () => { if (!pin) return; pin.raf = 0; if (pin.k.grid.isConnected) kzResize(pin.k, pin.want); };
+  const lift = e => {
+    // only the lift that ends a pinch holds taps back. An ordinary tap must go through
+    if (two) { ended = Date.now(); if (!e.touches.length) two = false; }
+    if (!pin || e.touches.length >= 2) return;
+    const p = pin; pin = null; settling = true;
+    cancelAnimationFrame(p.raf);
+    kzSettle(p.k, () => { settling = false; c.style.overflowAnchor = ""; });
+  };
+  c.addEventListener("touchstart", e => {
+    if (e.touches.length === 1) two = false;   // a fresh touch is never part of the last pinch
+    if (e.touches.length !== 2 || reordering || settling || pin) return;
+    const k = kzBegin(); if (!k) return;
+    e.preventDefault();
+    c.dispatchEvent(new PointerEvent("pointercancel"));   // two fingers are never a long press
+    c.style.overflowAnchor = "none";
+    pin = { k, from: apart(e.touches) || 1, want: k.start, raf: 0 };
+    two = true;
+  }, { passive: false });
+  c.addEventListener("touchmove", e => {
+    if (!pin || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();   // or the list scrolls under the pinch
+    pin.want = Math.min(pin.k.widest, Math.max(pin.k.narrowest, pin.k.start * apart(e.touches) / pin.from));
+    if (!pin.raf) pin.raf = requestAnimationFrame(draw);
+  }, { passive: false });
+  c.addEventListener("touchend", lift, { passive: true });
+  c.addEventListener("touchcancel", lift, { passive: true });
+  c.addEventListener("click", e => { if (Date.now() - ended < 350) { e.stopPropagation(); e.preventDefault(); } }, true);   // nor a tap that opens a link
 }
 function initReorder(){
   const c = $("content");

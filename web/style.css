@@ -135,12 +135,17 @@ body.selecting #toasts { bottom: 74px; }
 .tile .more svg { width: 16px; height: 16px; }
 .tile.sel { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .tile.sel .ic { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-.grid-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 6px; }
+.grid-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--kz-tile, 98px), 100%), var(--kz-tile-max, 1fr))); gap: 6px; }
+.grid-tiles .tile .ic { width: calc(52px * var(--kz-tk, 1)); height: calc(52px * var(--kz-tk, 1)); }
+.grid-tiles .tile .ic img { width: calc(30px * var(--kz-tk, 1)); height: calc(30px * var(--kz-tk, 1)); }
 .grid-tiles .tile { width: auto; }
+.grid-tiles .tile .nm { max-width: calc(84px * var(--kz-tk, 1)); }
 @media (hover: hover) { .tile:hover { background: var(--surface); } }
 
 /* ---------- cards ---------- */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 14px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--kz-card, 236px), 100%), 1fr)); gap: 14px; }
+/* two fingers change the size of the cards, never the whole page */
+html, body { touch-action: pan-x pan-y; }
 .card { position: relative; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; }
 @media (hover: hover) { .card:hover { border-color: var(--faint); } }
 .card.sel { border-color: var(--accent); }
@@ -330,7 +335,7 @@ textarea.field { min-height: 84px; resize: vertical; }
   #top { padding: 8px 8px; gap: 4px; }
   .search { margin-left: 2px; height: 40px; }
   #content { padding: 0 12px 110px; }
-  .cards { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  .cards { grid-template-columns: repeat(auto-fill, minmax(min(var(--kz-card, 160px), 100%), 1fr)); gap: 10px; }
   .head h1 { font-size: 22px; }
   .ph span { font-size: 34px; }
   #fab { right: 14px; bottom: 16px; }

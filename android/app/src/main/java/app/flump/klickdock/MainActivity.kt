@@ -109,6 +109,7 @@ class MainActivity : Activity() {
         web.isHorizontalScrollBarEnabled = false
         web.setBackgroundColor(startC)
         val s = web.settings
+        s.setSupportZoom(false)   // pinching resizes the cards, the page handles that itself
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
         s.mediaPlaybackRequiresUserGesture = false   // the launch jingle plays without a tap
