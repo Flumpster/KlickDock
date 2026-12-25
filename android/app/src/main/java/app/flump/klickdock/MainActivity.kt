@@ -1287,6 +1287,12 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun pageReportOn(): Boolean = getSharedPreferences("kd_native", 0).getBoolean("pagereport", true)
+
+        @JavascriptInterface
+        fun setPageReport(on: Boolean) { getSharedPreferences("kd_native", 0).edit().putBoolean("pagereport", on).apply() }
+
+        @JavascriptInterface
         fun showTouches(): Boolean = getSharedPreferences("kd_native", 0).getBoolean("showtouch", false)
 
         @JavascriptInterface

@@ -3710,7 +3710,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         items.add(MItem("Banking mode", bank, ph.isNotEmpty() && url.startsWith("https"), icon = R.drawable.ic_lock) { setBank(t, ph, !bank); act.toast(if (bank) "Banking mode off" else "Banking mode on for " + bankKey(ph)) })
         // stays in the menu with Shield off, which is when a page often needs looking at
-        if (devMode && !bank) items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
+        if (devMode && !bank && act.getSharedPreferences("kd_native", 0).getBoolean("pagereport", true)) items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
         items.add(MItem("# View") { })
         items.add(MItem("Desktop site", t.desktop, icon = R.drawable.ic_menu_desktop) {
             t.desktop = !t.desktop

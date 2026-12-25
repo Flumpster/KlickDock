@@ -60,7 +60,7 @@ function settingsDialog(start){
     ["browser", "Browser", "Shield and desktop sites", IC.globe, browser],
     ["priv", "Private folder", "Show it, its pins and when it locks", IC.lock, priv],
     ["data", "Your data", "Backup, clearing and passwords", IC.download, data],
-    ["dev", "Developer", "Testing tools", IC.alert, dvOn() && SHOW_NAT ? toggleHtml("dv-touch", "Show touches", "Draws where your fingers are and where they’ve been, for screen recordings.", nat("showTouches") === true) : ""]
+    ["dev", "Developer options", "Testing tools", IC.alert, dvOn() && SHOW_NAT ? toggleHtml("dv-touch", "Show touches", "Draws where your fingers are and where they’ve been, for screen recordings.", nat("showTouches") === true) + toggleHtml("dv-report", "Page report", "Adds Page report to a browser tab’s menu.", nat("pageReportOn") !== false) : ""]
   ].filter(x => x[4]);
   const html = '<div class="kset"><div class="kset-nav">' +
     secs.map(([k, n, d, ic]) => '<button type="button" class="kset-item" data-kset="' + k + '">' + ic + '<span><b>' + n + '</b><i>' + d + '</i></span>' + VIC.chev + '</button>').join("") +
@@ -91,7 +91,10 @@ function settingsDialog(start){
   bindToggle(m.body, "sSplashSound", on => { s.splashSound = on; persist(); });
   bindToggle(m.body, "sPinIcons", on => { s.pinCards = !on; persist(); render(); });
   if (SHOW_NAT) {
-    if (dvOn()) bindToggle(m.body, "dv-touch", on => nat("setShowTouches", on));
+    if (dvOn()) {
+      bindToggle(m.body, "dv-touch", on => nat("setShowTouches", on));
+      bindToggle(m.body, "dv-report", on => nat("setPageReport", on));
+    }
     bindToggle(m.body, "sChooser", on => { s.chooser = on; persist(); nat("setChooser", on); });
     bindToggle(m.body, "sDesktop", on => { s.desktop = on; persist(); pushEngine(); });
     bindToggle(m.body, "sAdblock", on => { s.adblock = on; persist(); nat("setAdblock", on); });
