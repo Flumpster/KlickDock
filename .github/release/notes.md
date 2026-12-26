@@ -1,15 +1,19 @@
 ## What's new
 
-### Browser
-- Holding a link or a picture shows a menu with icons, like the other menus
-- The private button now uses the same icon as the menus
-- Leaving private mode no longer flashes the private page or the button
-- In full screen the app stays put when the share sheet opens and closes, and the share button no longer flashes
-- Tabs from the same site show the same icon on the dark theme
-- No more light bar at the top when swiping up after changing theme
+### Passwords
+- Saved logins go by your bookmark name, with the username and web address underneath
+- The list under a sign-in box no longer judders when you scroll
+- The password generator is clearer, with bold text and coloured numbers and symbols
+- The generator no longer changes size or moves its buttons when you switch between types
 
 ### Library
-- Pinching to resize fills the line properly, without gaps, springing or a flash when you let go
-- The ⋮ buttons stay on the corner, shrink a little on small icons and cards, and are no longer cut off
-- Holding the tabs button shows a proper picture beside a new tab
-- Dark icons are easier to see in the Icon box when editing a link
+- The picture editor has an advanced view with text, shapes, drawing and stickers, and the basic one fits on short screens
+- Tags can be renamed, merged and deleted
+- Selected links can lose a tag or go on the reading list
+- Search ignores accents and Recently opened can be cleared
+- Dragging cards to reorder them is smoother, without the dashed box jumping back
+- Edit link slides smoothly out of the way for the photo picker and picture editor
+
+### Browser
+- A new downloads list, a text size choice and tab search on phones
+- Pages no longer jump in size while they load
