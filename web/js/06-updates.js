@@ -143,16 +143,17 @@ function dvBind(box){
   };
 }
 function aboutSection(box){
-  box.innerHTML = '<div class="aboutCard"><div class="aboutHead">' + LOGO + '<div class="aboutName"><b>KlickDock</b><span>' + esc(appVersion ? "Version " + appVersion : "Version unknown") + '</span></div><button class="dv-switch" id="dvSwitch" role="switch" hidden><span>Developer mode</span><i class="toggle"></i></button></div><div class="aboutUpd"><span id="verMsg">' + esc(updateNote()) + '</span><div class="aboutBtns"><button class="btn sm" id="verCheck">Check for updates</button><button class="btn sm pri" id="verGet"' + (latestRel ? "" : " hidden") + '>Update</button></div></div></div>' +
+  box.innerHTML = '<div class="aboutCard"><div class="aboutHead">' + LOGO + '<div class="aboutName"><b>KlickDock</b><span>' + esc(appVersion ? "Version " + appVersion : "Version unknown") + '</span></div><button class="dv-switch" id="dvSwitch" role="switch" hidden><span>Developer mode</span><i class="toggle"></i></button></div><div class="aboutUpd"><span id="verMsg">' + esc(updateNote()) + '</span><div class="aboutBtns"><button class="btn sm" id="verCheck">Check for updates</button><button class="btn sm pri" id="verGet"' + (latestRel ? "" : " hidden") + '>Update</button><span class="ab-when" id="abWhen" hidden></span></div></div></div>' +
     '<button class="btn" id="aboutTour" style="width:100%;margin-top:12px;justify-content:center;gap:8px">' + IC.star + 'Welcome tour</button>' +
     '<p class="muted" style="font-size:13px;margin:14px 2px 0">Made by Flump. Your links stay on this device unless you turn on sync. No ads, no tracking. <button type="button" class="ab-link ab-quiet" id="abCredits">Credits</button></p>';
   box.querySelector("#abCredits").onclick = showCredits;
   const msg = box.querySelector("#verMsg"), chk = box.querySelector("#verCheck"), get = box.querySelector("#verGet");
   get.onclick = () => { if (latestRel) runUpdate(latestRel); };
+  const when = box.querySelector("#abWhen");
   dvBind(box);
   box.querySelector("#aboutTour").onclick = () => { closeTopModal(); startIntro(); };
   chk.onclick = async () => {
-    msg.textContent = "Checking…"; chk.disabled = true;
+    msg.textContent = "Checking…"; chk.disabled = true; when.hidden = true;
     try {
       let test = dvOn() && appVersion ? await newerTest() : null, full = null;
       if (test) { try { full = await fetchLatest(); } catch (e) {} if (full && releaseWins(full, test)) test = null; }
@@ -161,11 +162,16 @@ function aboutSection(box){
       else if (rel.none) msg.textContent = "No release has been published yet.";
       else if (!appVersion) { latestRel = rel; msg.textContent = "The newest release is " + rel.tag + "."; get.hidden = false; }
       else if (isNewer(rel.version, appVersion)) { if (canSelfUpdate() && !hasApk(rel)) { msg.textContent = "Version " + rel.version + " is being built. Try again in a few minutes."; } else { latestRel = rel; msg.textContent = "Version " + rel.version + " is available."; get.hidden = false; } }
-      else msg.textContent = "You’re up to date.";
+      else { msg.textContent = "You’re up to date."; when.textContent = "Last checked " + checkedText(now()); when.hidden = false; }
     } catch (e) { msg.textContent = "Couldn’t reach GitHub. Check your internet connection and try again."; }
     chk.disabled = false;
   };
   chk.click();   // a quick check as soon as About opens
+}
+// "today at 23:12", for the About page
+function checkedText(t){
+  const d = new Date(t), two = n => String(n).padStart(2, "0");
+  return "today at " + two(d.getHours()) + ":" + two(d.getMinutes());
 }
 // who made the built-in stickers
 function showCredits(){

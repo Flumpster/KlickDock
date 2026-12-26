@@ -2787,6 +2787,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         val loc = IntArray(2); startView?.getLocationOnScreen(loc)
                         val d = resources.displayMetrics.density
                         pinMenu(id, u, t, android.graphics.Rect(loc[0] + (l * d).toInt(), loc[1] + (tp * d).toInt(), loc[0] + (r * d).toInt(), loc[1] + (b * d).toInt()))
+                        if (devMode) act.toast(if (menuPw?.isShowing == true) "Hold: menu open at " + menuLastXY[0] + ", " + menuLastXY[1] else "Hold: menu did not open")
                     }
                 }
                 @android.webkit.JavascriptInterface fun shield() { post { current?.let { showShield(it) } } }
@@ -2808,7 +2809,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val ic = e.optString("i")
                 val own = e.optInt("o", 0) == 1
                 val inner = if (ic.isNotEmpty()) "<img" + (if (own) " class=\"own\"" else "") + " src=\"" + android.text.TextUtils.htmlEncode(ic) + "\" referrerpolicy=\"no-referrer\" onerror=\"this.remove()\">" else ""
-                tiles.append("<a href=\"#\" data-d=\"" + android.text.TextUtils.htmlEncode(e.optString("d")) + "\" data-t=\"" + android.text.TextUtils.htmlEncode(e.optString("t")) + "\" data-u=\"" + android.text.TextUtils.htmlEncode(e.optString("u")) + "\"><i style=\"color:" + hex(col) + "\"><b>" + android.text.TextUtils.htmlEncode(e.optString("c")) + "</b>" + inner + "</i><span>" + android.text.TextUtils.htmlEncode(e.optString("t")) + "</span></a>")
+                tiles.append("<a href=\"#\" draggable=\"false\" data-d=\"" + android.text.TextUtils.htmlEncode(e.optString("d")) + "\" data-t=\"" + android.text.TextUtils.htmlEncode(e.optString("t")) + "\" data-u=\"" + android.text.TextUtils.htmlEncode(e.optString("u")) + "\"><i style=\"color:" + hex(col) + "\"><b>" + android.text.TextUtils.htmlEncode(e.optString("c")) + "</b>" + inner + "</i><span>" + android.text.TextUtils.htmlEncode(e.optString("t")) + "</span></a>")
             }
         } catch (ex: Exception) { }
         val html = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>" +
@@ -2818,7 +2819,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             ".br svg{width:56px;height:56px}.br em{font-style:normal}.br em b{color:" + hex(accent) + "}" +
             ".g{display:flex;flex-wrap:wrap;justify-content:center;gap:22px 10px;width:100%;max-width:760px;margin:0 auto;overflow:hidden}.g.all{max-height:none!important}" +
             ".sa[hidden]{display:none}.sa{display:inline-flex;align-items:center;gap:8px;margin:26px auto 0;padding:10px 18px;border:0;border-radius:20px;background:transparent;color:" + hex(inkC) + ";font-size:16px}.sa:active{background:" + hex(chipC) + "}.sa svg{width:16px;height:16px;transition:transform .2s}.g.all+.sa svg{transform:rotate(180deg)}" +
-            "a{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}" +
+            "a{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}a img{-webkit-user-drag:none;pointer-events:none}" +
             "a{width:88px;color:" + hex(inkC) + ";text-decoration:none;font-size:13px}" +
             "a i{position:relative;display:grid;place-items:center;width:64px;height:64px;margin:0 auto 8px;border-radius:50%;background:" + hex(chipC) + ";font-style:normal;overflow:hidden}" +
             "a i b{font-size:26px}a i img{position:absolute;width:38px;height:38px;border-radius:9px;object-fit:contain;background:" + hex(chipC) + "}" +
@@ -2834,9 +2835,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             "tops.sort(function(x,y){return x-y});if(tops.length>2){g.style.maxHeight=(tops[2]-g.offsetTop-22)+'px';sa.hidden=false}else{sa.hidden=true}document.getElementById('sat').textContent='Show all'}" +
             "fit();window.addEventListener('resize',fit);" +
             "sa.onclick=function(){g.classList.toggle('all');document.getElementById('sat').textContent=g.classList.contains('all')?'Show less':'Show all'};" +
-            "g.addEventListener('contextmenu',function(e){e.preventDefault()});" +
-            "g.addEventListener('pointerdown',function(e){var a=e.target.closest('a');if(!a)return;held=false;clearTimeout(tm);tm=setTimeout(function(){held=true;var r=a.getBoundingClientRect();KDStart.hold(a.dataset.d,a.dataset.u,a.dataset.t,r.left,r.top,r.right,r.bottom)},520)});" +
-            "['pointerup','pointercancel','pointermove'].forEach(function(n){g.addEventListener(n,function(){clearTimeout(tm)})});" +
+            // a finger is never quite still, so a hold only gives up once it has really moved
+            "var at=null,sx=0,sy=0;function hold(){if(!at||held)return;held=true;clearTimeout(tm);var r=at.getBoundingClientRect();KDStart.hold(at.dataset.d,at.dataset.u,at.dataset.t,r.left,r.top,r.right,r.bottom)}" +
+            "g.addEventListener('contextmenu',function(e){e.preventDefault();hold()});" +
+            "g.addEventListener('pointerdown',function(e){at=e.target.closest('a');held=false;clearTimeout(tm);if(!at)return;sx=e.clientX;sy=e.clientY;tm=setTimeout(hold,520)});" +
+            "g.addEventListener('pointermove',function(e){if(Math.abs(e.clientX-sx)>12||Math.abs(e.clientY-sy)>12){clearTimeout(tm);at=null}});" +
+            "['pointerup','pointercancel'].forEach(function(n){g.addEventListener(n,function(){clearTimeout(tm);at=null})});" +
             "g.addEventListener('click',function(e){var a=e.target.closest('a');if(!a)return;e.preventDefault();if(held){held=false;return}KDStart.open(a.dataset.u)});" +
             "</script></body></html>"
         if (sv.tag != html) {   // loading the same page again would blink its icons
