@@ -6,12 +6,12 @@ function loadImg(src){
 // name, label, width and height (as parts of the picture's height), starting colour, room for words, words nudged down
 const SHAPES = [
   ["box", "Box", .6, .36, "#1f6feb", .86], ["round", "Rounded box", .6, .34, "#7c4dff", .84], ["pill", "Pill", .65, .24, "#ffb224", .78], ["circle", "Circle", .42, .42, "#e5383b", .74],
-  ["seal", "Seal", .46, .46, "#1fa35b", .66], ["star", "Star", .48, .46, "#ffb224", .44, .05], ["ribbon", "Ribbon", .72, .24, "#e5383b", .7], ["tag", "Price tag", .66, .26, "#0e9aa7", .66],
+  ["seal", "Seal", .46, .46, "#1fa35b", .66], ["star", "Star", .48, .46, "#ffb224", .5, .05], ["ribbon", "Ribbon", .72, .24, "#e5383b", .7], ["tag", "Price tag", .66, .26, "#0e9aa7", .66],
   ["bubble", "Speech box", .6, .42, "#ffffff", .84, -.1], ["heart", "Heart", .46, .42, "#e0447c", .6, -.08], ["shield", "Shield", .4, .46, "#27348b", .72, -.06], ["arrowr", "Block arrow", .62, .32, "#1fa35b", .6],
   ["burst", "Burst", .5, .5, "#e5383b", .56], ["talk", "Speech oval", .6, .42, "#ffffff", .7, -.09], ["cloud", "Cloud", .62, .4, "#ffffff", .62, .06], ["triangle", "Triangle", .48, .42, "#ffb224", .46, .16],
   ["diamond", "Diamond", .48, .46, "#4cc9f0", .52], ["pentagon", "Pentagon", .44, .43, "#7c4dff", .66, .05], ["hexagon", "Hexagon", .52, .44, "#1f6feb", .72], ["octagon", "Octagon", .44, .44, "#e5383b", .8],
   ["banner", "Flag", .68, .26, "#27348b", .76], ["slant", "Slant", .66, .26, "#111318", .7], ["trapezoid", "Trapezium", .62, .3, "#475569", .66], ["chevron", "Chevron", .6, .28, "#ffb224", .56],
-  ["arrow2", "Double arrow", .68, .28, "#7c4dff", .56], ["bolt", "Lightning", .3, .52, "#ffd60a", .4], ["cross", "Plus", .42, .42, "#1fa35b", .34], ["line", "Line", .6, 0, "#ff5a5f"], ["arrow", "Arrow", .6, 0, "#ff5a5f"]
+  ["arrow2", "Double arrow", .68, .28, "#7c4dff", .56], ["bolt", "Lightning", .3, .52, "#ffd60a", .4], ["cross", "Plus", .42, .42, "#1fa35b", .86], ["line", "Line", .6, 0, "#ff5a5f"], ["arrow", "Arrow", .6, 0, "#ff5a5f"]
 ];
 const shapeOf = k => SHAPES.find(x => x[0] === k) || SHAPES[0];
 // the outline of a shape, w by h round the middle
@@ -47,6 +47,47 @@ function shapePath(ctx, k, w, h){
   else if (k === "bubble") { const b = y - h * 0.2, r = m * 0.16; ctx.beginPath(); ctx.moveTo(-x + r, -y); ctx.arcTo(x, -y, x, b, r); ctx.arcTo(x, b, -x, b, r); ctx.lineTo(-w * 0.1, b); ctx.lineTo(-w * 0.3, y); ctx.lineTo(-w * 0.27, b); ctx.arcTo(-x, b, -x, -y, r); ctx.arcTo(-x, -y, x, -y, r); ctx.closePath(); }
   else if (k === "talk") { ctx.beginPath(); ctx.ellipse(0, -h * 0.09, x, h * 0.41, 0, Math.PI * 0.68, Math.PI * 0.58 + Math.PI * 2); ctx.lineTo(-w * 0.32, y); ctx.closePath(); }
   else if (k === "cloud") { ctx.beginPath(); ctx.moveTo(-w * .3, y); ctx.bezierCurveTo(-w * .54, y, -w * .56, h * .02, -w * .34, -h * .02); ctx.bezierCurveTo(-w * .36, -h * .38, -w * .08, -h * .48, w * .02, -h * .24); ctx.bezierCurveTo(w * .12, -h * .62, w * .44, -h * .4, w * .36, -h * .06); ctx.bezierCurveTo(w * .56, -h * .04, w * .54, y, w * .3, y); ctx.closePath(); }
+}
+
+// the brushes: id, label, and the colour its button is drawn in
+const BRUSHES = [["pen", "Pen", "#f2f4f8"], ["marker", "Highlighter", "#ffd60a"], ["neon", "Neon", "#2ee6c8"], ["calli", "Calligraphy", "#c9a7ff"],
+  ["dash", "Dashed", "#4cc9f0"], ["dots", "Dotted", "#7bd88f"], ["spray", "Spray", "#ff5a8a"], ["eraser", "Eraser", "#ffb224"]];
+// one stroke, w by h being the picture it lies on. Draws at full strength, the caller fades it
+function strokeInk(x, k, w, h, scale){
+  const P = k.pts.map(p => [p[0] * w, p[1] * h]), a = P[0], b = P[P.length - 1];
+  const lw = k.tool === "marker" || k.tool === "eraser" ? k.w * 2.5 : k.w;
+  let paths = [P.length > 1 ? P : [a, [a[0] + 0.1, a[1]]]];
+  if (P.length > 1 && (k.how === "line" || k.how === "arrow")) {
+    paths = [[a, b]];
+    if (k.how === "arrow") {
+      const t = Math.atan2(b[1] - a[1], b[0] - a[0]), n = Math.max(12, lw * 3), side = d => [b[0] - n * Math.cos(t + d), b[1] - n * Math.sin(t + d)];
+      paths.push([side(0.6), b, side(-0.6)]);
+    }
+  } else if (P.length > 1 && k.how === "box") paths = [[a, [b[0], a[1]], b, [a[0], b[1]], a, [b[0], a[1]]]];
+  else if (P.length > 1 && k.how === "oval") paths = [Array.from({ length: 74 }, (_, i) => { const t = i / 72 * Math.PI * 2; return [(a[0] + b[0]) / 2 + Math.abs(b[0] - a[0]) / 2 * Math.cos(t), (a[1] + b[1]) / 2 + Math.abs(b[1] - a[1]) / 2 * Math.sin(t)]; })];
+  const trace = pts => { x.beginPath(); pts.forEach((p, i) => x[i ? "lineTo" : "moveTo"](p[0], p[1])); x.stroke(); };
+  x.save();
+  x.lineCap = x.lineJoin = "round"; x.strokeStyle = x.fillStyle = k.c; x.lineWidth = lw;
+  if (k.tool === "spray") {
+    // the same scatter every time it is redrawn
+    let n = 0;
+    const rnd = () => { const v = Math.sin(++n * 12.9898) * 43758.5453; return v - Math.floor(v); };
+    const puff = (px, py) => { for (let i = 0; i < 9; i++) { const d = rnd() * lw * 1.8, t = rnd() * Math.PI * 2; x.beginPath(); x.arc(px + d * Math.cos(t), py + d * Math.sin(t), Math.max(0.7, lw * 0.11), 0, Math.PI * 2); x.fill(); } };
+    paths.forEach(pts => pts.slice(1).forEach((q, i) => { const p = pts[i], steps = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / Math.max(3, lw * 0.5))); for (let j = 0; j < steps; j++) puff(p[0] + (q[0] - p[0]) * j / steps, p[1] + (q[1] - p[1]) * j / steps); }));
+  } else if (k.tool === "calli") {
+    // a flat nib held at a slant
+    x.lineWidth = Math.max(1, lw * 0.35);
+    for (let i = -5; i <= 5; i++) { x.save(); x.translate(i * lw * 0.15, -i * lw * 0.15); paths.forEach(trace); x.restore(); }
+  } else if (k.tool === "neon") {
+    x.shadowColor = k.c; x.shadowBlur = lw * 2.5 * scale; paths.forEach(trace); paths.forEach(trace);
+    x.shadowBlur = 0; x.strokeStyle = "rgba(255,255,255,.85)"; x.lineWidth = Math.max(1, lw * 0.4); paths.forEach(trace);
+  } else paths.forEach((pts, i) => {
+    if (!i && k.tool === "dash") x.setLineDash([lw * 2.2, lw * 2]);
+    else if (!i && k.tool === "dots") x.setLineDash([0.01, lw * 2]);
+    else x.setLineDash([]);
+    trace(pts);
+  });
+  x.restore();
 }
 
 // a sticker as one picture: a white copy behind for the cut edge, then the sticker itself
@@ -168,8 +209,9 @@ function openImageEditor(o){
     if (o.blank && !o.clear) S.bg = 0;   // something to start on. An icon starts see-through
     const snap = { x: false, y: false }; // which middle lines to show while dragging
     const imgs = new Map(); // added pictures by id, outside S so undo steps stay small
-    const ink = document.createElement("canvas"), whole = document.createElement("canvas");
+    const wet = document.createElement("canvas"), ink = document.createElement("canvas"), whole = document.createElement("canvas");
     const COLS = ["#ffffff", "#000000", "#ffb224", "#ff5a5f", "#4cc9f0", "#7bd88f"];
+    const MORE_INKS = ["#ffd60a", "#ff6a00", "#ff5a8a", "#7c4dff", "#1f6feb", "#1fa35b", "#8a93a6"];
     const bar = (cls) => '<div class="ied-row ied-item ' + cls + '">' + [["cp", "Copy"], ["up", "To front"], ["dn", "To back"], ["rm", "Delete"]].map(a => '<button class="btn sm" type="button" data-o="' + a[0] + '">' + a[1] + "</button>").join("") + "</div>";
     const html =
       '<div class="ied"><div class="ied-view"><canvas id="iedC" style="--ar:' + (PW / PH) + '" width="' + PW + '" height="' + PH + '"></canvas></div>' +
@@ -209,7 +251,8 @@ function openImageEditor(o){
     }
     const centre = { x: W0 / 2, y: H0 / 2 };
     const pinch = () => { const a = [...ptr.values()]; return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), mid: { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 } }; };
-    const FONTS = { def: "system-ui, sans-serif", serif: "serif", mono: "monospace", cond: "sans-serif-condensed, sans-serif", casual: "casual, cursive" };
+    const FONTS = { def: "system-ui, sans-serif", serif: "serif", mono: "monospace", cond: "sans-serif-condensed, sans-serif", casual: "casual, cursive",
+      round: "v-round, sans-serif", script: "v-script, cursive", poster: "v-poster, sans-serif-condensed, sans-serif" };
     const BGS = [["#111318"], ["#f2efe8"], ["#ffb224", "#ff5a5f"], ["#4cc9f0", "#4a3fbf"], ["#7bd88f", "#0a5c38"], ["#ffffff"], ["#000000"], ["#e5383b"], ["#1f6feb"], ["#1fa35b"], ["#7c4dff"],
       ["#ff5a8a", "#7c4dff"], ["#ffd60a", "#ff6a00"], ["#232a3f", "#05060a"], ["#2ee6c8", "#1f6feb"], ["#e5383b", "#3b0a45"]];
     const SOLIDS = [0, 1, 5, 6, 7, 8, 9, 10], GRADS = [2, 3, 4, 11, 12, 13, 14, 15];
@@ -276,14 +319,19 @@ function openImageEditor(o){
     function drawInk(ctx, scale){
       if (!S.strokes.length) return;
       ink.width = Math.round(W0 * scale); ink.height = Math.round(H0 * scale);
-      const x = ink.getContext("2d"); x.scale(scale, scale); viewOn(x); x.lineCap = x.lineJoin = "round";
+      const x = ink.getContext("2d"); x.scale(scale, scale); viewOn(x);
       S.strokes.forEach(k => {
+        const alpha = (k.tool === "marker" ? 0.4 : 1) * (k.op || 100) / 100;
+        x.save();
         x.globalCompositeOperation = k.tool === "eraser" ? "destination-out" : "source-over";
-        x.globalAlpha = k.tool === "marker" ? 0.4 : 1;
-        x.strokeStyle = k.c; x.lineWidth = k.tool === "pen" ? k.w : k.w * 2.5;
-        x.beginPath(); k.pts.forEach((p, i) => x[i ? "lineTo" : "moveTo"](p[0] * W0, p[1] * H0));
-        if (k.pts.length === 1) x.lineTo(k.pts[0][0] * W0 + 0.1, k.pts[0][1] * H0);
-        x.stroke();
+        if (alpha >= 1) strokeInk(x, k, W0, H0, scale);
+        else {
+          // a faded stroke is drawn whole first, so it doesn't darken where it crosses itself
+          wet.width = ink.width; wet.height = ink.height;
+          const y = wet.getContext("2d"); y.setTransform(x.getTransform()); strokeInk(y, k, W0, H0, scale);
+          x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = alpha; x.drawImage(wet, 0, 0);
+        }
+        x.restore();
       });
       ctx.drawImage(ink, 0, 0, W0, H0);
     }
@@ -302,6 +350,17 @@ function openImageEditor(o){
       ctx.drawImage(sm, x, y, w, h); ctx.restore();
     }
     const wordSize = t => Math.round(Math.max(10, Math.min(Math.abs(t.h) * 0.4, H0 * 0.2)));
+    // true when a box of words (half width, half height, centred at cy) sits wholly inside a badge's fine line
+    const probe = document.createElement("canvas").getContext("2d");
+    function clearOfLine(sh, w, h, hw, hh, cy, band){
+      shapePath(probe, sh, w, h); probe.lineWidth = band; probe.lineJoin = "round";
+      for (let i = 0; i <= 8; i++) {
+        const x = hw * (i / 4 - 1), y = cy + hh * (i / 4 - 1);
+        for (const [px, py] of [[x, cy - hh], [x, cy + hh], [-hw, y], [hw, y]])
+          if (!probe.isPointInPath(px, py) || probe.isPointInStroke(px, py)) return false;
+      }
+      return true;
+    }
     function drawShape(ctx, scale, t){
       const w = t.w, h = t.h, pale = light(t.c), info = shapeOf(t.sh), look = t.look || "badge", path = () => shapePath(ctx, t.sh, w, h);
       ctx.lineJoin = "round";
@@ -311,24 +370,38 @@ function openImageEditor(o){
         if (look === "badge") { const m = Math.min(w, h); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = m * 0.1 * scale; ctx.shadowOffsetY = m * 0.035 * scale; }
         ctx.fillStyle = t.c; path(); ctx.fill(); ctx.restore();
       }
+      // the words shrink to stay inside their shape, and arms and arrows leave them less height
+      let z = 0, words = null, line = true;
+      const at = h * (info[6] || 0);
+      if (t.s) {
+        z = t.ts || wordSize(t);
+        const many = lines(t.s).length, tall = t.sh === "cross" ? 0.32 : t.sh === "arrowr" || t.sh === "arrow2" ? 0.52 : 0.82;
+        ctx.font = fontOf({ b: true, size: z, font: t.font });
+        const fits = Math.min(1, w * (info[5] || 0.8) / widest(ctx, t.s), Math.abs(h) * tall / (z * (1 + (many - 1) * 1.2)));
+        if (fits < 1) { z *= fits; ctx.font = fontOf({ b: true, size: z, font: t.font }); }
+        words = [widest(ctx, t.s) / 2 + z * 0.16, z * (0.46 + (many - 1) * 0.6)];
+      }
+      if (words && look === "badge") {
+        // the words give up a little size to sit inside the fine line, and where that isn't enough the line goes
+        const m = Math.min(w, h), band = (Math.max(3, m * 0.075) + Math.max(1, m * 0.022)) * 2;
+        const k = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7].find(k => clearOfLine(t.sh, w, h, words[0] * k, words[1] * k, at, band));
+        if (k) z *= k; else line = false;
+      }
       if (look === "badge") {
-        // a fine line that follows the edge, then a soft shine from the top
+        // a fine line that follows the edge (left out where it would run through the words), then a soft shine from the top
         const m = Math.min(w, h), gap = Math.max(3, m * 0.075), fine = Math.max(1, m * 0.022);
         ctx.save(); path(); ctx.clip();
-        path(); ctx.strokeStyle = pale ? "rgba(17,19,24,.45)" : "rgba(255,255,255,.62)"; ctx.lineWidth = (gap + fine) * 2; ctx.stroke();
-        path(); ctx.strokeStyle = t.c; ctx.lineWidth = gap * 2; ctx.stroke();
+        if (line) {
+          path(); ctx.strokeStyle = pale ? "rgba(17,19,24,.45)" : "rgba(255,255,255,.62)"; ctx.lineWidth = (gap + fine) * 2; ctx.stroke();
+          path(); ctx.strokeStyle = t.c; ctx.lineWidth = gap * 2; ctx.stroke();
+        }
         const sh = ctx.createLinearGradient(0, -h / 2, 0, h / 2); sh.addColorStop(0, "rgba(255,255,255,.28)"); sh.addColorStop(0.55, "rgba(255,255,255,0)"); sh.addColorStop(1, "rgba(0,0,0,.18)");
         ctx.fillStyle = sh; path(); ctx.fill(); ctx.restore();
       }
       if (!t.s) return;
-      // the words shrink to stay inside their shape
-      let z = t.ts || wordSize(t);
-      const wide = w * (info[5] || 0.8);
       ctx.font = fontOf({ b: true, size: z, font: t.font });
-      const many = lines(t.s).length, fits = Math.min(1, wide / widest(ctx, t.s), many > 1 ? Math.abs(h) * 0.8 / (z * 1.2 * many) : 1);
-      if (fits < 1) { z *= fits; ctx.font = fontOf({ b: true, size: z, font: t.font }); }
       ctx.fillStyle = t.tc || (look === "line" ? t.c : pale ? "#111318" : "#ffffff");
-      ctx.textAlign = "center"; ctx.textBaseline = "middle"; writeAt(ctx, t.s, z, h * (info[6] || 0) + z * 0.04, "fillText");
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; writeAt(ctx, t.s, z, at + z * 0.04, "fillText");
     }
     function drawItem(ctx, scale, t){
       if (t.type === "blur") { drawBlur(ctx, scale, t); return; }
@@ -509,12 +582,12 @@ function openImageEditor(o){
       if (t.type === "text") t.size = Math.round(Math.min(H0 * 0.7, Math.max(8, from.size * k)));
       else { t.w = Math.max(16, from.w * k); t.h = t.type === "line" || t.type === "arrow" ? 0 : Math.max(16, from.h * k); }
     }
-    let penOn = () => false, pen = { tool: "pen", c: "#ff5a5f", w: 5 };
+    let penOn = () => false, pen = { tool: "pen", c: "#ff5a5f", w: 5, op: 100, how: "free" };
     cv.addEventListener("pointerdown", e => {
       e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
       const p = pos(e); ptr.set(e.pointerId, at0(e));
       if (ptr.size === 1) {
-        if (penOn()) { S.sel = -1; const k = { tool: pen.tool, c: pen.c, w: pen.w, pts: [[p.x / W0, p.y / H0]] }; S.strokes.push(k); drag = { type: "d", k }; draw(); return; }
+        if (penOn()) { S.sel = -1; const k = { tool: pen.tool, c: pen.c, w: pen.w, op: pen.op, how: pen.how, pts: [[p.x / W0, p.y / H0]] }; S.strokes.push(k); drag = { type: "d", k }; draw(); return; }
         const t = sel(), c = t && handleOf(t);
         const k = t && knobOf(t), turned = q2 => Math.atan2(q2.y - t.y * H0, q2.x - t.x * W0) * 180 / Math.PI;
         if (k && Math.hypot(p.x - k.at.x, p.y - k.at.y) <= 16 * grip()) drag = { type: "o", off: (t.rot || 0) - turned(p), turned };
@@ -539,7 +612,10 @@ function openImageEditor(o){
       }
       if (!drag) return;
       const t = sel();
-      if (drag.type === "d") drag.k.pts.push([p.x / W0, p.y / H0]);
+      if (drag.type === "d") {
+        const at = [p.x / W0, p.y / H0];
+        if (drag.k.how === "free") drag.k.pts.push(at); else drag.k.pts = [drag.k.pts[0], at];
+      }
       else if (drag.type === "t") {
         // nothing moves until the finger clearly does, then the middle lines catch it
         if (t && (drag.moved || Math.hypot(p.x - drag.at.x, p.y - drag.at.y) > 3)) {
@@ -582,6 +658,8 @@ function openImageEditor(o){
 
     function openAdvanced(){
       const view = q(".ied-view"), done = () => { saved = true; const empty = o.blank && o.clear && S.bg === -1 && !S.items.length && !S.strokes.length && S.fade === "none"; out = empty ? null : render(); adv.close(); m.close(!empty); };
+      // the built-in fonts load on first use, so fetch them now and redraw once they are in
+      if (document.fonts) Promise.all(["500 20px v-round", "800 20px v-round", "20px v-script", "20px v-poster"].map(f => document.fonts.load(f))).then(() => draw()).catch(() => {});
       const b = (a, label, v) => '<button class="btn sm" type="button" data-a="' + a + '"' + (v !== undefined ? ' data-v="' + v + '"' : "") + ">" + label + "</button>";
       const row = (...x) => '<div class="iex-chips">' + x.join("") + "</div>";
       const sl = (k, label, min, max) => '<label class="ied-sl" data-row="' + k + '"><span>' + label + '</span><input type="range" data-k="' + k + '" min="' + min + '" max="' + max + '"></label>';
@@ -615,7 +693,7 @@ function openImageEditor(o){
           '<div class="iex-chips" data-row="bc">' + COLS.map(c => dot("bc", c, c, "Cover colour " + c)).join("") + anyDot("bc") + "</div>" +  "</div></div>",
         Text: row(b("text", "+ Add text")) + '<div class="iex-sel" data-for="text">' + say("Your text", "Tap to type", "") +
           sl("size", "Size", 8, Math.round(H0 * 0.7)) + sl("rot", "Rotate", -180, 180) + colours() +
-          head("Font") + row(b("font", "Default", "def"), b("font", "Serif", "serif"), b("font", "Mono", "mono"), b("font", "Narrow", "cond"), b("font", "Casual", "casual")) +
+          head("Font") + '<div class="iex-chips iex-fonts">' + [b("font", "Default", "def"), b("font", "Serif", "serif"), b("font", "Mono", "mono"), b("font", "Narrow", "cond"), b("font", "Casual", "casual"), b("font", "Rounded", "round"), b("font", "Script", "script"), b("font", "Poster", "poster")].join("") + "</div>" +
           head("Style") + row(b("b", "Bold"), b("o", "Outline"), b("box", "Background")) + "</div>",
         Shapes: '<div class="iex-sel" data-for="shape">' + say("Add text", "Tap to type", " iex-inner") +
           '<div class="iex-sel iex-wordopts">' + sl("ts", "Text size", 8, Math.round(H0 * 0.5)) + words() + "</div>" +
@@ -624,7 +702,10 @@ function openImageEditor(o){
           '<div class="iex-sel" data-for="image">' + sl("rot", "Rotate", -180, 180) + "</div>" +
           head("Shapes") + '<div class="iex-badges">' + grid + "</div>" + more("shapes") +
           head("Another picture") + row(b("pic", "+ Logo or icon")) + '<input type="file" class="iex-file" accept="image/*" hidden>',
-        Draw: row(b("tool", "Pen", "pen"), b("tool", "Highlighter", "marker"), b("tool", "Eraser", "eraser")) + sl("w", "Thickness", 1, 24) + colours() + row(b("wipe", "Clear drawing")),
+        Draw: head("Brush") + '<div class="iex-brushes">' + BRUSHES.map(p => '<button type="button" class="iex-brush" data-a="tool" data-v="' + p[0] + '"><canvas width="200" height="100"></canvas><span>' + p[1] + "</span></button>").join("") + "</div>" +
+          head("Draw") + '<div class="iex-chips iex-hows">' + [b("how", "Freehand", "free"), b("how", "Line", "line"), b("how", "Arrow", "arrow"), b("how", "Box", "box"), b("how", "Oval", "oval")].join("") + "</div>" +
+          head("Size") + sl("w", "Thickness", 1, 40) + sl("op", "Strength", 10, 100) +
+          head("Colour") + '<div class="iex-chips iex-inks">' + COLS.concat(MORE_INKS).map(c => dot("c", c, c, "Colour " + c)).join("") + anyDot() + "</div>" + row(b("wipe", "Clear drawing")),
         Stickers: '<input class="field iex-find" type="search" autocomplete="off" placeholder="Search stickers"><div class="iex-stk iex-found" hidden></div><div class="muted iex-none" hidden>No stickers found</div><div class="iex-sel iex-picked" data-for="sticker">' + sl("sz", "Size", 16, Math.round(W0)) + sl("rot", "Rotate", -180, 180) + '<div class="iex-stc">' + colours() + '</div></div>' + PACKS.map(p => head(p.name) + '<div class="iex-stk" data-pack="' + p.id + '">' + packed(p, 0, 8) + '</div><button class="btn sm iex-more" type="button" data-a="pack" data-v="' + p.id + '" aria-expanded="false">+ All ' + Object.keys(p.items).length + "</button>").join("")
       };
       if (o.blank) tabs.Adjust = row(b("p-rl", "↺ Left"), b("p-rr", "↻ Right"), b("p-fl", "⇋ Flip"), b("p-rs", "Reset")) +
@@ -715,9 +796,9 @@ function openImageEditor(o){
         const bl = kind(t) === "blur" ? t : null;
         $('[data-row="bc"]').hidden = !bl || bl.mode !== "solid";
         $('[data-row="str"]').hidden = !!bl && bl.mode === "solid";
-        const now = { afilter: S.afilter, fit: S.fit, fitc: S.fitc, filter: S.filter, look: boxed ? t.look || "badge" : null, tc: t ? t.tc || "" : null, fade: S.fade, fadec: S.fadec, bg: S.bg, mode: bl && bl.mode, shape2: bl && bl.shape, bc: bl && bl.c, tool: pen.tool, font: u && u.font };
+        const now = { afilter: S.afilter, fit: S.fit, fitc: S.fitc, filter: S.filter, look: boxed ? t.look || "badge" : null, tc: t ? t.tc || "" : null, fade: S.fade, fadec: S.fadec, bg: S.bg, mode: bl && bl.mode, shape2: bl && bl.shape, bc: bl && bl.c, tool: pen.tool, how: pen.how, font: u && u.font };
         $$("[data-a]").forEach(x => { const a = x.dataset.a; if (a in now) x.classList.toggle("on", String(now[a]) === x.dataset.v); else if (a === "b" || a === "o" || a === "box") x.classList.toggle("on", !!(u && u[a])); else if (a === "c") x.classList.toggle("on", x.dataset.v === (tab === "Draw" ? pen.c : u && u.c)); });
-        const val = { abri: S.abri, acon: S.acon, asat: S.asat, fadeStr: S.fadeStr, fadeLen: S.fadeLen, zoom: Math.round((o.blank ? S.vz : S.zoom) * 100), bri: S.bri, con: S.con, sat: S.sat, w: pen.w, size: u && u.size, th: t && t.th, rot: u && u.rot, sz: t && t.type === "sticker" ? Math.round(t.w) : null, s: u ? u.s || "" : "", ts: boxed ? t.ts || wordSize(t) : null, iw: boxed ? Math.round(t.w) : null, ih: boxed ? Math.round(t.h) : null, str: bl && bl.str };
+        const val = { abri: S.abri, acon: S.acon, asat: S.asat, fadeStr: S.fadeStr, fadeLen: S.fadeLen, zoom: Math.round((o.blank ? S.vz : S.zoom) * 100), bri: S.bri, con: S.con, sat: S.sat, w: pen.w, op: pen.op, size: u && u.size, th: t && t.th, rot: u && u.rot, sz: t && t.type === "sticker" ? Math.round(t.w) : null, s: u ? u.s || "" : "", ts: boxed ? t.ts || wordSize(t) : null, iw: boxed ? Math.round(t.w) : null, ih: boxed ? Math.round(t.h) : null, str: bl && bl.str };
         $$("[data-k]").forEach(x => { const v = val[x.dataset.k]; if (v !== undefined && v !== null && document.activeElement !== x) x.value = v; });
         $$(".iex-any").forEach(x => {
           const c = inUse(x.dataset.v), own = !!c && ![...x.parentNode.children].some(p => p !== x && p.dataset.v === c);
@@ -749,7 +830,7 @@ function openImageEditor(o){
         const k = e.target.dataset.k, v = e.target.value, t = sel();
         if (k === "zoom") { if (o.blank) viewZoom(v / 100, centre); else zoomAt(v / 100, centre); }
         else if (["bri", "con", "sat", "abri", "acon", "asat", "fadeStr", "fadeLen"].includes(k)) S[k] = +v;
-        else if (k === "w") pen.w = +v;
+        else if (k === "w" || k === "op") pen[k] = +v;
         else if (k === "s") { if (t) t.s = t.type === "text" ? v || " " : v; else if (v && tab === "Text") addText(Object.assign({}, nt, { s: v })); }
         else if (ahead() && (k === "size" || k === "rot")) nt[k] = +v;
         else if (t && k === "sz") t.w = t.h = +v;
@@ -832,12 +913,23 @@ function openImageEditor(o){
         }
         else if (a === "pic") { $(".iex-file").click(); return; }
         else if (a === "tool") pen.tool = v;
+        else if (a === "how") pen.how = v;
         else if (a === "wipe") S.strokes = [];
         else if (a === "any") { customColour(v); return; }
         else if (a === "c") colour(v);
         else if (a === "font") { if (t) t.font = v; else if (ahead()) nt.font = v; }
         else if (a === "b" || a === "o" || a === "box") { const u = t || (ahead() ? nt : null); if (u) u[a] = !u[a]; }
         draw(); commit();
+      });
+      // each brush button shows a stroke made with it
+      [...w.body.querySelectorAll(".iex-brush")].forEach(btn => {
+        const id = btn.dataset.v, x = btn.firstChild.getContext("2d"), c = BRUSHES.find(p => p[0] === id)[2];
+        const pts = Array.from({ length: 25 }, (_, i) => [(24 + i * 152 / 24) / 200, (50 - Math.sin(i / 24 * Math.PI * 2) * 24) / 100]);
+        const wide = { pen: 9, marker: 10, neon: 8, calli: 14, dash: 9, dots: 12, spray: 10, eraser: 7 }[id];
+        if (id === "marker") x.globalAlpha = 0.55;
+        strokeInk(x, { tool: id === "eraser" ? "pen" : id, c, w: id === "marker" ? wide : id === "eraser" ? 22 : wide, pts }, 200, 100, 1);
+        // the eraser shows a gap rubbed through its stroke
+        if (id === "eraser") { x.globalCompositeOperation = "destination-out"; strokeInk(x, { tool: "pen", c: "#000", w: 20, pts: [[0.56, 0.1], [0.44, 0.9]] }, 200, 100, 1); }
       });
       // each shape button shows the shape itself
       [...w.body.querySelectorAll(".iex-bdg")].forEach(btn => {

@@ -27,3 +27,8 @@ https://www.streamlinehq.com and https://creativecommons.org/licenses/by/4.0/
 Phosphor Icons, copyright Phosphor Icons, MIT License. https://github.com/phosphor-icons/core
 
 Flat Color Icons, copyright Icons8, MIT License. https://github.com/icons8/flat-color-icons
+
+## Fonts in the picture editor
+
+Fredoka, Pacifico and Anton, copyright their project authors, SIL Open Font License 1.1.
+https://github.com/google/fonts

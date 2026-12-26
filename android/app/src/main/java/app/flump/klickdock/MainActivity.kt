@@ -76,12 +76,12 @@ class MainActivity : Activity() {
             .build()
     }
 
-    // Serves the interface files (index.html, style.css and the js/ folder) from the app's assets.
+    // Serves the interface files (index.html, style.css and the js/ and fonts/ folders) from the app's assets.
     private fun appPage(path: String): WebResourceResponse? {
-        if (!Regex("^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\\.(html|css|js|mp3)$").matches(path)) return null
-        val mime = when (path.substringAfterLast('.')) { "html" -> "text/html"; "css" -> "text/css"; "mp3" -> "audio/mpeg"; else -> "text/javascript" }
+        if (!Regex("^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\\.(html|css|js|mp3|woff2)$").matches(path)) return null
+        val mime = when (path.substringAfterLast('.')) { "html" -> "text/html"; "css" -> "text/css"; "mp3" -> "audio/mpeg"; "woff2" -> "font/woff2"; else -> "text/javascript" }
         val stream = try { assets.open(path) } catch (e: java.io.IOException) { return null }
-        val r = WebResourceResponse(mime, if (mime == "audio/mpeg") null else "utf-8", stream)
+        val r = WebResourceResponse(mime, if (mime == "audio/mpeg" || mime == "font/woff2") null else "utf-8", stream)
         r.responseHeaders = mapOf("Cache-Control" to "no-cache")
         return r
     }
