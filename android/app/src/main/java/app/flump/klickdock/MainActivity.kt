@@ -533,6 +533,7 @@ class MainActivity : Activity() {
             flags = if (!dark) flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
         }
         window.decorView.systemUiVisibility = flags
+        paintBehind(c)
         web.setBackgroundColor(c)
         browser.setLight(!dark)
     }
@@ -547,8 +548,12 @@ class MainActivity : Activity() {
         val c = barColour()
         window.statusBarColor = statusOverride ?: c
         window.navigationBarColor = navOverride ?: c
+        paintBehind(c)
         web.setBackgroundColor(c)
     }
+
+    /** What shows behind the app while Android slides or shrinks it. Left alone it keeps the colour the app started in. */
+    private fun paintBehind(c: Int) = window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(c))
 
     private var statusOverride: Int? = null
     /** While the browser is open the phone's top bar takes the colour of the bar under it, so there is no pale or white band above it. */
