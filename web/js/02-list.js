@@ -805,7 +805,8 @@ function kzGrid(){ return document.querySelector("#content #items.cards, #conten
 // what a pinch is working on: the grid, how wide a card is now, and the narrowest and widest it can go
 function kzBegin(){
   const grid = kzGrid(); if (!grid) return null;
-  const tiles = grid.classList.contains("grid-tiles"), cs = getComputedStyle(grid), gap = parseFloat(cs.columnGap) || 0, w = grid.clientWidth;
+  const tiles = grid.classList.contains("grid-tiles"), cs = getComputedStyle(grid), gap = parseFloat(cs.columnGap) || 0;
+  const w = grid.getBoundingClientRect().width;   // to the fraction. clientWidth rounds up, and a hair too wide drops a whole column
   const cols = cs.gridTemplateColumns.split(" ");
   // an icon's slot is stretched to fill the line, so a pinch on icons starts from their size, not the slot's width
   const start = tiles ? (kzSize[layoutKey()] || {}).grid || 98 : parseFloat(cols[0]) || 100;
@@ -859,7 +860,7 @@ function kzSettle(k, done){
   const n = Math.min(most, Math.max(least, Math.round((k.w + k.gap) / (k.size + k.gap))));
   const from = k.size, full = (k.w - k.gap * (n - 1)) / n, end = Math.floor(full) - 1, began = performance.now();
   const step = now => {
-    const t = Math.min(1, Math.max(0, (now - began) / 180)), size = from + (full - 0.02 - from) * (1 - Math.pow(1 - t, 3));
+    const t = Math.min(1, Math.max(0, (now - began) / 180)), size = from + (full - 0.5 - from) * (1 - Math.pow(1 - t, 3));
     if (!k.grid.isConnected) { done(); return; }
     kzResize(k, size);
     if (t < 1) { requestAnimationFrame(step); return; }
