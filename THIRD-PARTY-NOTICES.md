@@ -18,3 +18,12 @@ https://developer.android.com/studio/terms
 
 The ad and tracker filter lists (uBlock Origin uAssets, EasyList and EasyPrivacy) are not included in the app.
 The app downloads them from their own sites when it runs, and they keep their own licences.
+
+## Sticker packs in the picture editor
+
+Stickies color icons and Freehand color icons by Streamline, used under CC BY 4.0, shown with a white edge added.
+https://www.streamlinehq.com and https://creativecommons.org/licenses/by/4.0/
+
+Phosphor Icons, copyright Phosphor Icons, MIT License. https://github.com/phosphor-icons/core
+
+Flat Color Icons, copyright Icons8, MIT License. https://github.com/icons8/flat-color-icons

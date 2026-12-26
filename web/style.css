@@ -371,11 +371,11 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 @media (max-width: 400px) { .picbtns .btn { padding: 0 8px; font-size: 13px; gap: 4px; } .picbtns .btn svg { width: 16px; height: 16px; } }
 .btn.openall.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 @media (max-width: 640px) {
-  #selbar { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px 0; padding: 6px 4px; overflow: visible; }
+  #selbar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 0; padding: 6px 4px; overflow: visible; }
   body.selecting #toasts { bottom: 122px; }
   body.selecting #content { padding-bottom: 130px; }
   #selbar [data-sel="cancel"] { grid-row: 1; grid-column: 1; height: 40px; }
-  #selbar .cnt { grid-row: 1; grid-column: 2 / span 5; min-width: 0; padding: 0 6px; margin-left: -16px; align-self: center; }
+  #selbar .cnt { grid-row: 1; grid-column: 2 / span 6; min-width: 0; padding: 0 6px; margin-left: -16px; align-self: center; }
   #selbar .icon-btn:not([data-sel="cancel"]) { grid-row: 2; }
   #selbar .icon-btn { width: auto; min-width: 0; height: 54px; padding: 4px 0; flex-direction: column; grid-auto-flow: row; gap: 2px; justify-items: center; align-content: start; font-size: 11px; line-height: 1.1; text-align: center; white-space: normal; }
   #selbar [data-sel="cancel"] { height: 40px; align-content: center; }
@@ -489,6 +489,9 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 .mi .mt b { font-weight: 600; }
 .mi .mt i { font-style: normal; font-weight: 400; font-size: 13px; line-height: 1.35; color: var(--muted); }
 
+.ab-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.ab-link.ab-quiet { color: inherit; }
+.ab-credits { font-size: 14px; line-height: 22px; margin: 0; }
 .aboutCard { background: var(--surface2); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
 .aboutHead { display: flex; align-items: center; gap: 14px; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
 .aboutName { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -507,6 +510,14 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 .ied { display: grid; gap: 12px; }
 .ied canvas { width: min(100%, calc(34vh * var(--ar, 1))); height: auto; margin: 0 auto; border-radius: 14px; background: #000; touch-action: none; display: block; border: 1px solid var(--line); }
 .ied-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ied-typing > :not(.ied-view):not(.ied-text) { display: none; }
+.ied-typing .ied-view { position: sticky; top: -8px; z-index: 2; padding: 8px 0; margin: -8px 0; background: var(--surface2); }
+.ied-back { margin-left: auto; }
+.ied-picked, .ied-has > .ied-turn { display: none; }
+.ied-has > .ied-picked { display: flex; }
+.ied-item .btn:disabled, .iex-bar .btn:disabled { opacity: .35; }
+textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
+.iex-go { margin-left: auto; }
 .ied-row .btn.on { background: var(--accent); color: var(--accent-ink); }
 .ied-sl { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
 .ied-sl input[type=range] { width: 100%; accent-color: var(--accent); }
@@ -1134,7 +1145,7 @@ body.vaultview .vfab { position: fixed; right: 20px; bottom: 88px; z-index: 16; 
 .vtab.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .vhead .vstar { margin-left: auto; color: var(--faint); } .vhead .vstar.on { color: var(--accent); } .vhead .vstar.on svg { fill: currentColor; }
 .vfold { display: flex; align-items: center; gap: 4px; padding: 2px 0; } .vfold span { flex: 1; font-weight: 600; }
-input[type="range"] { width: 100%; accent-color: var(--accent); }
+input[type="range"] { width: 100%; accent-color: var(--accent); touch-action: pan-y; }
 
 /* vault settings fields, Bitwarden style: small label over the value, hint under a line */
 .vgrp .vsr > label { font-size: 13px; font-weight: 400; margin: 0 0 2px; }
@@ -1345,6 +1356,7 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 
 /* a window opened over another one replaces it */
 #layer .modal.m-under { visibility: hidden; }
+#layer .modal.ep-wait > .sheet { visibility: hidden; }   /* the photo picker is up, the dimmed page stays */
 #layer .modal.m-over, #layer .modal.m-over .sheet { animation: none; }
 .ftray-i.nodrop { outline: 3px solid var(--bad); outline-offset: 1px; border-color: var(--bad); }
 
@@ -1554,3 +1566,84 @@ img.dk-ic { background: #e8eaef; box-sizing: border-box; padding: 2px; border-ra
 [data-theme="light"] img.dk-ic { background: none; padding: 0; }
 /* the Icon box in Edit link gets the same light tile, sized like the icon rather than filling the box */
 :root:not([data-theme="light"]) .picrow .icobox img.dk-ic { inset: 18%; width: 64%; height: 64%; padding: 8px; border-radius: 28%; background: #e8eaef; object-fit: contain; }
+
+/* advanced picture editor */
+#layer .modal.iex-wrap { padding: 0; align-items: stretch; }
+#layer .modal.iex-wrap .sheet { max-width: none; width: 100%; height: 100%; max-height: 100%; border-radius: 0; border: 0; animation: none; }
+#layer .modal.iex-wrap .sh-head { gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.iex-wrap .kw-tile, .iex-wrap .sh-head [data-x], .iex-wrap .sh-head [data-kb], .iex-wrap .sh-foot { display: none; }
+.iex-wrap .kw-words { flex: 1; min-width: 0; }
+.iex-wrap .kw-words h2 { white-space: nowrap; overflow: hidden; }
+.iex-wrap .sh-head .btn { flex: none; }
+@media (max-width: 439px) { .iex-wrap .kw-words { visibility: hidden; } }
+.iex-wrap .sh-head .btn:disabled { opacity: .35; }
+.iex-wrap .sh-head .iex-undo svg, .iex-wrap .sh-head .iex-redo svg { width: 22px; height: 22px; display: block; }
+#layer .iex-wrap .sh-body { padding: 0; display: flex; overflow: hidden; }
+.iex-main { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.iex-stage { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; background: #07080b; }
+.iex-bar { flex-wrap: nowrap; justify-content: center; }
+.iex-stage canvas { display: block; width: min(100%, calc(38vh * var(--ar, 1))); height: auto; border-radius: 12px; touch-action: none; }
+.iex-side { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.iex-panel { flex: 1; overflow-y: auto; min-height: 0; padding: 14px 16px; display: none; grid-template-columns: minmax(0, 1fr); align-content: start; grid-auto-rows: max-content; gap: 12px; }
+.iex-panel.on { display: grid; }
+.iex-panel h4 { margin: 4px 0 -4px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.iex-sel, .iex-colours, .iex-mix { display: grid; gap: 12px; }
+.iex-sel[hidden], .iex-mix[hidden], .iex-chips[hidden], .iex-panel [hidden] { display: none; }
+.iex-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.iex-chips .btn.on { background: var(--accent); color: var(--accent-ink); }
+.iex-any { background: none; color: var(--text); font-size: 18px; line-height: 1; }
+.iex-stk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.iex-stk button { aspect-ratio: 1; padding: 6px; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.iex-stk img { width: 100%; height: 100%; display: block; }
+.iex-lab { font-size: 12px; color: var(--muted); margin-bottom: -6px; }
+.iex-say { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 2px solid var(--accent); border-radius: 14px; background: var(--surface2); }
+.iex-say i { flex: none; width: 40px; height: 40px; border-radius: 11px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
+.iex-say i svg { width: 22px; height: 22px; }
+.iex-say > span { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.iex-say b { font-size: 13px; color: var(--accent); }
+.iex-badges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.iex-bdg { padding: 4px; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.iex-bdg canvas { display: block; width: 100%; height: auto; }
+.iex-panel .iex-extra { display: none; }
+.iex-panel.iex-all .iex-bdg.iex-extra { display: block; }
+.iex-panel.iex-all div.iex-extra { display: grid; gap: 12px; }
+.iex-finding > h4, .iex-finding > .iex-stk:not(.iex-found), .iex-finding > .iex-more { display: none; }
+.iex-more { justify-self: stretch; justify-content: center; }
+.iex-tabs { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); }
+.iex-tabs button { background: none; border: 0; border-top: 2px solid transparent; color: var(--muted); padding: 13px 2px; font: inherit; font-size: 13px; font-weight: 600; }
+.iex-tabs button.on { color: var(--accent); border-top-color: var(--accent); }
+/* side by side only when the screen is wider than tall (set by the editor, so the keyboard can't flip it) */
+.iex-wide .iex-main { flex-direction: row; }
+.iex-wide .iex-stage { flex: 1; min-width: 0; }
+.iex-wide .iex-stage canvas { width: min(100%, calc((100vh - 160px) * var(--ar, 1))); }
+.iex-wide .iex-side { flex: none; width: 360px; border-left: 1px solid var(--line); }
+@media (min-width: 600px) {
+  .iex-wrap:not(.iex-wide) .iex-stk { grid-template-columns: repeat(8, 1fr); }
+  .iex-wrap:not(.iex-wide) .iex-badges { grid-template-columns: repeat(6, 1fr); }
+}
+
+/* tag list (tg-) */
+.tg-list { display: flex; flex-direction: column; }
+.tg-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.tg-row:last-child { border-bottom: 0; }
+.tg-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tg-row i { font-style: normal; font-size: 13px; color: var(--faint); }
+
+/* the basic picture editor keeps all its buttons on screen: a taller window, and the picture gives up the height they need */
+#layer .modal:not(.iex-wrap) .sheet:has(.ied) { max-height: 96vh; max-height: 96dvh; }
+.ied canvas { width: min(100%, calc(min(34vh, 96vh - 450px) * var(--ar, 1))); width: min(100%, calc(min(34vh, 96dvh - 450px) * var(--ar, 1))); }
+
+/* on a short wide screen: picture on the left, controls scrolling on the right */
+@media (orientation: landscape) and (max-height: 639px) and (min-width: 560px) {
+  #layer .modal:not(.iex-wrap) .sheet:has(.ied) { max-width: 780px; max-height: 96vh; max-height: 96dvh; }
+  .ied { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .ied > :not(.ied-view) { grid-column: 2; }
+  .ied > .ied-view { grid-column: 1; grid-row: 1 / span 6; position: sticky; top: 0; }   /* no more rows than the controls, or the empty ones add height */
+  .ied canvas { width: min(100%, calc((100vh - 160px) * var(--ar, 1))); width: min(100%, calc((100dvh - 160px) * var(--ar, 1))); }
+  #layer .modal:not(.iex-wrap) .sheet:has(.ied) .sh-head { padding-top: 8px; padding-bottom: 4px; }
+  #layer .modal:not(.iex-wrap) .sheet:has(.ied) .sh-foot { padding-top: 8px; padding-bottom: 8px; }
+  .ied-typing > .ied-view { top: -8px; }
+}
+@media (orientation: landscape) and (max-height: 439px) and (min-width: 560px) {
+  .ied > .muted { display: none; }   /* no room for the hint on a phone */
+}

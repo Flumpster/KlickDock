@@ -1409,6 +1409,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         val s = w.settings
         s.javaScriptEnabled = true
+        prefs.getInt("textzoom", 100).let { if (it != 100) s.textZoom = it }   // the size picked in the menu
         s.domStorageEnabled = true
         s.setSupportZoom(true)
         s.builtInZoomControls = true
@@ -1515,7 +1516,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             @JavascriptInterface
             fun menu(key: String, href: String, src: String) { if (key == menuKey) act.runOnUiThread { if (t === current) pageMenu(w, href, src) } }
             @JavascriptInterface
-            fun file(token: String, name: String, data: String) { act.runOnUiThread { if (token.isNotEmpty() && token == wanted) { wanted = ""; act.saveData(name, data) } } }
+            fun file(token: String, name: String, data: String) { act.runOnUiThread { if (token.isNotEmpty() && token == wanted) { wanted = ""; act.saveData(name, data, keep = !t.priv) } } }
         }, "kdctx")
         w.webViewClient = client(t)
         w.webChromeClient = chrome(t)
@@ -1523,7 +1524,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             pageWorks(t, u)   // a link that hands over a file works too
             settleIcon(t)     // no page is coming, so there is no icon to wait for
             if (u.startsWith("blob:")) { wanted = java.util.UUID.randomUUID().toString(); w.evaluateJavascript(PageExtras.blobJs(u, wanted), null) }
-            else act.handleDownload(u, ua, cd, mime, jarFor(t), pageOf(t))
+            else act.handleDownload(u, ua, cd, mime, jarFor(t), pageOf(t), keep = !t.priv)
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
@@ -3525,6 +3526,128 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         dlg = sheet(ctx, "Library", "Tap to open, hold for a new tab", body, null, true, head = head)
     }
 
+    // ---------- downloads ----------
+
+    private fun downloads(): JSONArray = try { JSONArray(past.getString("downloads", "[]")) } catch (e: Exception) { JSONArray() }
+
+    /** A file saved from an ordinary tab goes to the top of the list. Private tabs never get here. */
+    fun noteDownload(uri: String, name: String, mime: String) {
+        val old = downloads()
+        val now = JSONArray().put(org.json.JSONObject().put("u", uri).put("n", name).put("m", mime).put("t", System.currentTimeMillis()))
+        for (i in 0 until old.length()) { if (now.length() >= 200) break; val e = old.optJSONObject(i) ?: continue; if (e.optString("u") != uri) now.put(e) }
+        past.edit().putString("downloads", now.toString()).apply()
+    }
+
+    private fun openDownload(uri: String, mime: String): Boolean {
+        val u = Uri.parse(uri)
+        try { act.contentResolver.openFileDescriptor(u, "r")!!.close() } catch (e: Exception) { act.toast("That file has been moved or deleted"); return false }
+        return try {
+            act.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(u, mime).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        } catch (e: Exception) { act.toast("No app on this device can open that file"); false }
+    }
+
+    private fun showDownloads() {
+        val ctx = ContextThemeWrapper(act, dialogThemeRes)
+        val body = LinearLayout(ctx); body.orientation = LinearLayout.VERTICAL
+        var dlg: android.app.Dialog? = null
+        fun fill() {
+            body.removeAllViews()
+            val all = downloads()
+            val day = java.text.SimpleDateFormat("d MMMM, HH:mm", java.util.Locale.UK)
+            for (i in 0 until all.length()) {
+                val e = all.optJSONObject(i) ?: continue
+                val name = e.optString("n")
+                body.addView(listRow(ctx, name.substringAfterLast('.', "?").take(3).uppercase(), accent, name, day.format(java.util.Date(e.optLong("t"))), "Remove from the list", {
+                    val rest = JSONArray()
+                    for (j in 0 until all.length()) if (j != i) rest.put(all.get(j))
+                    past.edit().putString("downloads", rest.toString()).apply()
+                    fill()
+                }) { if (openDownload(e.optString("u"), e.optString("m"))) dlg?.dismiss() })
+            }
+            if (all.length() == 0) body.addView(txt(ctx, "Files you download are listed here.", 14f, mutedC))
+            else body.addView(pill(ctx, "Clear list", false, true) { past.edit().remove("downloads").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12) })
+        }
+        fill()
+        dlg = sheet(ctx, "Downloads", "Removing one from the list keeps the file", body, null, true)
+    }
+
+    /** One line of the Downloads and tab lists: a small mark, two lines of text and a cross. */
+    private fun listRow(ctx: Context, mark: String, markColor: Int, title: String, sub: String, crossSays: String, cross: () -> Unit, tap: () -> Unit): View {
+        val r = LinearLayout(ctx)
+        r.orientation = LinearLayout.HORIZONTAL
+        r.gravity = Gravity.CENTER_VERTICAL
+        r.setPadding(dp(8), dp(7), dp(2), dp(7))
+        r.background = softRipple()
+        r.addView(avatar(ctx, mark, markColor))
+        val c = LinearLayout(ctx); c.orientation = LinearLayout.VERTICAL
+        val a = txt(ctx, title, 15f, inkC); a.maxLines = 1; a.ellipsize = TextUtils.TruncateAt.MIDDLE
+        val b = txt(ctx, sub, 12.5f, mutedC); b.maxLines = 1; b.ellipsize = TextUtils.TruncateAt.END
+        c.addView(a); c.addView(b)
+        r.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val x = ImageButton(ctx)
+        x.setImageResource(R.drawable.ic_close); x.setColorFilter(mutedC); x.background = softRipple()
+        x.setPadding(dp(11), dp(11), dp(11), dp(11)); x.scaleType = ImageView.ScaleType.FIT_CENTER
+        x.contentDescription = crossSays
+        x.setOnClickListener { cross() }
+        r.addView(x, LinearLayout.LayoutParams(dp(40), dp(40)))
+        r.setOnClickListener { tap() }
+        return r
+    }
+
+    // ---------- tab search (phones) ----------
+
+    private fun showTabSearch() {
+        val ctx = ContextThemeWrapper(act, dialogThemeRes)
+        val body = LinearLayout(ctx); body.orientation = LinearLayout.VERTICAL
+        var dlg: android.app.Dialog? = null
+        val find = field(ctx, "Search open tabs")
+        fun fill() {
+            body.removeAllViews()
+            val words = find.text.toString().lowercase().trim().split(' ').filter { it.isNotEmpty() }
+            var n = 0
+            for (t in tabs.toList()) {
+                val url = listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } ?: ""
+                val host = hostOf(url)
+                val title = t.title.ifBlank { host.ifEmpty { "New tab" } }
+                val hay = (title + " " + url).lowercase()
+                if (!words.all { hay.contains(it) }) continue
+                val hue = hueByUrl[url] ?: hueByHost[host] ?: (((host.hashCode() % 360) + 360) % 360f)
+                val color = Color.HSVToColor(floatArrayOf(hue, if (light) 0.71f else 0.60f, if (light) 0.59f else 0.75f))
+                val sub = if (t === current) (if (host.isEmpty()) "Open now" else "Open now  \u00b7  $host") else host
+                body.addView(listRow(ctx, (host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase(), color, title, sub, "Close this tab", {
+                    val wasPriv = priv
+                    closeTabNow(t, true)
+                    if (tabs.isEmpty() || !isOpen || priv != wasPriv) dlg?.dismiss() else fill()
+                }) { dlg?.dismiss(); if (t in tabs) select(t) })
+                n++
+            }
+            if (n == 0) body.addView(txt(ctx, "Nothing matches.", 14f, mutedC))
+        }
+        find.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) { }
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
+            override fun afterTextChanged(s: android.text.Editable?) { fill() }
+        })
+        val head = LinearLayout(ctx); head.orientation = LinearLayout.VERTICAL
+        head.isFocusableInTouchMode = true   // so the keyboard waits for a tap on the search box
+        head.addView(find, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        fill()
+        dlg = sheet(ctx, "Tabs", "", body, null, true, head = head)
+    }
+
+    // ---------- text size ----------
+
+    private fun showTextSizes() {
+        val now = prefs.getInt("textzoom", 100)
+        showThemedMenu(moreBtn, true, listOf(80, 90, 100, 115, 130, 150, 175, 200).map { n ->
+            MItem("$n%", side = if (n == now) "\u2713" else null) {
+                prefs.edit().putInt("textzoom", n).apply()
+                (normalTabs + privateTabs).forEach { it.web.settings.textZoom = n }
+            }
+        }, title = "Text size")
+    }
+
     // ---------- menu ----------
 
     private fun showMenu() {
@@ -3869,6 +3992,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             items.add(MItem("# Browse") { })
             items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star) { showPlaces(false) })
             items.add(MItem("History", icon = R.drawable.ic_menu_history) { showPlaces(true) })
+            items.add(MItem("Downloads", icon = R.drawable.ic_menu_download) { showDownloads() })
             if (resources.configuration.screenWidthDp < 600) items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private) { newPrivateTab() })
         }
         items.add(MItem("# Page") { })
@@ -3910,7 +4034,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             themeMode = k
             act.js("try{db.settings.theme='" + k + "';persist();applyTheme();}catch(e){}")
         }, icon = R.drawable.ic_menu_theme) { })
+        items.add(MItem("Text size", side = prefs.getInt("textzoom", 100).toString() + "%", icon = R.drawable.ic_menu_text) { showTextSizes() })
         items.add(MItem("# Tabs") { })
+        if (!isTablet() && tabs.size > 1) items.add(MItem("Search tabs", icon = R.drawable.ic_menu_find) { showTabSearch() })
         items.add(MItem("Close this tab", icon = R.drawable.ic_menu_close) { closeTab(t) })
         items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { if (tabs.size < 2) closeAll() else askCloseAll() })
         if (priv) items.add(MItem("Exit private mode", icon = R.drawable.ic_menu_private) { leavePrivate(false); act.toast("Private tabs closed and cleared") })
@@ -3975,7 +4101,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (items.isNotEmpty()) items.add(MItem("#") { })
             items.add(MItem("Download image", icon = R.drawable.ic_menu_download) {
                 if (img.startsWith("blob:")) w.evaluateJavascript("(function(u){var a=document.createElement('a');a.href=u;a.download='image';a.click()})(" + org.json.JSONObject.quote(img) + ")", null)
-                else { val tb = (normalTabs + privateTabs).firstOrNull { it.web === w }; act.handleDownload(img, w.settings.userAgentString, null, null, tb?.let { jarFor(it) }, tb?.let { pageOf(it) }) }
+                else { val tb = (normalTabs + privateTabs).firstOrNull { it.web === w }; act.handleDownload(img, w.settings.userAgentString, null, null, tb?.let { jarFor(it) }, tb?.let { pageOf(it) }, keep = tb != null && !tb.priv) }
             })
             if (img.startsWith("http")) {
                 items.add(MItem("Open image in a new tab", icon = R.drawable.ic_menu_image) { val from = current; addTab(img, true).opener = from })
@@ -6557,7 +6683,7 @@ else setv(ae,c);
                     // every ordinary web view shares one cache, so with no tab open any of them will do
                     if (normalTabs.isEmpty()) try { WebView(act).let { it.clearCache(true); it.destroy() } } catch (e: Exception) { }
                 }
-                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); past.edit().remove("visited").remove("history").apply() }
+                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); past.edit().remove("visited").remove("history").remove("downloads").apply() }
                 // the remembered tab icons show which sites were visited, so they go with any of these
                 if (on[0] || on[1] || on[2]) forgetIcons()
                 // the Shield's busiest sites include the ones that were opened, so they go with the history. The totals stay

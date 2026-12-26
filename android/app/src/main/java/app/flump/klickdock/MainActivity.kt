@@ -774,7 +774,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private class SaveJob(var name: String, val mime: String, val write: (OutputStream) -> Unit, val start: () -> Unit, val done: (String?, Boolean) -> Unit)
+    private class SaveJob(var name: String, val mime: String, val write: (OutputStream) -> Unit, val start: () -> Unit, val done: (String?, Boolean) -> Unit) {
+        var keep = false   // a download from an ordinary tab, shown in the Downloads list once it is saved
+    }
 
     private val saveQueue = java.util.ArrayDeque<SaveJob>()
     private var saving: SaveJob? = null
@@ -867,7 +869,12 @@ class MainActivity : Activity() {
                 try { android.provider.DocumentsContract.deleteDocument(contentResolver, uri) } catch (x: Exception) { try { contentResolver.delete(uri, null, null) } catch (y: Exception) { } }
             }
             val name = displayName(uri, j.name)
-            runOnUiThread { j.done(if (ok) name else null, false) }
+            // a folder chosen in Android's picker is only readable after a restart if that is asked for
+            if (ok && j.keep) try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) { }
+            runOnUiThread {
+                if (ok && j.keep) browser.noteDownload(uri.toString(), name, j.mime)
+                j.done(if (ok) name else null, false)
+            }
         }
     }
 
@@ -938,9 +945,9 @@ class MainActivity : Activity() {
     }
 
     /** A download from the built-in browser: asks where to save it first. */
-    fun handleDownload(url: String, ua: String?, cd: String?, mime: String?, jar: android.webkit.CookieManager? = null, page: String? = null) {
+    fun handleDownload(url: String, ua: String?, cd: String?, mime: String?, jar: android.webkit.CookieManager? = null, page: String? = null, keep: Boolean = false) {
         val scheme = Uri.parse(url).scheme
-        if (scheme == "data") { saveData("", url); return }
+        if (scheme == "data") { saveData("", url, keep); return }
         if (scheme != "http" && scheme != "https") {
             toast("This kind of download can’t be saved here")
             return
@@ -974,11 +981,11 @@ class MainActivity : Activity() {
                 }
             },
             start = { toast("Downloading…") },
-            done = { saved, cancelled -> if (saved != null) toast("Saved $saved") else if (!cancelled) toast("The download failed") }))
+            done = { saved, cancelled -> if (saved != null) toast("Saved $saved") else if (!cancelled) toast("The download failed") }).also { it.keep = keep })
     }
 
     /** Saves a file that came as a data: address, such as one a page made itself. */
-    fun saveData(name: String, data: String) {
+    fun saveData(name: String, data: String, keep: Boolean = false) {
         val cut = data.indexOf(',')
         val head = if (data.startsWith("data:") && cut > 0) data.substring(5, cut) else ""
         val bytes = try {
@@ -993,7 +1000,7 @@ class MainActivity : Activity() {
         askSave(SaveJob(file, mime,
             write = { out -> out.write(bytes) },
             start = { },
-            done = { saved, cancelled -> if (saved != null) toast("Saved $saved") else if (!cancelled) toast("The download failed") }))
+            done = { saved, cancelled -> if (saved != null) toast("Saved $saved") else if (!cancelled) toast("The download failed") }).also { it.keep = keep })
     }
 
     private fun reply(id: String, json: String) {

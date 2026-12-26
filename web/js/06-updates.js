@@ -143,7 +143,8 @@ function dvBind(box){
 function aboutSection(box){
   box.innerHTML = '<div class="aboutCard"><div class="aboutHead">' + LOGO + '<div class="aboutName"><b>KlickDock</b><span>' + esc(appVersion ? "Version " + appVersion : "Version unknown") + '</span></div><button class="dv-switch" id="dvSwitch" role="switch" hidden><span>Developer mode</span><i class="toggle"></i></button></div><div class="aboutUpd"><span id="verMsg">' + esc(updateNote()) + '</span><div class="aboutBtns"><button class="btn sm" id="verCheck">Check for updates</button><button class="btn sm pri" id="verGet"' + (latestRel ? "" : " hidden") + '>Update</button></div></div></div>' +
     '<button class="btn" id="aboutTour" style="width:100%;margin-top:12px;justify-content:center;gap:8px">' + IC.star + 'Welcome tour</button>' +
-    '<p class="muted" style="font-size:13px;margin:14px 2px 0">Made by Flump. Your links stay on this device unless you turn on sync. No ads, no tracking.</p>';
+    '<p class="muted" style="font-size:13px;margin:14px 2px 0">Made by Flump. Your links stay on this device unless you turn on sync. No ads, no tracking. <button type="button" class="ab-link ab-quiet" id="abCredits">Credits</button></p>';
+  box.querySelector("#abCredits").onclick = showCredits;
   const msg = box.querySelector("#verMsg"), chk = box.querySelector("#verCheck"), get = box.querySelector("#verGet");
   get.onclick = () => { if (latestRel) runUpdate(latestRel); };
   dvBind(box);
@@ -162,6 +163,12 @@ function aboutSection(box){
     chk.disabled = false;
   };
   chk.click();   // a quick check as soon as About opens
+}
+// who made the built-in stickers
+function showCredits(){
+  const link = (u, t) => '<button type="button" class="ab-link" data-u="' + u + '">' + t + "</button>";
+  const m = modal({ title: "Credits", over: true, body: '<p class="muted ab-credits">Stickies and Hand drawn stickers: ' + link("https://streamlinehq.com", "Free icons from Streamline") + ", " + link("https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0") + ", colours and edges changed.</p>", actions: [{ label: "Done", cls: "pri" }] });
+  m.body.querySelectorAll(".ab-link").forEach(b => { b.onclick = () => openExternal(b.dataset.u); });
 }
 function updateNote(){ return latestRel ? "Version " + latestRel.version + " is available." : "Checks GitHub for newer versions."; }
 const LATER = "kd.updlater";

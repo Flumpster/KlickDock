@@ -664,7 +664,7 @@ function bindLocked(c){
   if (q) q.onclick = async () => { if (await vaultUnlockQuick()) render(); else fail("Couldn’t unlock that way. Type your master password."); };
 }
 function vfilter(tab){
-  const D = VAULT.data, q = (typeof query === "string" ? query : "").trim().toLowerCase();
+  const D = VAULT.data, q = fold((typeof query === "string" ? query : "").trim());
   tab = tab || VAULT.tab;
   return D.items.filter(i => {
     if (tab === "fav" && !i.fav) return false;
@@ -672,7 +672,7 @@ function vfilter(tab){
     if (tab === "nf" && i.folder) return false;
     if (tab.startsWith("f:") && i.folder !== tab.slice(2)) return false;
     if (!q) return true;
-    return [i.name, i.login && i.login.username, i.login && i.login.uris.join(" "), i.notes].join(" ").toLowerCase().includes(q);
+    const hay = [i.name, i.login && i.login.username, i.login && i.login.uris.join(" "), i.notes].join(" "); return fold(hay).includes(q);
   }).sort((a, b) => (b.fav - a.fav) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 const vSub = i => i.type === 1 ? i.login.username : i.type === 3 ? (i.card.brand || "Card") + (i.card.number ? " •••• " + i.card.number.slice(-4) : "") : V_TYPES[i.type];

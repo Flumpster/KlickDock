@@ -304,6 +304,8 @@ function folderIds(id){ const s = new Set([id]); let grew = true; while (grew) {
 function folderPath(id){ const out = []; let f = folderById(id), n = 0; while (f && n++ < 20) { out.unshift(f.name); f = f.parent ? folderById(f.parent) : null; } return out.join(" / "); }
 function allTags(){ const m = new Map(); db.links.forEach(l => isPrivLink(l) || l.tags.forEach(t => { const k = t.toLowerCase(); const e = m.get(k); if (e) e.n++; else m.set(k, { name: t, n: 1 }); })); return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)); }
 function canonTag(t){ t = String(t).trim().replace(/^#/, ""); const k = t.toLowerCase(); const e = allTags().find(x => x.name.toLowerCase() === k); return e ? e.name : t; }
+// for searching: lower case with the accents taken off, so "cafe" finds "Café"
+const fold = s => { s = String(s).toLowerCase(); return /[^\x00-\x7f]/.test(s) ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s; };
 const hasTag = (l, t) => l.tags.some(x => x.toLowerCase() === String(t).toLowerCase());
 function findByUrl(url){ const k = normKey(url); return db.links.find(l => normKey(l.url) === k); }
 
@@ -647,3 +649,20 @@ function dkCheck(img){
   found.then(dk => { if (img.src === src) img.classList.toggle("dk-ic", dk); });
 }
 document.addEventListener("load", e => { if (e.target.tagName === "IMG") dkCheck(e.target); }, true);
+
+// Sliders only move when dragged sideways, so scrolling past one with a finger leaves it alone
+(() => {
+  let s = null;
+  const isSlider = e => e.target && e.target.tagName === "INPUT" && e.target.type === "range";
+  const putBack = () => { if (s && !s.go) s.el.value = s.v; };
+  const done = () => { const was = s; setTimeout(() => { putBack(); if (s === was) s = null; }, 0); };
+  addEventListener("pointerdown", e => { s = e.pointerType !== "mouse" && isSlider(e) ? { el: e.target, v: e.target.value, x: e.clientX, y: e.clientY, go: false } : null; }, true);
+  addEventListener("touchmove", e => {
+    if (!s || s.go || e.target !== s.el) return;
+    const t = e.touches[0], dx = Math.abs(t.clientX - s.x), dy = Math.abs(t.clientY - s.y);
+    if (dx > 8 && dx > dy) s.go = true;
+  }, { capture: true, passive: true });
+  ["input", "change"].forEach(n => addEventListener(n, e => { if (s && !s.go && e.target === s.el) { putBack(); e.stopImmediatePropagation(); } }, true));
+  addEventListener("touchend", done, true);
+  addEventListener("touchcancel", done, true);
+})();

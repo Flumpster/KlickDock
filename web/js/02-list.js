@@ -74,11 +74,12 @@ function inView(l){
 }
 function matches(l, terms, paths){
   if (!terms.length) return true;
-  const hay = (l.title + " " + l.url + " " + l.desc + " " + l.note + " " + l.tags.join(" ") + " " + fids(l).map(i => paths.get(i) || "").join(" ")).toLowerCase();
-  return terms.every(t => hay.includes(t));
+  const hay = (l.title + " " + l.url + " " + l.desc + " " + l.note + " " + l.tags.join(" ") + " " + fids(l).map(i => paths.get(i) || "").join(" "));
+  const h = fold(hay);
+  return terms.every(t => h.includes(t));
 }
 function visibleLinks(anyOrder){
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const terms = fold(query).split(/\s+/).filter(Boolean);
   if (view.t === "folder") view.set = folderIds(view.id);
   const sortKey = view.t === "recent" ? (db.settings.recentSort || "recent") : db.settings.sort;
   const paths = terms.length ? new Map(db.folders.map(f => [f.id, folderPath(f.id)])) : null;   // worked out once, not once per link
@@ -164,7 +165,7 @@ function renderSide(){
   if (showP) h += privHtml();
   const tags = allTags();
   if (tags.length) {
-    h += '<div class="side-h"><span>Tags</span></div><div class="tagcloud">';
+    h += '<div class="side-h"><span>Tags</span><span class="side-btns"><button class="addbtn" data-act="editTags" aria-label="Edit tags">' + IC.edit + '<span>Edit</span></button></span></div><div class="tagcloud">';
     tags.slice(0, 40).forEach(t => { h += '<button class="tagpill' + (!query && view.t === "tag" && view.id.toLowerCase() === t.name.toLowerCase() ? " on" : "") + '" data-view="tag" data-id="' + esc(t.name) + '">' + esc(t.name) + ' <i>' + t.n + '</i></button>'; });
     h += '</div>';
   }
@@ -172,6 +173,45 @@ function renderSide(){
   $("side").innerHTML = h;
   $("side").scrollTop = sideTop;
   document.body.classList.toggle("freordering", folderReordering);
+}
+
+// Every tag, to rename or delete. Renaming one to the name of another merges the two.
+function tagsDialog(){
+  const m = modal({ title: "Tags", icon: IC.tag, body: '<div class="tg-list"></div>', actions: [{ label: "Done", cls: "pri" }] });
+  const box = m.body.querySelector(".tg-list");
+  let tags = [];
+  const draw = () => {
+    tags = allTags();
+    box.innerHTML = tags.map((t, i) => '<div class="tg-row"><span class="tg-nm">' + esc(t.name) + '</span><i>' + t.n + '</i><button type="button" class="icon-btn" data-tg="ren" data-i="' + i + '" aria-label="Rename ' + esc(t.name) + '">' + IC.edit + '</button><button type="button" class="icon-btn" data-tg="del" data-i="' + i + '" aria-label="Delete ' + esc(t.name) + '">' + IC.trash + '</button></div>').join("") || '<p class="muted">No tags yet</p>';
+  };
+  // "to" empty takes the tag off altogether
+  const retag = (from, to, label) => {
+    const k = from.toLowerCase(), before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] });
+    db.links.forEach(l => {
+      if (!hasTag(l, from)) return;
+      const out = [];
+      l.tags.forEach(x => { const y = x.toLowerCase() === k ? to : x; if (y && !out.some(z => z.toLowerCase() === y.toLowerCase())) out.push(y); });
+      l.tags = out;
+    });
+    const back = undoer(before);
+    if (view.t === "tag" && view.id.toLowerCase() === k) view = to ? { t: "tag", id: to } : { t: "all", id: "" };
+    persist(); render(); draw();
+    toast(label, { action: "Undo", fn: () => { back(); persist(); render(); if (!m.closed) draw(); } });
+  };
+  box.addEventListener("click", async e => {
+    const b = e.target.closest("[data-tg]"); if (!b) return;
+    const t = tags[+b.dataset.i]; if (!t) return;
+    if (b.dataset.tg === "del") {
+      if (await confirmBox("Delete the tag " + t.name + "?", "It comes off " + plural(t.n, "link") + ". The links stay.", "Delete", true)) retag(t.name, "", "Tag deleted");
+      return;
+    }
+    const v = await promptBox("Rename tag", "Name", t.name, "Rename");
+    const nm = (v || "").trim().replace(/^#/, "").replace(/,/g, " ").trim();
+    if (!nm || nm === t.name) return;
+    const other = allTags().find(x => x.name.toLowerCase() === nm.toLowerCase() && x.name.toLowerCase() !== t.name.toLowerCase());
+    retag(t.name, other ? other.name : nm, other ? "Merged into " + other.name : "Tag renamed");
+  });
+  draw();
 }
 
 // ---- cards, rows and tiles ----
@@ -328,6 +368,7 @@ function renderMain(){
   if (query || view.t === "recent" || list.length < 2) reordering = false;
   if (list.length > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder">' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
   if (list.length) h += '<button class="btn openall" data-act="select"' + (reordering ? ' disabled' : '') + '>' + IC.select + 'Select</button>';
+  if (view.t === "recent" && list.length && !query) h += '<button class="btn openall" data-act="clearRecent">' + IC.x + 'Clear</button>';
   if (view.t === "moved" && list.length && !query) h += '<button class="btn openall" data-act="updateAll"' + (reordering ? ' disabled' : '') + '>' + IC.refresh + 'Update all</button>';
   if (view.t === "folder" && list.length) h += '<button class="btn openall" data-act="openAll"' + (reordering ? ' disabled' : '') + '>' + IC.tabs + 'Open all</button>';
   if (list.length > 1) { const rv = view.t === "recent", cur = rv ? (db.settings.recentSort || "recent") : db.settings.sort; h += '<select class="sortsel" id="sortSel" aria-label="Sort"' + (reordering ? ' disabled' : '') + '>' + Object.keys(SORTS).filter(k => !rv || k !== "mine").map(k => '<option value="' + k + '"' + (cur === k ? " selected" : "") + '>' + SORTS[k] + '</option>').join("") + '</select>'; }
@@ -411,7 +452,7 @@ function renderSel(){
   const pinName = (unpinMode ? "Unpin" : "Pin") + (pinnedN > 0 && pinnedN < selL.length ? " " + (unpinMode ? pinnedN : selL.length - pinnedN) : "");
   const b = (act, ic, nm) => '<button class="icon-btn" data-sel="' + act + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '<span>' + nm + '</span></button>';
   bar.innerHTML = '<button class="icon-btn" data-sel="cancel" aria-label="Cancel">' + IC.x + '</button><span class="cnt">' + sel.size + '<span class="w"> selected</span></span>' +
-    b("all", IC.select, allSel ? "None" : "All") + b("open", IC.tabs, "Open") + b("move", IC.folder, "Move") + b("tag", IC.tag, "Tag") + b("pin", IC.pin, pinName) + b("del", IC.trash, "Delete");
+    b("all", IC.select, allSel ? "None" : "All") + b("open", IC.tabs, "Open") + b("move", IC.folder, "Move") + b("tag", IC.tag, "Tag") + b("read", IC.later, "Reading") + b("pin", IC.pin, pinName) + b("del", IC.trash, "Delete");
 }
 function render(){
   const q = $("q"); if (q.value !== query) q.value = query;
@@ -441,8 +482,9 @@ async function selAction(a){
     if (ids === undefined) return;
     withUndo("Moved " + plural(L.length, "link"), () => L.forEach(l => { setFolders(l, ids); })); clearSel(); render();
   } else if (a === "tag") {
-    const t = await promptBox("Add a tag", "Tag for " + plural(L.length, "link"), "", "Add");
-    if (t) { const tag = canonTag(t); L.forEach(l => { if (!hasTag(l, tag)) l.tags.push(tag); }); persist(); clearSel(); render(); toast("Tagged " + plural(L.length, "link")); }
+    selTags(L);
+  } else if (a === "read") {
+    selReading(L);
   } else if (a === "pin") {
     const on = !(L.filter(l => l.pin).length * 2 > L.length);   // same rule as the button label
     const ch = L.filter(l => !!l.pin !== on); ch.forEach(l => { l.pin = on; }); persist(); clearSel(); render(); toast((on ? "Pinned " : "Unpinned ") + plural(ch.length, "link"));
@@ -450,6 +492,28 @@ async function selAction(a){
     if (!(await confirmBox("Delete " + plural(L.length, "link") + "?", "They are removed from your library. You can undo right after.", "Delete", true))) return;
     withUndo("Deleted " + plural(L.length, "link"), () => { trashLinks(db.links.filter(l => sel.has(l.id))); db.links = db.links.filter(l => !sel.has(l.id)); }); clearSel(); render();
   }
+}
+
+// Add a tag to the chosen links, or take one off that some of them have
+function selTags(L){
+  const add = async () => {
+    const t = await promptBox("Add a tag", "Tag for " + plural(L.length, "link"), "", "Add");
+    if (t) { const tag = canonTag(t); L.forEach(l => { if (!hasTag(l, tag)) l.tags.push(tag); }); persist(); clearSel(); render(); toast("Tagged " + plural(L.length, "link")); }
+  };
+  const have = new Map(); L.forEach(l => l.tags.forEach(t => have.set(t.toLowerCase(), t)));
+  if (!have.size) { add(); return; }
+  menuSheet("Tags for " + plural(L.length, "link"), [{ icon: IC.plus, label: "Add a tag", fn: add }, "-"].concat([...have.values()].sort((a, b) => a.localeCompare(b)).map(t => ({
+    icon: IC.x, label: "Remove #" + t, fn: () => { const has = L.filter(l => hasTag(l, t)); withUndo("Tag taken off " + plural(has.length, "link"), () => has.forEach(l => { l.tags = l.tags.filter(x => x.toLowerCase() !== t.toLowerCase()); })); clearSel(); render(); }
+  }))));
+}
+function selReading(L){
+  const out = L.filter(l => !l.later), unread = L.filter(l => l.later && !l.read), inl = L.filter(l => l.later);
+  const go = (list, label, fn) => () => { withUndo(label + " " + plural(list.length, "link"), () => list.forEach(fn)); clearSel(); render(); };
+  menuSheet("Reading list", [
+    out.length ? { icon: IC.later, label: "Add to reading list", small: String(out.length), fn: go(out, "Added", l => { l.later = true; l.read = false; }) } : null,
+    unread.length ? { icon: IC.check, label: "Mark as read", small: String(unread.length), fn: go(unread, "Marked as read", l => { l.read = true; }) } : null,
+    inl.length ? { icon: IC.x, label: "Remove from reading list", small: String(inl.length), fn: go(inl, "Removed", l => { l.later = false; }) } : null
+  ]);
 }
 
 // ---- opening ----
@@ -1177,6 +1241,8 @@ function listAct(a){
   if (a === "add") openEditor(null);
   else if (a === "import") importDialog();
   else if (a === "newFolder") newFolderFlow();
+  else if (a === "clearRecent") withUndo("Recently opened cleared", () => db.links.forEach(l => { if (l.opened) l.opened = 0; }));
+  else if (a === "editTags") tagsDialog();
   else if (a === "updateAll") updateAllMoved(visibleLinks().filter(isMoved));
   else if (a === "reorder") toggleReorder();
   else if (a === "reorderFolders") toggleFolderReorder();
