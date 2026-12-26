@@ -1828,3 +1828,7 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
   .iex-start.iex-sq i { display: none; }
   .iex-start.iex-sq p { display: grid; grid-template-columns: repeat(2, 62px); }
 }
+
+/* dark mode, About only: its two plain buttons get a lighter fill and a clear edge */
+:root:not([data-theme="light"]) .aboutCard .btn:not(.pri),
+:root:not([data-theme="light"]) #aboutTour { background: #353c4a; border-color: #5a6478; }
