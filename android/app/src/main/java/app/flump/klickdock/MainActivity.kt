@@ -341,6 +341,7 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancel", null).create()
         dlg.show()
+        browser.themeDialog(dlg)
     }
 
     fun copyText(text: String) {

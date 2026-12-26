@@ -523,8 +523,28 @@ function kwIcon(t){
   const r = rules.find(x => x[0].test(t));
   return IC[r ? r[1] : "info"] || IC.info;
 }
+// A closed window leaves a copy behind that slides down. The window itself is gone at once, so nothing else has to wait for it.
+let sfOpened = 0, sfShutAt = -1;
+function sfLeave(wrap){
+  if (["km-wrap", "iex-wrap", "m-over", "ep-out"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
+  const ghost = wrap.cloneNode(true), top = wrap.querySelector(".sh-body").scrollTop, opened = sfOpened;
+  ghost.querySelectorAll("[id]").forEach(x => x.removeAttribute("id"));
+  ghost.classList.remove("ep-win", "ep-back", "ep-wait"); ghost.classList.add("sf-gone"); ghost.setAttribute("aria-hidden", "true");
+  wrap.before(ghost); ghost.querySelector(".sh-body").scrollTop = top;
+  // another window straight after means this one was only swapped, so there is nothing to slide away
+  queueMicrotask(() => { if (sfOpened !== opened) ghost.remove(); else setTimeout(() => ghost.remove(), 210); });
+}
+// the end of a long window fades out while there is more below
+function sfFade(body){
+  const look = () => body.classList.toggle("sf-more", body.scrollHeight - body.scrollTop - body.clientHeight > 4);
+  body.addEventListener("scroll", look, { passive: true });
+  if (window.ResizeObserver) { const ro = new ResizeObserver(look); ro.observe(body); [...body.children].forEach(c => ro.observe(c)); }
+  new MutationObserver(look).observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style"] });
+  requestAnimationFrame(look);
+}
 function modal(o){
   const from = pageBack; pageBack = null;
+  sfOpened++;
   const wrap = document.createElement("div");
   wrap.className = "modal";
   wrap.innerHTML = '<div class="sheet' + (o.wide ? " wide" : "") + '" role="dialog" aria-modal="true"><div class="sh-head"><button class="icon-btn kb-back" data-kb aria-label="Back" title="Back" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h2></h2><button class="icon-btn" data-x aria-label="Close">' + IC.x + '</button></div><div class="sh-body"></div><div class="sh-foot"></div></div>';
@@ -538,7 +558,7 @@ function modal(o){
   const body = wrap.querySelector(".sh-body"), foot = wrap.querySelector(".sh-foot");
   if (typeof o.body === "string") body.innerHTML = o.body; else if (o.body) body.appendChild(o.body);
   const m = { el: wrap, body, foot, closed: false };
-  m.close = v => { if (m.closed) return; m.closed = true; const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); wrap.remove(); if (o.onClose) o.onClose(v); };
+  m.close = v => { if (m.closed) return; m.closed = true; sfShutAt = sfOpened; queueMicrotask(() => { sfShutAt = -1; }); const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); sfLeave(wrap); wrap.remove(); if (o.onClose) o.onClose(v); };
   m.setActions = list => {
     foot.innerHTML = "";
     (list || []).forEach(a => {
@@ -559,8 +579,10 @@ function modal(o){
   // "over": it takes the place of the window underneath, which comes back when this one closes, so the two never show through each other
   if (o.over && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }
   try { const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur(); } catch (e) {}
+  if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
   $("layer").appendChild(wrap);
   modals.push(m);
+  sfFade(body);
   return m;
 }
 // Back on an editor with unsaved changes asks first. An editor says whether it has any with its own dirty().

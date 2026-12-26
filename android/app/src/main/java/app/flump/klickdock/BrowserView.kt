@@ -4840,10 +4840,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun dockWindow(w: android.view.Window?, fill: Int, width: Int, height: Int) {
         if (w == null) return
         val r = dp(22).toFloat()
-        val g = GradientDrawable()
-        g.setColor(fill); g.setStroke(dp(1), lineC)
-        g.cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-        w.setBackgroundDrawable(g)
+        w.setBackgroundDrawable(goldTop(fill, r, 0f))
         // the panel's colour runs on under the gesture bar, to the very bottom of the screen
         w.addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
         if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false)
@@ -4855,6 +4852,34 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         // the window is placed above the system bar, so it is pushed down by the bar's height and its colour reaches the screen edge
         val inset = if (android.os.Build.VERSION.SDK_INT >= 30) (act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0) else 0
         w.attributes = w.attributes.also { it.y = -(if (inset > 0) inset else navH()) }
+    }
+
+    /** A window's background with the gold line along the top, as on the menus. [foot] rounds the bottom corners. */
+    private fun goldTop(fill: Int, r: Float, foot: Float): android.graphics.drawable.LayerDrawable {
+        fun shape(c: Int) = GradientDrawable().also { it.setColor(c); it.cornerRadii = floatArrayOf(r, r, r, r, foot, foot, foot, foot) }
+        return android.graphics.drawable.LayerDrawable(arrayOf(shape(accent), shape(fill))).also { it.setLayerInset(1, 0, dp(2), 0, 0) }
+    }
+
+    /**
+     * Brings a small window up from the bottom. One with a box to type in floats just above the bottom,
+     * so the keyboard can still push it up. The rest sit on the screen edge like the Shield windows.
+     */
+    private fun placeLow(w: android.view.Window?, fill: Int, width: Int = 0) {
+        if (w == null) return
+        val dm = resources.displayMetrics
+        val winDp = (maxOf(dm.widthPixels, 1) / dm.density).toInt()
+        val wide = if (width > 0) width else if (winDp >= 600) dp(minOf(winDp - 32, 600)) else dm.widthPixels
+        fun typing(v: View): Boolean = v is EditText || (v is ViewGroup && (0 until v.childCount).any { typing(v.getChildAt(it)) })
+        if (typing(w.decorView)) {
+            val r = dp(22).toFloat()
+            w.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(goldTop(fill, r, r), dp(8)))
+            w.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            w.setWindowAnimations(R.style.ShieldWindowOut)
+            w.setLayout(wide, ViewGroup.LayoutParams.WRAP_CONTENT)
+        } else {
+            dockWindow(w, fill, wide, ViewGroup.LayoutParams.WRAP_CONTENT)
+            w.decorView.setPadding(0, dp(6), 0, dp(12) + navH())
+        }
     }
 
     /** The window rises from the bottom edge, quick at first and settling gently. */
@@ -4872,9 +4897,18 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     fun themeDialog(d: AlertDialog) {
-        val bg = android.graphics.drawable.GradientDrawable().also { it.setColor(barC); it.cornerRadius = dp(22).toFloat(); it.setStroke(dp(1), lineC) }
-        d.window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(bg, dp(8)))
-        listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach { d.getButton(it)?.setTextColor(accent) }
+        placeLow(d.window, barC)
+        slideIn(d.window)
+        // the same round buttons as the app's own windows
+        listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach { which ->
+            val b = d.getButton(which) ?: return@forEach
+            val main = which == AlertDialog.BUTTON_POSITIVE
+            b.isAllCaps = false
+            b.setTextColor(if (main) onAccent else accentInk)
+            b.background = if (main) roundBg(accent, 22, accent) else roundBg(barC, 22, tint(accent, 0x8C))
+            b.setPadding(dp(18), 0, dp(18), 0)
+            (b.layoutParams as? ViewGroup.MarginLayoutParams)?.let { it.leftMargin = dp(8); b.layoutParams = it }
+        }
         d.findViewById<android.widget.TextView>(android.R.id.message)?.setTextColor(mutedC)
         d.findViewById<android.widget.TextView>(resources.getIdentifier("alertTitle", "id", "android"))?.setTextColor(inkC)
         d.findViewById<android.widget.TextView>(android.R.id.title)?.setTextColor(inkC)
@@ -5278,8 +5312,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val root = LinearLayout(ctx)
         root.orientation = LinearLayout.VERTICAL
         // on a phone the long lists rise from the bottom and fill the screen under the tabs
-        val docked = dock && !isTablet()
-        if (docked) root.setPadding(dp(18), dp(18), dp(18), dp(8) + navH()) else root.setPadding(dp(22), dp(22), dp(22), dp(18))
+        val docked = (dock || tall) && !isTablet()
+        // on tablets the long ones come up from the bottom edge and slide back down, like the Shield windows
+        val low = isTablet() && (dock || tall)
+        val long = dock || tall
+        val side = if (docked) 18 else 22
+        val under = if (docked) dp(8) + navH() else if (low) dp(16) + navH() else dp(18)
+        root.setPadding(dp(side), dp(side), dp(side), under)
+        root.clipToPadding = false
         val names = LinearLayout(ctx); names.orientation = LinearLayout.VERTICAL
         names.addView(txt(ctx, title, 20f, inkC, true))
         if (sub.isNotEmpty()) names.addView(txt(ctx, sub, 13.5f, mutedC).also { it.setPadding(0, dp(4), 0, 0) })
@@ -5287,47 +5327,64 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val top = LinearLayout(ctx); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
             top.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             top.addView(pill(ctx, "Close", false) { dlg.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
+            if (primary != null) top.addView(pill(ctx, primary, true) { onPrimary(dlg) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
             root.addView(top)
         } else root.addView(names)
-        val sc = android.widget.ScrollView(ctx)
+        // a long list fades out at its end, into the window itself
+        val sc = object : android.widget.ScrollView(ctx) { override fun getTopFadingEdgeStrength(): Float = 0f }
         sc.isVerticalScrollBarEnabled = false
+        if (long) { sc.isVerticalFadingEdgeEnabled = true; sc.setFadingEdgeLength(dp(100)) }
+        // the scrolling part reaches into the window's right margin, so the scroll handle sits there and not on the words
+        val holder = FrameLayout(ctx)
+        holder.setPadding(0, 0, dp(side), if (!long) 0 else dp(if (docked) 24 else 70))
+        sc.addView(holder)
         val pin = if (roomToPin()) head else null
         if (head != null && pin == null) {
             val all = LinearLayout(ctx); all.orientation = LinearLayout.VERTICAL
             all.addView(head); all.addView(body)
-            sc.addView(all)
-        } else sc.addView(body)
+            holder.addView(all)
+        } else holder.addView(body)
         val lpBody = if (tall) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lpBody.topMargin = dp(if (pin == null) 14 else 4)
         // a head stays put above the scrolling part, so the scroll handle starts under it
         if (pin != null) root.addView(pin, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(14) })
         val scBox = FrameLayout(ctx)
         scBox.addView(sc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        attachHandle(ctx, scBox, sc)
+        attachHandle(ctx, scBox, sc, if (docked) 4 else 6)
+        lpBody.rightMargin = -dp(side)
         root.addView(scBox, lpBody)
         val row = LinearLayout(ctx)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        row.setPadding(0, dp(16), 0, 0)
-        row.addView(pill(ctx, if (primary == null) "Close" else "Cancel", false) { dlg.dismiss() })
+        row.setPadding(0, dp(if (long) 4 else 16), 0, 0)
+        val shut = pill(ctx, if (primary == null) "Close" else "Cancel", false) { dlg.dismiss() }
+        // filled with the window colour, so the fading list doesn't show through it
+        if (long) shut.background = roundBg(sheetC, 22, tint(accent, 0x8C))
+        row.addView(shut)
         if (primary != null) row.addView(pill(ctx, primary, true) { onPrimary(dlg) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
-        if (!docked) root.addView(row)
+        // on a long window the buttons sit over the end of the list, which fades out behind them
+        if (!docked) {
+            if (long) scBox.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).also { it.rightMargin = dp(side) })
+            else root.addView(row)
+        }
         dlg.setContentView(root)
         dlg.show()
-        if (docked) {
+        if (docked || low) {
             followScreen(dlg) {
+                if (low) {
+                    val dm = resources.displayMetrics
+                    val winDp = (maxOf(dm.widthPixels, 1) / dm.density).toInt()
+                    dockWindow(dlg.window, sheetC, dp(minOf(winDp - 32, 600)), filtersHeight())
+                    return@followScreen
+                }
                 dockWindow(dlg.window, sheetC, resources.displayMetrics.widthPixels, underTabs())
-                // the gold line along the top, as on the menus
-                val r = dp(22).toFloat()
-                fun shape(c: Int) = GradientDrawable().also { it.setColor(c); it.cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
-                dlg.window?.setBackgroundDrawable(android.graphics.drawable.LayerDrawable(arrayOf(shape(accent), shape(sheetC))).also { it.setLayerInset(1, 0, dp(2), 0, 0) })
             }
             // the window doesn't move for the keyboard, so the list makes room for it
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 root.setOnApplyWindowInsetsListener { v, ins ->
                     val keys = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
-                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, dp(8) + maxOf(keys, navH()))
+                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, dp(if (low) 16 else 8) + maxOf(keys, navH()))
                     ins
                 }
             }
@@ -5338,10 +5395,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         followScreen(dlg) {
             val dm = resources.displayMetrics
             val winDp = (maxOf(dm.widthPixels, 1) / dm.density).toInt()
-            val w = if (winDp >= 600) dp(minOf(winDp - 64, if (narrow) 480 else 560)) else dm.widthPixels - dp(24)
-            dlg.window?.setLayout(w, if (tall) minOf((dm.heightPixels * 0.86f).toInt(), dp(760)) else ViewGroup.LayoutParams.WRAP_CONTENT)
+            val w = if (winDp >= 600) dp(minOf(winDp - 64, if (narrow) 480 else 560)) else dm.widthPixels
+            placeLow(dlg.window, sheetC, w)
         }
-        dlg.window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(roundBg(sheetC, 22, lineC), dp(4)))
+        slideIn(dlg.window)
         dlg.window?.setDimAmount(0.35f)
         return dlg
     }
@@ -6308,6 +6365,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 dl = it
                 shieldDlg = it
                 it.show(); themeDialog(it)
+                it.window?.decorView?.setPadding(0, 0, 0, 0)
                 run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window) }
                 // the columns depend on the screen shape, so a rotation builds the panel again
                 val sz = { if (flashFn == null) { resizers.clear(); it.window?.setWindowAnimations(0); it.dismiss(); showShield(t) } }
