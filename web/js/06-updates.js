@@ -123,6 +123,8 @@ const isNewerTest = (a, b) => isNewer(a, b) || (!isNewer(b, a) && testNo(a) > te
 async function newerTest(){
   try { const t = await fetchLatest(true); return !t.none && isNewerTest(t.version, appVersion) && hasApk(t) ? t : null; } catch (e) { return null; }
 }
+// a release numbered above the test goes straight on, so there is one install and not two
+const releaseWins = (rel, test) => !rel.none && hasApk(rel) && isNewer(rel.version, test.version);
 let latestRel = null;
 let dvDemo = false;
 function dvOn(){ try { return NATIVE ? !!Android.devMode() : dvDemo; } catch (e) { return false; } }
@@ -152,8 +154,9 @@ function aboutSection(box){
   chk.onclick = async () => {
     msg.textContent = "Checking…"; chk.disabled = true;
     try {
-      const test = dvOn() && appVersion ? await newerTest() : null;
-      const rel = test || await fetchLatest();
+      let test = dvOn() && appVersion ? await newerTest() : null, full = null;
+      if (test) { try { full = await fetchLatest(); } catch (e) {} if (full && releaseWins(full, test)) test = null; }
+      const rel = test || full || await fetchLatest();
       if (test) { latestRel = test; msg.textContent = "Version " + test.version + " is available."; get.hidden = false; }
       else if (rel.none) msg.textContent = "No release has been published yet.";
       else if (!appVersion) { latestRel = rel; msg.textContent = "The newest release is " + rel.tag + "."; get.hidden = false; }
@@ -180,7 +183,8 @@ async function atStart(attempt){
   const testing = dvOn();
   if (!testing && /-test/i.test(appVersion)) return;   // a test build never offers a release, the About page still checks on request
   let rel = testing ? await newerTest() : null;
-  const isTest = !!rel;
+  let isTest = !!rel;
+  if (rel) { try { const full = await fetchLatest(); if (releaseWins(full, rel)) { rel = full; isTest = false; } } catch (e) {} }
   if (!rel) try { rel = await fetchLatest(); } catch (e) { if (attempt < 4) setTimeout(() => atStart(attempt + 1), 3000 * attempt); return; }   // the network may not be up yet
   lastUpdCheck = now();
   if (!isTest && (rel.none || !isNewer(rel.version, appVersion))) return;

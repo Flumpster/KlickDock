@@ -224,6 +224,8 @@ class Updater(private val act: Activity) {
             val installer = act.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             params.setAppPackageName(act.packageName)
+            // an app updating itself may skip Android's "Update this app?" box. Android can still ask, and the box is handled below
+            if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             val id = installer.createSession(params)
             val session = installer.openSession(id)
             try {
