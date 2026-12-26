@@ -6303,12 +6303,14 @@ function isLogin(e){return !!e&&!isOtp(e)&&(isPw(e)||isUser(e))}
 function kind(e){return !isPw(e)?'user':(e.autocomplete||'').toLowerCase()==='new-password'||(e.form?e.form.querySelectorAll('input[type=password]').length:pwFields().length)>1?'newpw':'pw'}
 function where(e){var r=e.getBoundingClientRect(),v=window.visualViewport;return [r.left-(v?v.offsetLeft:0),r.top-(v?v.offsetTop:0),r.width,r.height,v?v.width:window.innerWidth]}
 function open(e,asked){var p=where(e);P.list(K,kind(e),p[0],p[1],p[2],p[3],p[4],asked)}
-var wait=0,mv=0;
+var wait=0,mv=0,st=0,hid=0;
 document.addEventListener('focusin',function(ev){var e=ev.target;clearTimeout(wait);P.close(K);if(isOtp(e)){P.focus(K,'otp')}else if(isLogin(e)&&!e.value){wait=setTimeout(function(){if(document.activeElement===e&&!e.value)open(e,false)},350)}},true);
 document.addEventListener('focusout',function(){setTimeout(function(){if(!isLogin(document.activeElement)){clearTimeout(wait);P.close(K)}},200)},true);
 document.addEventListener('input',function(ev){if(ev.isTrusted){clearTimeout(wait);P.close(K)}},true);
-function follow(){if(!mv)mv=setTimeout(function(){mv=0;var e=document.activeElement;if(isLogin(e)){var p=where(e);P.move(K,p[0],p[1],p[2],p[3],p[4])}},80)}
-window.addEventListener('scroll',follow,true);window.addEventListener('resize',follow);if(window.visualViewport){visualViewport.addEventListener('resize',follow);visualViewport.addEventListener('scroll',follow)}
+function follow(){if(!mv&&!hid)mv=setTimeout(function(){mv=0;if(!hid)stick()},80)}
+function stick(){var e=document.activeElement;if(isLogin(e)){var p=where(e);P.move(K,p[0],p[1],p[2],p[3],p[4])}}
+function scrolled(){if(!hid){if(!isLogin(document.activeElement))return;hid=1;P.move(K,0,0,0,0,0)}clearTimeout(st);st=setTimeout(function(){hid=0;stick()},160)}
+window.addEventListener('scroll',scrolled,true);window.addEventListener('resize',follow);if(window.visualViewport){visualViewport.addEventListener('resize',follow);visualViewport.addEventListener('scroll',scrolled)}
 function grab(form){var fs=form&&form.querySelectorAll?[].slice.call(form.querySelectorAll('input[type=password]')):pwFields(),p=null,i;for(i=0;i<fs.length;i++){if(fs[i].value){p=fs[i];break}}if(!p)return;var u=userFor(p);P.submit(K,u?u.value:'',p.value)}
 document.addEventListener('submit',function(ev){try{grab(ev.target)}catch(x){}},true);
 document.addEventListener('click',function(ev){try{var b=ev.target.closest&&ev.target.closest('button,input[type=submit],input[type=button],[role=button]');if(!b)return;var tx=(b.innerText||b.value||'');if(b.type==='submit'||/log|sign|continue|submit|register|create|join|enter|next/i.test(tx))grab(b.form||null)}catch(x){}},true);
@@ -6498,7 +6500,11 @@ else setv(ae,c);
     /** Under the box, lined up with its right hand end, or above it when there is more room there. */
     private fun placeList(t: Tab, at: DoubleArray) {
         val v = afChip as? android.widget.ScrollView ?: return
-        if (!listShown || at[4] <= 0 || t.web.width <= 0 || content.width <= 0) return
+        if (!listShown) return
+        // the page is scrolling: the list steps aside, since it cannot keep pace with it, and comes back under the box when it stops
+        if (at[4] <= 0) { v.animate().cancel(); v.visibility = View.INVISIBLE; return }
+        if (t.web.width <= 0 || content.width <= 0) return
+        if (v.visibility != View.VISIBLE) { v.alpha = 0f; v.visibility = View.VISIBLE; v.animate().alpha(1f).setDuration(120).start() }
         listAt = at
         val k = t.web.width / at[4]
         val a = IntArray(2); t.web.getLocationInWindow(a)
