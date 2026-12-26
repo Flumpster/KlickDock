@@ -960,9 +960,15 @@ function genBodyHtml(o, page){
       '<div class="fld" id="gUDm"><label for="gUDomain">Domain name (required)</label><input class="field" id="gUDomain" autocomplete="off" placeholder="mydomain.com"><span class="hint">Mail sent to anything@your domain reaches you</span></div>' +
       '<div id="gUWd">' + toggleHtml("gUCap", "Capitalise", "", o.ucap) + toggleHtml("gUNum", "Include number", "", o.unum) + '</div></div>' : "");
 }
+// numbers and symbols get their own colours so they are easy to tell apart
+function genTint(t){ return t.replace(/([0-9]+)|([^A-Za-z0-9]+)|[A-Za-z]+/g, (m, d, y) => d ? '<span class="vg-num">' + d + '</span>' : y ? '<span class="vg-sym">' + esc(y) + '</span>' : m); }
 function genBind(root, o, setCur){
   const q = s => root.querySelector(s);
-  const run = () => { const cur = generate(o); setCur(cur); q("#gOut").textContent = cur || (o.mode === "user" ? (o.utype === "catch" ? "Type your domain below" : "Type your email below") : ""); if (o.mode === "user") { q("#gM").innerHTML = ""; db.settings.gen = Object.assign({}, o); persist(); return; } const b = entropyBits(cur, o), s = strengthOf(b); q("#gM").innerHTML = '' + meterBar(s[0]) + '<span class="' + s[1] + '">' + s[0] + " · about " + b + " bits</span>"; db.settings.gen = Object.assign({}, o); persist(); };
+  const win = !!root.closest(".vg-win");
+  // in the pop-up the box keeps one height so the window never moves, and the text shrinks to stay inside it
+  const fit = () => { if (!win) return; const t = q("#gOut"), box = t.parentNode; let size = 26; t.style.fontSize = size + "px"; while (size > 13 && t.offsetHeight > box.clientHeight - 12) t.style.fontSize = --size + "px"; };
+  if (win && window.ResizeObserver) { let w = 0; new ResizeObserver(e => { const n = Math.round(e[0].contentRect.width); if (n !== w) { w = n; fit(); } }).observe(q("#gOut").parentNode); }
+  const run = () => { const cur = generate(o); setCur(cur); q("#gOut").textContent = cur || (o.mode === "user" ? (o.utype === "catch" ? "Type your domain below" : "Type your email below") : ""); if (win && o.mode !== "user") q("#gOut").innerHTML = genTint(cur); fit(); if (o.mode === "user") { q("#gM").innerHTML = ""; db.settings.gen = Object.assign({}, o); persist(); return; } const b = entropyBits(cur, o), s = strengthOf(b); q("#gM").innerHTML = '' + meterBar(s[0]) + '<span class="' + s[1] + '">' + s[0] + " · about " + b + " bits</span>"; db.settings.gen = Object.assign({}, o); persist(); };
   const show = () => { q("#gPass").hidden = o.mode !== "password"; q("#gPhr").hidden = o.mode !== "phrase"; const gu = q("#gUser"); if (gu) { gu.hidden = o.mode !== "user"; q("#gUEm").hidden = o.utype !== "plus"; q("#gUDm").hidden = o.utype !== "catch"; q("#gUWd").hidden = o.utype !== "word"; } root.querySelectorAll(".vtab[data-m]").forEach(b => b.classList.toggle("on", b.dataset.m === o.mode)); };
   root.querySelectorAll(".vtab[data-m]").forEach(b => b.onclick = () => { o.mode = b.dataset.m; show(); run(); });
   const len = q("#gLen"), wd = q("#gWd"), sep = q("#gSep");
@@ -985,6 +991,7 @@ function genDialog(onUse){
   const o = Object.assign({}, GEN_DEFAULT, db.settings.gen || {}); if (o.mode === "user") o.mode = "password";
   let cur = "";
   const m = modal({ title: "Password generator", body: genBodyHtml(o, false), actions: [{ label: "Close" }, { label: onUse ? "Use this" : "Copy", cls: "pri", fn: () => { if (onUse) onUse(cur); else vCopy(cur, "Password"); } }] });
+  m.el.classList.add("vg-win");
   genBind(m.body, o, v => { cur = v; });
 }
 

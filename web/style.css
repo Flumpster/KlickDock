@@ -1176,6 +1176,30 @@ input[type="range"] { width: 100%; accent-color: var(--accent); touch-action: pa
 .vgen #gPass > .fld:first-child, .vgen #gPhr > .fld:first-child { display: flex; flex-direction: row-reverse; align-items: center; gap: 14px; }
 .vgen #gPass > .fld:first-child label, .vgen #gPhr > .fld:first-child label { flex: none; min-width: 84px; margin: 0; text-align: right; }
 .vgen #gPass > .fld:first-child input, .vgen #gPhr > .fld:first-child input { flex: 1; min-width: 0; }
+/* the pop-up generator: one box height so the window never moves, bold text with coloured numbers and symbols */
+.vg-win .genout { flex: none; box-sizing: border-box; overflow: hidden; }
+.vg-win .genout #gOut { line-height: 1.3; font-weight: 700; }
+.vg-num { color: #63b3ff; } .vg-sym { color: var(--accent); }
+[data-theme="light"] .vg-num { color: #1663c7; } [data-theme="light"] .vg-sym { color: #a86400; }
+/* the pop-up generator: fits without scrolling, with room to breathe */
+#layer .vg-win .genout { height: 100px; }
+.vg-win .vmeter { margin-top: 12px; }
+.vg-win .vtabs.g { padding: 16px 0 8px; }
+.vg-win .sw { min-height: 0; padding-top: 10px; padding-bottom: 10px; }
+.vg-win #gPass > .fld:first-child, .vg-win #gPhr > .fld:first-child { display: flex; flex-direction: row-reverse; align-items: center; gap: 14px; margin: 8px 0 10px; }
+.vg-win #gPass > .fld:first-child label, .vg-win #gPhr > .fld:first-child label { flex: none; min-width: 84px; margin: 0; text-align: right; }
+.vg-win #gPass > .fld:first-child input, .vg-win #gPhr > .fld:first-child input { flex: 1; min-width: 0; }
+@media (min-width: 600px) {
+  #layer .vg-win > .sheet { max-width: 580px; }
+  .vg-win #gPass:not([hidden]), .vg-win #gPhr:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 44px; align-content: start; }
+  .vg-win #gPass > .fld, .vg-win #gPhr > .fld:first-child, .vg-win #gPass > :last-child { grid-column: 1 / -1; }
+}
+@media (max-height: 660px) {
+  #layer .vg-win .genout { height: 84px; }
+  .vg-win .vtabs.g { padding: 8px 0 4px; }
+  .vg-win .sw { padding-top: 3px; padding-bottom: 3px; }
+  .vg-win .sw .hint, .vg-win .sw small { display: none; }
+}
 button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0; height: 38px; width: auto; margin: 0; padding: 0 18px; border: 1px solid var(--accent); border-radius: 12px; color: var(--accent); font-size: 14px; font-weight: 600; }
 /* master password boxes on the create and unlock screens */
 .vuf { position: relative; text-align: left; margin: 12px 0 4px; padding: 10px 52px 8px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
