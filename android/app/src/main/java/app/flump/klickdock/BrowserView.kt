@@ -1389,8 +1389,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val t = Tab(w)
         t.priv = priv
         t.url = url
-        // new tabs start as desktop sites when the setting says so, and the tab menu can still flip one tab
-        t.desktop = prefs.getBoolean("deskdef", true)
+        // new tabs start as desktop sites when the setting says so, except on a phone held upright, which always starts
+        // with the phone view. The tab menu can still flip one tab, and turning the phone leaves open tabs as they are.
+        val phoneUpright = !isTablet() && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        t.desktop = !phoneUpright && prefs.getBoolean("deskdef", true)
         wire(t)
         tabs.add(t)
         makeChip(t)

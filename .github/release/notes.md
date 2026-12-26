@@ -1,19 +1,12 @@
 ## What's new
 
-### Passwords
-- Saved logins go by your bookmark name, with the username and web address underneath
-- The list under a sign-in box no longer judders when you scroll
-- The password generator is clearer, with bold text and coloured numbers and symbols
-- The generator no longer changes size or moves its buttons when you switch between types
-
 ### Library
-- The picture editor has an advanced view with text, shapes, drawing and stickers, and the basic one fits on short screens
-- Tags can be renamed, merged and deleted
-- Selected links can lose a tag or go on the reading list
-- Search ignores accents and Recently opened can be cleared
-- Dragging cards to reorder them is smoother, without the dashed box jumping back
-- Edit link slides smoothly out of the way for the photo picker and picture editor
+- Create your own card pictures and icons from a blank canvas with the new Create buttons
+- The picture editor has a new look, with gradient and solid backgrounds, any colour, zoom and more filters
+- Drawing has eight brushes, straight lines, arrows, boxes and ovals
+- Three new fonts, Rounded, Script and Poster
+- Words inside shapes no longer get crossed by the badge line
+- Edit link is tidier, with Edit and Remove on the picture and icon, and a better layout on phones
 
 ### Browser
-- A new downloads list, a text size choice and tab search on phones
-- Pages no longer jump in size while they load
+- New tabs on a phone held upright start with the phone view of a site
