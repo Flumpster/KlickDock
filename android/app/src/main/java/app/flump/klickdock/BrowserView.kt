@@ -1524,6 +1524,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
+            p.onScrolled = { y, dy, room -> if (t === current) barsFollow(y, dy, room) }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
@@ -1620,6 +1621,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun select(t: Tab) {
         pullSpin.hide()
+        barsAway(false)
         if (t !== current) closeFind()
         hideAf()
         saveChip?.visibility = if (t.priv) View.GONE else View.VISIBLE   // never shown over a private tab
@@ -2847,14 +2849,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** Press and hold on a pinned tile: Edit, Unpin, Share or Delete. */
     private fun pinMenu(id: String, url: String, title: String, box: android.graphics.Rect) {
-        if (priv) { showThemedMenu(this, false, listOf(MItem("Share") { act.shareText(url, title) }), at = box); return }
+        if (priv) { showThemedMenu(this, false, listOf(MItem("Share", icon = R.drawable.ic_menu_share) { act.shareText(url, title) }), at = box, tiles = true); return }
         val q = org.json.JSONObject.quote(id)
         showThemedMenu(this, false, listOf(
-            MItem("Edit") { hide(); act.js("try{KD.editLink(" + q + ")}catch(e){}") },
-            MItem("Unpin") { act.js("try{KD.unpinLink(" + q + ")}catch(e){}"); act.toast("Unpinned") },
-            MItem("Share") { act.shareText(url, title) },
-            MItem("Delete") { confirmDelete(id, title.ifEmpty { hostOf(url) }) }
-        ), at = box)
+            MItem("Edit", icon = R.drawable.ic_menu_edit) { hide(); act.js("try{KD.editLink(" + q + ")}catch(e){}") },
+            MItem("Unpin", icon = R.drawable.ic_menu_unpin) { act.js("try{KD.unpinLink(" + q + ")}catch(e){}"); act.toast("Unpinned") },
+            MItem("Share", icon = R.drawable.ic_menu_share) { act.shareText(url, title) },
+            MItem("Delete", icon = R.drawable.ic_menu_delete, danger = true) { confirmDelete(id, title.ifEmpty { hostOf(url) }) }
+        ), at = box, tiles = true)
     }
 
     private fun confirmDelete(id: String, name: String) {
@@ -2879,8 +2881,41 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         return lp
     }
 
+    // ---------- bars that get out of the way ----------
+
+    private var barsAway = false
+    private var barsAt = 0L     // when they last moved
+    private var barsRun = 0     // how far the page has gone one way without turning back
+
+    /** Only a small screen held sideways is short enough to need it. */
+    private fun shortScreen() = !isTablet() && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    private fun barsFollow(y: Int, dy: Int, room: Int) {
+        if (!shortScreen()) return
+        if (y <= 0) { barsAway(false); return }
+        // moving the bars resizes the page, which scrolls it a little by itself, so that is let pass
+        if (android.os.SystemClock.uptimeMillis() - barsAt < 350) return
+        if ((dy > 0) != (barsRun > 0)) barsRun = 0
+        barsRun += dy
+        // a page with barely anything to scroll keeps its bars
+        if (barsRun > dp(24) && room > dp(200)) barsAway(true)
+        else if (barsRun < -dp(24)) barsAway(false)
+    }
+
+    private fun barsAway(away: Boolean) {
+        if (away == barsAway) return
+        if (away && (address.hasFocus() || findBar.visibility == View.VISIBLE)) return
+        barsAway = away
+        barsAt = android.os.SystemClock.uptimeMillis()
+        barsRun = 0
+        android.transition.TransitionManager.beginDelayedTransition(shell, android.transition.AutoTransition().setDuration(150))
+        bar.visibility = if (away) View.GONE else View.VISIBLE
+        topRow.visibility = if (away || sideMode()) View.GONE else View.VISIBLE
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        barsAway(false)
         railTall = 0
         applyTabLayout()
         for (r in ArrayList(resizers)) r()
@@ -3055,12 +3090,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         p.showAtLocation(act.window.decorView, Gravity.NO_GRAVITY, x, loc[1] + translateBtn.height + dp(6))
     }
 
+    private fun flag(code: String) = when (code) {
+        "en" -> R.drawable.flag_en; "es" -> R.drawable.flag_es; "fr" -> R.drawable.flag_fr; "de" -> R.drawable.flag_de
+        "it" -> R.drawable.flag_it; "pt" -> R.drawable.flag_pt; "nl" -> R.drawable.flag_nl; "pl" -> R.drawable.flag_pl
+        "ru" -> R.drawable.flag_ru; "uk" -> R.drawable.flag_uk; "tr" -> R.drawable.flag_tr; "ar" -> R.drawable.flag_ar
+        "hi" -> R.drawable.flag_hi; "zh-CN" -> R.drawable.flag_zh; "ja" -> R.drawable.flag_ja; "ko" -> R.drawable.flag_ko
+        else -> 0
+    }
+
     private fun translateLanguages(t: Tab, cur: String) {
         val codes = listOf("en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "zh-CN", "ja", "ko")
         showThemedMenu(translateBtn, true, codes.map { c ->
             val n = java.util.Locale.forLanguageTag(c).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { c }
-            MItem(n, c == cur) { stopTranslate(t); startTranslate(t, c) }
-        }, "Translate to")
+            MItem(n, side = if (c == cur) "\u2713" else null, pic = flag(c), bare = true) { stopTranslate(t); startTranslate(t, c) }
+        }, "Translate to", tiles = true)
     }
 
     private fun starTap() {
@@ -3141,6 +3184,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if ((t.errorShown || t.errGen != null) && t.url.startsWith("http")) { t.errorShown = false; t.errGen = null; go(retryAddr(t)) } else if (t.loaded && t.web.url != null) {
             // a real refresh: fetch the page and its pictures again, and show it happening
             reloadBtn.animate().rotationBy(360f).setDuration(450).start()
+            barsAway(false)
             progress.progress = 8; progress.visibility = View.VISIBLE
             t.web.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
             // load the address the same way the address bar does, since that is the path known to work on every site
@@ -3214,7 +3258,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun showEngineMenu() {
         val cur = curEngine()
-        showThemedMenu(engBtn, false, engines.map { e -> MItem(e.name, e.key == cur.key, pic = e.pic) { act.chooseEngine(e.key, e.url); updateNav() } }, "Search with")
+        showThemedMenu(engBtn, false, engines.map { e -> MItem(e.name, side = if (e.key == cur.key) "\u2713" else null, pic = e.pic) { act.chooseEngine(e.key, e.url); updateNav() } }, "Search with", tiles = true)
     }
 
     private fun updateNav() {
@@ -3385,6 +3429,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         findWeb = w
         w.setFindListener { at, n, done -> if (done) findCount.text = if (findBox.text.isEmpty()) "" else if (n == 0) "0/0" else (at + 1).toString() + "/" + n }
         styleFind()
+        barsAway(false)
         findBar.visibility = View.VISIBLE
         findBox.setText("")
         findBox.requestFocus()
@@ -3643,15 +3688,68 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     // ---------- text size ----------
 
-    private fun showTextSizes() {
+    private var flyPw: android.widget.PopupWindow? = null
+
+    /** The sizes fly out beside the menu, which stays up. With no room beside it they sit over its left part. */
+    private fun showTextSizes(from: View) {
+        flyPw?.dismiss()
+        val menu = menuPw ?: return
         val now = prefs.getInt("textzoom", 100)
-        showThemedMenu(moreBtn, true, listOf(80, 90, 100, 115, 130, 150, 175, 200).map { n ->
-            MItem("$n%", side = if (n == now) "\u2713" else null) {
+        val p = android.widget.PopupWindow(context)
+        val col = LinearLayout(context)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(6), dp(6), dp(6), dp(6))
+        listOf(80, 90, 100, 115, 130, 150, 175, 200).forEach { n ->
+            val row = LinearLayout(context)
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dp(10), 0, dp(10), 0)
+            row.background = ripple(Color.TRANSPARENT)
+            val tv = android.widget.TextView(context)
+            tv.text = "$n%"
+            tv.textSize = 16f
+            tv.setTextColor(inkC)
+            row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (n == now) row.addView(android.widget.TextView(context).also { t -> t.text = "\u2713"; t.textSize = 14f; t.setTextColor(accent) })
+            row.setOnClickListener {
                 prefs.edit().putInt("textzoom", n).apply()
                 (normalTabs + privateTabs).forEach { it.web.settings.textZoom = n }
+                // the menu's own figure follows
+                (from as? ViewGroup)?.let { g -> (g.getChildAt(g.childCount - 1) as? android.widget.TextView)?.text = "$n%" }
+                p.dismiss()
             }
-        }, title = "Text size")
+            col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)))
+        }
+        val scroll = android.widget.ScrollView(context)
+        scroll.addView(col)
+        val frame = FrameLayout(context)
+        frame.background = GradientDrawable().also { g -> g.cornerRadius = dp(18).toFloat(); g.setColor(sheetC); g.setStroke(dp(1), lineC) }
+        frame.clipToOutline = true
+        frame.addView(scroll)
+        val clear = accent and 0x00FFFFFF
+        frame.addView(View(context).also { it.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(clear, accent, accent, clear)) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).also { lp -> lp.gravity = Gravity.TOP })
+        val sw = resources.displayMetrics.widthPixels
+        val sh = resources.displayMetrics.heightPixels
+        val w = dp(124)
+        frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
+        val h = frame.measuredHeight
+        val at = IntArray(2)
+        from.getLocationOnScreen(at)
+        val left = menuLastXY[0] - w - dp(6)
+        val right = menuLastXY[0] + menu.width + dp(6)
+        val x = if (left >= dp(8)) left else if (right + w <= sw - dp(8)) right else menuLastXY[0] + dp(6)
+        val y = (at[1] + from.height / 2 - h / 2).coerceAtMost(sh - h - dp(8)).coerceAtLeast(dp(8))
+        p.contentView = frame
+        p.width = w
+        p.height = h
+        p.isFocusable = true
+        p.isOutsideTouchable = true
+        p.setBackgroundDrawable(null)
+        p.elevation = dp(12).toFloat()
+        flyPw = p
+        p.showAtLocation(act.window.decorView, Gravity.NO_GRAVITY, x, y)
     }
+
+    private fun dangerC() = if (light) 0xFFD33A3A.toInt() else 0xFFFF7A7A.toInt()
 
     // ---------- menu ----------
 
@@ -3663,7 +3761,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** One row of the app's own menus. */
-    private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val pic: Int = 0, val brief: String? = null, val run: () -> Unit)
+    private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val pic: Int = 0, val brief: String? = null, val opens: Boolean = false, val bare: Boolean = false, val danger: Boolean = false, val fly: ((View) -> Unit)? = null, val run: () -> Unit)
 
     /** A menu in the app's colours, so it matches the light and dark switch (the stock popup can't be themed). */
     private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false, tiles: Boolean = false) {
@@ -3758,7 +3856,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (it0.icon != 0 && boxed) {
                 val ic = ImageView(context)
                 ic.setImageResource(it0.icon)
-                ic.setColorFilter(if (it0.enabled) accent else mutedC)
+                ic.setColorFilter(if (!it0.enabled) mutedC else if (it0.danger) dangerC() else accent)
                 ic.setPadding(dp(6), dp(6), dp(6), dp(6))
                 ic.background = GradientDrawable().also { g -> g.cornerRadius = dp(9).toFloat(); g.setColor((inkC and 0x00FFFFFF) or (if (light) 0x0D000000 else 0x14000000)) }
                 if (!it0.enabled) ic.alpha = 0.5f
@@ -3773,12 +3871,19 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (it0.pic != 0) {   // a picture in its own colours
                 val ic = ImageView(context)
                 ic.setImageResource(it0.pic)
-                row.addView(ic, LinearLayout.LayoutParams(dp(22), dp(22)).also { lp -> lp.rightMargin = dp(14) })
+                // in the boxed look a picture sits on a tile like the icons do, unless it is a round one already
+                val tiled = boxed && !it0.bare
+                if (tiled) {
+                    ic.setPadding(dp(5), dp(5), dp(5), dp(5))
+                    ic.background = GradientDrawable().also { g -> g.cornerRadius = dp(9).toFloat(); g.setColor((inkC and 0x00FFFFFF) or (if (light) 0x0D000000 else 0x14000000)) }
+                }
+                val side = dp(if (tiled) 30 else if (boxed) 28 else 22)
+                row.addView(ic, LinearLayout.LayoutParams(side, side).also { lp -> lp.rightMargin = dp(if (boxed) 12 else 14) })
             }
             val tv = android.widget.TextView(context)
             tv.text = it0.label
             tv.textSize = 16f
-            tv.setTextColor(if (it0.enabled) inkC else (mutedC and 0x00FFFFFF) or 0x80000000.toInt())
+            tv.setTextColor(if (!it0.enabled) (mutedC and 0x00FFFFFF) or 0x80000000.toInt() else if (it0.danger) dangerC() else inkC)
             if (it0.sub != null) {
                 val stack = LinearLayout(context)
                 stack.orientation = LinearLayout.VERTICAL
@@ -3791,19 +3896,15 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 row.addView(stack, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             } else row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (it0.on != null) {
-                val box = android.widget.TextView(context)
-                box.gravity = Gravity.CENTER
-                box.textSize = 15f
-                val bg = GradientDrawable()
-                bg.cornerRadius = dp(6).toFloat()
-                if (it0.on && it0.enabled) { bg.setColor(accent); box.text = "\u2713"; box.setTextColor(0xFF1B1204.toInt()) }
-                else { bg.setColor(Color.TRANSPARENT); bg.setStroke(dp(2), mutedC) }
-                box.background = bg
-                if (!it0.enabled) box.alpha = 0.5f   // an option that can't be used is empty and faded like its words
-                val lp = LinearLayout.LayoutParams(dp(22), dp(22))
-                lp.leftMargin = dp(16)
-                row.addView(box, lp)
+                // the same toggle as the Shield lists, and a tap anywhere on the row works it
+                val box = PillToggle(context)
+                box.checked = it0.on && it0.enabled
+                box.isClickable = false
+                if (!it0.enabled) box.alpha = 0.5f   // an option that can't be used is off and faded like its words
+                row.addView(box, LinearLayout.LayoutParams(dp(46), dp(28)).also { lp -> lp.leftMargin = dp(14) })
             }
+            // an arrow marks a row that opens a window
+            if (it0.opens) row.addView(ImageView(context).also { v -> v.setImageResource(R.drawable.ic_chevron); v.setColorFilter(mutedC) }, LinearLayout.LayoutParams(dp(22), dp(22)).also { lp -> lp.leftMargin = dp(14) })
             if (it0.side != null) {
                 val sv = android.widget.TextView(context)
                 sv.text = it0.side
@@ -3849,7 +3950,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 row.addView(sw, LinearLayout.LayoutParams(dp(46), dp(26)).also { lp -> lp.leftMargin = dp(14) })
             }
             row.isEnabled = it0.enabled
-            if (it0.enabled && it0.picks == null) row.setOnClickListener { pw?.dismiss(); it0.run() }
+            if (it0.enabled && it0.picks == null) row.setOnClickListener {
+                if (it0.fly != null) it0.fly.invoke(row) else { pw?.dismiss(); it0.run() }   // a fly-out leaves the menu up
+            }
             val rowLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (it0.sub != null) 52 else 40))
             if (!boxed) col.addView(row, rowLp)
             else {
@@ -3935,6 +4038,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (anchor === moreBtn) {
             markMore()
             p.setOnDismissListener {
+                flyPw?.dismiss()
                 // a menu that was swapped for another one leaves the button lit
                 if (menuPw === p || menuPw?.isShowing != true) { moreBtn.background = ripple(0); moreBtn.setColorFilter(inkC) }
             }
@@ -4061,7 +4165,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (!listed || shareBtn.visibility != View.VISIBLE) items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share, brief = short("Share")) { act.shareText(shareUrl, t.title) })
         items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print, brief = short("Print")) { printPage(t) })
         items.add(MItem("# Protection") { })
-        items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
+        items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield, opens = true) { showShield(t) })
         val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
         val bank = isBank(ph, t.priv)
         // above Banking mode, so a tap that lands a little high only opens the Shield panel. It stays in Banking mode, greyed, so nothing moves or goes missing.
@@ -4080,14 +4184,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             chromeLike(t.web)
             t.web.reload()
         })
-        items.add(MItem(if (act.libFull) "Exit full screen" else "Full screen", icon = if (act.libFull) R.drawable.ic_menu_unfull else R.drawable.ic_menu_full) { act.toggleLibFull() })
+        items.add(MItem("Full screen", act.libFull, icon = R.drawable.ic_menu_full) { act.toggleLibFull() })
         val themeKeys = listOf("system", "dark", "light")
         items.add(MItem("Theme", picks = listOf(R.drawable.ic_theme_device, R.drawable.ic_theme_dark, R.drawable.ic_theme_light), pickCur = themeKeys.indexOf(if (themeMode == "dark" || themeMode == "light") themeMode else "system"), pickRun = { n ->
             val k = themeKeys[n]
             themeMode = k
             act.js("try{db.settings.theme='" + k + "';persist();applyTheme();}catch(e){}")
         }, icon = R.drawable.ic_menu_theme) { })
-        items.add(MItem("Text size", side = prefs.getInt("textzoom", 100).toString() + "%", icon = R.drawable.ic_menu_text) { showTextSizes() })
+        items.add(MItem("Text size", side = prefs.getInt("textzoom", 100).toString() + "%", icon = R.drawable.ic_menu_text, fly = { row -> showTextSizes(row) }) {})
         items.add(MItem("# Tabs") { })
         if (!isTablet() && tabs.size > 1) items.add(MItem("Search tabs", icon = R.drawable.ic_menu_find) { showTabSearch() })
         items.add(MItem("Close this tab", icon = R.drawable.ic_menu_close) { closeTab(t) })
@@ -4711,6 +4815,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             if (newProgress >= 100) settleIcon(t)
             if (t !== current) return
+            if (newProgress < 30) barsAway(false)   // a new page starts with its bars showing
             progress.progress = newProgress
             val was = progress.visibility
             progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
@@ -5145,6 +5250,57 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             c.drawCircle(if (checked) w - h / 2 else h / 2, h / 2, r, paint)
         }
     }
+    /** A row for a card in one of the small windows: an optional picture, the words, and whatever sits at the end. */
+    fun winRow(ctx: Context, label: CharSequence, pic: android.graphics.drawable.Drawable? = null, tinted: Boolean = false, end: View? = null, onClick: () -> Unit): View {
+        val row = LinearLayout(ctx)
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.minimumHeight = dp(52)
+        row.setPadding(0, dp(6), 0, dp(6))
+        row.background = ripple(Color.TRANSPARENT)
+        if (pic != null) {
+            val ic = ImageView(ctx)
+            ic.setImageDrawable(if (tinted) pic.mutate() else pic)
+            if (tinted) {
+                ic.setColorFilter(accent)
+                ic.setPadding(dp(7), dp(7), dp(7), dp(7))
+                ic.background = roundBg((inkC and 0x00FFFFFF) or (if (light) 0x0D000000 else 0x14000000), 9)
+            }
+            row.addView(ic, LinearLayout.LayoutParams(dp(34), dp(34)).also { it.rightMargin = dp(12) })
+        }
+        row.addView(txt(ctx, label.toString(), 16f, inkC), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (end != null) row.addView(end, LinearLayout.LayoutParams(dp(46), dp(28)).also { it.leftMargin = dp(12) })
+        row.setOnClickListener { onClick() }
+        return row
+    }
+
+    /** A row with the app's toggle, worked by a tap anywhere on it. */
+    private fun winToggle(ctx: Context, label: String, checked: Boolean, changed: (Boolean) -> Unit): View {
+        val sw = PillToggle(ctx)
+        sw.checked = checked
+        sw.onChange = changed
+        return winRow(ctx, label, end = sw) { sw.checked = !sw.checked; changed(sw.checked) }
+    }
+
+    /** The rows together on a card, set in from the window's edges, scrolling if there are many. */
+    fun winCard(ctx: Context, rows: List<View>): View {
+        val c = card(ctx, 2)
+        rows.forEachIndexed { i, r ->
+            if (i > 0) c.addView(divider(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+            c.addView(r)
+        }
+        val scroll = android.widget.ScrollView(ctx)
+        scroll.setPadding(dp(16), dp(10), dp(16), 0)
+        scroll.addView(c)
+        return scroll
+    }
+
+    /** The app's rounded box around a field to type in. */
+    fun winField(e: EditText) {
+        e.background = roundBg(fieldC, 12, lineSoft())
+        e.setPadding(dp(14), dp(12), dp(14), dp(12))
+        e.setTextColor(inkC)
+    }
+
     private fun toggleBox(ctx: Context, sw: View, lbl: TextView): LinearLayout {
         lbl.gravity = Gravity.CENTER
         val b = LinearLayout(ctx); b.orientation = LinearLayout.VERTICAL; b.gravity = Gravity.CENTER_HORIZONTAL
@@ -5535,7 +5691,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         return outer
     }
 
-    /** The blocklists from AdGuard's registry, grouped like in AdGuard Home. Ticking adds a list, unticking removes it. */
+    /** The blocklists from AdGuard's registry, grouped like in AdGuard Home. Turning one on adds the list, off removes it. */
     private fun showCatalog(onDone: () -> Unit) {
         val ctx = ContextThemeWrapper(act, pageThemeRes)
         val have = AdBlock.infos(act).map { it.def.id }.toSet()
@@ -5549,18 +5705,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val c = card(ctx, 2)
             val list = AdCatalog.ALL.filter { it.group == gi + 1 }
             list.forEachIndexed { idx, ct ->
-                val cb = android.widget.CheckBox(ctx)
-                cb.text = ct.name; cb.textSize = 15f; cb.setTextColor(inkC)
-                cb.buttonTintList = android.content.res.ColorStateList.valueOf(accent)
-                cb.isChecked = ct.id in picked
-                cb.setPadding(dp(8), dp(12), 0, dp(12))
-                cb.setOnCheckedChangeListener { _, on -> if (on) picked.add(ct.id) else picked.remove(ct.id) }
-                c.addView(cb)
+                c.addView(winToggle(ctx, ct.name, ct.id in picked) { on -> if (on) picked.add(ct.id) else picked.remove(ct.id) })
                 if (idx < list.size - 1) c.addView(divider(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
             }
             box.addView(c)
         }
-        sheet(ctx, "Choose blocklists", "Tick the lists you want, then save.", box, "Save", true) { d ->
+        sheet(ctx, "Choose blocklists", "Turn on the lists you want, then save.", box, "Save", true) { d ->
             val add = AdCatalog.ALL.filter { it.id in picked && it.id !in have }
             val rem = have.filter { it.startsWith("g") && it !in picked }
             if (add.isEmpty() && rem.isEmpty()) { d.dismiss(); return@sheet }
@@ -6556,10 +6706,10 @@ else setv(ae,c);
         v.setOnClickListener {
             removeCallbacks(r)   // once it has been tapped it waits for the answer
             showThemedMenu(v, false, listOf(
-                MItem("Save to Passwords", sub = if (user.isNotEmpty()) user else host) { saveLogin(url, user, pass) },
-                MItem("Not now") { hideSave() },
-                MItem("Never for this site") { neverSave(host); hideSave() }
-            ), keepFocus = true)
+                MItem("Save to Passwords", sub = if (user.isNotEmpty()) user else host, icon = R.drawable.ic_key) { saveLogin(url, user, pass) },
+                MItem("Not now", icon = R.drawable.ic_menu_later) { hideSave() },
+                MItem("Never for this site", icon = R.drawable.ic_menu_block) { neverSave(host); hideSave() }
+            ), keepFocus = true, tiles = true)
         }
         v.elevation = dp(6).toFloat()
         content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(14) })
@@ -6586,8 +6736,8 @@ else setv(ae,c);
         showAfChip(say) { v ->
             if (withCode.size == 1) { fillCode(t, withCode[0]); return@showAfChip }
             val items = ArrayList<MItem>()
-            withCode.forEach { l -> items.add(MItem(l.user.ifEmpty { l.name }, sub = if (l.user.isNotEmpty()) l.name else null) { fillCode(t, l) }) }
-            showThemedMenu(v, false, items, keepFocus = true)
+            withCode.forEach { l -> items.add(MItem(l.user.ifEmpty { l.name }, sub = if (l.user.isNotEmpty()) l.name else null, icon = R.drawable.ic_key) { fillCode(t, l) }) }
+            showThemedMenu(v, false, items, keepFocus = true, tiles = true)
         }
     }
 
@@ -6871,8 +7021,10 @@ else setv(ae,c);
         val rows = when (part) { 1 -> intArrayOf(0, 1, 2); 2 -> intArrayOf(3, 4); else -> intArrayOf(0, 1, 2, 3, 4) }
         // Clear is only offered while something is ticked
         fun offerClear(d: AlertDialog) = d.getButton(AlertDialog.BUTTON_POSITIVE)?.let { it.isEnabled = on.any { v -> v }; it.alpha = if (it.isEnabled) 1f else 0.4f }
+        var win: AlertDialog? = null
+        val choices = rows.map { i -> winToggle(ctx, items[i], on[i]) { v -> on[i] = v; win?.let { offerClear(it) } } }
         AlertDialog.Builder(ctx).setTitle(if (part == 2) "Clear Shield data" else "Clear browsing data")
-            .setMultiChoiceItems(Array(rows.size) { items[rows[it]] }, BooleanArray(rows.size) { on[rows[it]] }) { d, i, v -> on[rows[i]] = v; offerClear(d as AlertDialog) }
+            .setView(winCard(ctx, choices))
             .setPositiveButton("Clear") { _, _ ->
                 if (on[0]) {
                     CookieManager.getInstance().removeAllCookies(null)
@@ -6894,7 +7046,7 @@ else setv(ae,c);
                 act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
             }
             .setNegativeButton("Cancel", null)
-            .create().also { it.show(); themeDialog(it); offerClear(it) }
+            .create().also { win = it; it.show(); themeDialog(it); offerClear(it) }
     }
 
     private fun dialog(url: String, message: String, cancelable: Boolean, input: EditText?, ok: () -> Unit, cancel: () -> Unit, stop: (() -> Unit)? = null) {

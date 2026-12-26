@@ -627,6 +627,7 @@ function menuSheet(title, items, sub, at, from){
     const b = document.createElement("button");
     b.className = "mi" + (it.danger ? " danger" : "");
     b.innerHTML = (it.icon || "") + "<span>" + esc(it.label) + "</span>" + (it.small ? "<small>" + esc(it.small) + "</small>" : "");
+    if (typeof it.on === "boolean") { b.insertAdjacentHTML("beforeend", '<i class="toggle km-tg' + (it.on ? " on" : "") + '" aria-hidden="true"></i>'); b.setAttribute("role", "switch"); b.setAttribute("aria-checked", String(it.on)); }
     b.onclick = () => { m.close(); if (it.fn) setTimeout(it.fn, 0); };
     list.appendChild(b);
   });

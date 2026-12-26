@@ -20,6 +20,12 @@ import android.webkit.WebView
 class PullWeb(context: Context) : WebView(context) {
     var onPull: ((Float) -> Unit)? = null        // how far along the pull is, 1 and over means letting go refreshes
     var onPullEnd: ((Boolean) -> Unit)? = null   // the finger lifted, true to refresh
+    var onScrolled: ((Int, Int, Int) -> Unit)? = null   // where the page is, how far it just moved and how far it can scroll at all
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        onScrolled?.invoke(t, t - oldt, computeVerticalScrollRange() - height)
+    }
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val full = 128 * resources.displayMetrics.density   // finger travel needed

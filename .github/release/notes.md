@@ -1,17 +1,15 @@
 ## What's new
 
+### Menus and windows
+- The browser menu uses switches instead of tick boxes, and Full screen has one in both menus
+- Shield shows an arrow to say it opens a window
+- Translate, Search with, the pinned tile menu and the password menus now match the main menu
+- Languages show flag globes
+- Text size opens beside the menu and the menu stays open
+- Clear browsing data and the block list picker use switches
+- Tidier Save file, Open with and Save this link to windows
+
 ### Browser
-- On large tablets the menu has one row of icons with the page actions listed underneath
-- The menu is a bit bigger on tablets
-- Downloads and the other long windows rise from the bottom and slide away when closed, with a fade above the buttons
-- Yes or no boxes come up from the bottom with rounder buttons
-- History, Bookmarks, tab search and address suggestions show site icons
-- An empty Downloads list is now a small tidy window
-
-### Library
-- Pop-up windows rise from the bottom and slide down when closed, without showing through
-- The two buttons in About are easier to see in dark mode
-- If the library ever comes up empty, a safety copy is kept so you can restore it later from Backup and restore
-
-### Updates
-- Updates can install without Android asking you a second time, starting with the update after this one
+- On a phone held sideways the top bars slide away as you scroll down and come back as you scroll up
+- Tabs are as tall as the address bar and the line under the top bars is gone
+- Lists slide neatly out of sight under the search box

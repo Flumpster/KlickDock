@@ -311,35 +311,19 @@ class MainActivity : Activity() {
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
         if (found.isEmpty()) { toast("No browser found"); return }
         val ctx = android.view.ContextThemeWrapper(this, if (dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-        val dp = resources.displayMetrics.density
-        val adapter = object : android.widget.BaseAdapter() {
-            override fun getCount() = found.size
-            override fun getItem(i: Int) = found[i]
-            override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, v: View?, p: android.view.ViewGroup?): View {
-                val row = android.widget.LinearLayout(ctx)
-                row.orientation = android.widget.LinearLayout.HORIZONTAL
-                row.gravity = android.view.Gravity.CENTER_VERTICAL
-                row.setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (10 * dp).toInt())
-                val ic = android.widget.ImageView(ctx)
-                ic.setImageDrawable(found[i].loadIcon(packageManager))
-                row.addView(ic, android.widget.LinearLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt()))
-                val tv = android.widget.TextView(ctx)
-                tv.text = found[i].loadLabel(packageManager)
-                tv.textSize = 16f
-                tv.setPadding((16 * dp).toInt(), 0, 0, 0)
-                tv.setTextColor(if (dark) 0xFFEEF1F6.toInt() else 0xFF181A20.toInt())
-                row.addView(tv)
-                return row
-            }
-        }
-        val dlg = android.app.AlertDialog.Builder(ctx).setTitle("Open with")
-            .setAdapter(adapter) { _, i ->
-                val ai = found[i].activityInfo
+        var win: android.app.AlertDialog? = null
+        val rows = found.map { r ->
+            browser.winRow(ctx, r.loadLabel(packageManager), r.loadIcon(packageManager)) {
+                win?.dismiss()
+                val ai = r.activityInfo
                 try { startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).setClassName(ai.packageName, ai.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 catch (e: Exception) { toast("Couldn’t open that browser") }
             }
+        }
+        val dlg = android.app.AlertDialog.Builder(ctx).setTitle("Open with")
+            .setView(browser.winCard(ctx, rows))
             .setNegativeButton("Cancel", null).create()
+        win = dlg
         dlg.show()
         browser.themeDialog(dlg)
     }
@@ -724,22 +708,10 @@ class MainActivity : Activity() {
     fun savePrivateLink(url: String, title: String) {
         runOnUiThread {
             val ctx = android.view.ContextThemeWrapper(this, browser.dialogThemeRes)
-            val d = AlertDialog.Builder(ctx).setTitle("Save this link to").setMessage(Uri.parse(url).host ?: url).create()
-            val dp = resources.displayMetrics.density
-            fun btn(label: String, go: () -> Unit) = android.widget.TextView(ctx).apply {
-                text = label; textSize = 14f; isAllCaps = false
-                setTextColor(browser.accent)
-                setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
-                val tv = android.util.TypedValue()
-                if (ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) setBackgroundResource(tv.resourceId)
-                setOnClickListener { d.dismiss(); go() }
-            }
-            val row = android.widget.LinearLayout(ctx).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding((12 * dp).toInt(), 0, (12 * dp).toInt(), (8 * dp).toInt())
-            }
-            row.addView(btn("Private folder") {
+            var win: AlertDialog? = null
+            val toLibrary = browser.winRow(ctx, "Library", getDrawable(R.drawable.ic_menu_save), true) { win?.dismiss(); saveToDock(url, title) }
+            val toPrivate = browser.winRow(ctx, "Private folder", getDrawable(R.drawable.ic_lock), true) {
+                win?.dismiss()
                 web.evaluateJavascript("(function(){try{return KD.savePrivate(" + JSONObject.quote(url) + "," + JSONObject.quote(title) + ")}catch(e){return 'bad'}})()") { r ->
                     when (r?.trim('"')) {
                         "added" -> toast("Saved to your private folder")
@@ -747,11 +719,11 @@ class MainActivity : Activity() {
                         else -> toast("Couldn’t save that link")
                     }
                 }
-            })
-            row.addView(btn("Library") { saveToDock(url, title) })
-            row.addView(android.view.View(ctx), android.widget.LinearLayout.LayoutParams(0, 1, 1f))
-            row.addView(btn("Cancel") { })
-            d.setView(row)
+            }
+            val d = AlertDialog.Builder(ctx).setTitle("Save this link to").setMessage(Uri.parse(url).host ?: url)
+                .setView(browser.winCard(ctx, listOf(toLibrary, toPrivate)))
+                .setNegativeButton("Cancel", null).create()
+            win = d
             d.show(); browser.themeDialog(d)
         }
     }
@@ -812,8 +784,9 @@ class MainActivity : Activity() {
         input.setText(j.name); input.setSingleLine(true)
         input.post { input.requestFocus(); input.setSelection(0, j.name.substringBeforeLast('.', j.name).length) }
         val box = FrameLayout(ctx)
-        val pad = (22 * resources.displayMetrics.density).toInt()
-        box.setPadding(pad, 0, pad, 0)
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        box.setPadding(pad, pad / 2, pad, 0)
+        browser.winField(input)
         box.addView(input)
         val direct = Build.VERSION.SDK_INT >= 29
         var handled = false
@@ -830,7 +803,6 @@ class MainActivity : Activity() {
         if (direct) b.setMessage("Saves to Downloads/KlickDock")
         val d = b.create()
         d.show(); browser.themeDialog(d)
-        input.setTextColor(if (dark) 0xFFEEF1F6.toInt() else 0xFF181A20.toInt())
     }
 
     private fun pickFolder(j: SaveJob) {
