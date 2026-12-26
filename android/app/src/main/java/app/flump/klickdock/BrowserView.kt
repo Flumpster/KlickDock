@@ -4965,7 +4965,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     /** An amber grab handle on the right edge of a long scrolling window. Fingers still scroll the list as before, the handle can also be dragged to jump through it. It shows only when the list is long enough to need it. */
-    private fun attachHandle(ctx: Context, box: FrameLayout, sc: android.widget.ScrollView, edge: Int = 8) {
+    private fun attachHandle(ctx: Context, box: FrameLayout, sc: android.widget.ScrollView, edge: Int = 8, top: Int = 0) {
         val pillW = dp(10).toFloat(); val pillH = dp(54).toFloat(); val gap = dp(6)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = accent }
         val grip = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = onAccent }
@@ -4978,9 +4978,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             }
         }
         h.visibility = View.GONE
-        box.addView(h, FrameLayout.LayoutParams(dp(26), pillH.toInt(), Gravity.END or Gravity.TOP).also { it.rightMargin = dp(edge) })
+        box.addView(h, FrameLayout.LayoutParams(dp(26), pillH.toInt(), Gravity.END or Gravity.TOP).also { it.rightMargin = dp(edge); it.topMargin = top })
         fun range(): Int = ((sc.getChildAt(0)?.height ?: 0) - sc.height).coerceAtLeast(0)
-        fun track(): Float = (box.height - 2 * gap - pillH).coerceAtLeast(1f)
+        fun track(): Float = (box.height - top - 2 * gap - pillH).coerceAtLeast(1f)
         sc.viewTreeObserver.addOnPreDrawListener {
             val long = range() > maxOf(dp(200), sc.height / 2)
             val want = if (long) View.VISIBLE else View.GONE
@@ -4992,7 +4992,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); true }
                 MotionEvent.ACTION_MOVE -> {
-                    val y = e.rawY - IntArray(2).also { box.getLocationOnScreen(it) }[1] - gap - pillH / 2
+                    val y = e.rawY - IntArray(2).also { box.getLocationOnScreen(it) }[1] - top - gap - pillH / 2
                     sc.scrollTo(0, (range() * (y / track()).coerceIn(0f, 1f)).toInt()); true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.parent?.requestDisallowInterceptTouchEvent(false); true }
@@ -5361,18 +5361,21 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         holder.setPadding(0, 0, dp(side), if (!long) 0 else dp(if (docked) 24 else 70))
         sc.addView(holder)
         val pin = if (roomToPin()) head else null
+        // the list runs up behind a pinned search box by its corner radius, so rows go out of sight under its curve with no gap
+        val tuck = if ((pin as? ViewGroup)?.let { it.getChildAt(it.childCount - 1) } is EditText) dp(14) else 0
+        if (tuck > 0) { holder.setPadding(0, tuck, holder.paddingRight, holder.paddingBottom); pin?.translationZ = 1f }
         if (head != null && pin == null) {
             val all = LinearLayout(ctx); all.orientation = LinearLayout.VERTICAL
             all.addView(head); all.addView(body)
             holder.addView(all)
         } else holder.addView(body)
         val lpBody = if (tall) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lpBody.topMargin = dp(if (pin == null) 14 else 4)
+        lpBody.topMargin = dp(if (pin == null) 14 else 4) - tuck
         // a head stays put above the scrolling part, so the scroll handle starts under it
         if (pin != null) root.addView(pin, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(14) })
         val scBox = FrameLayout(ctx)
         scBox.addView(sc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        attachHandle(ctx, scBox, sc, if (docked) 4 else 6)
+        attachHandle(ctx, scBox, sc, if (docked) 4 else 6, tuck)
         lpBody.rightMargin = -dp(side)
         root.addView(scBox, lpBody)
         val row = LinearLayout(ctx)
