@@ -2192,7 +2192,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Each site's own icon, remembered so a tab has it from the start of a load and not only once the page hands it over. */
     private val siteIcons = HashMap<String, Bitmap?>()
     private fun siteIconFile(host: String) = java.io.File(java.io.File(act.cacheDir, "siteicons"), Uri.encode(host) + ".png")
-    private fun iconOf(t: Tab, host: String): Bitmap? {
+    private fun iconOf(t: Tab, host: String): Bitmap? = ownIcon(t, host)?.let { b ->
+        // on the dark colours a site's white icon stands in for its dark one, so its tabs all match
+        if ((light && !priv) || toneOf(b) != DARK_ICON) b else paleOf(host) ?: b
+    }
+    private fun ownIcon(t: Tab, host: String): Bitmap? {
         t.icon?.takeIf { t.iconHost == host }?.let { return it }
         if (host.isEmpty()) return null
         // a miss is remembered too, so the disk is only asked once
@@ -2209,9 +2213,46 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             f.outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) }
         } catch (e: Exception) { }
     }
+    /** The white version of a site's icon, kept beside the other once the site has handed one over. */
+    private val paleIcons = HashMap<String, Bitmap?>()
+    private fun paleIconFile(host: String) = java.io.File(java.io.File(act.cacheDir, "siteicons"), Uri.encode(host) + ".pale.png")
+    private fun paleOf(host: String): Bitmap? {
+        if (host.isEmpty()) return null
+        if (!paleIcons.containsKey(host)) paleIcons[host] = try { android.graphics.BitmapFactory.decodeFile(paleIconFile(host).path) } catch (e: Exception) { null }
+        return paleIcons[host]
+    }
+    /** True when this is news, so the other tabs can be drawn again. */
+    private fun keepPale(host: String, icon: Bitmap, priv: Boolean): Boolean {
+        if (priv || host.isEmpty() || toneOf(icon) != PALE_ICON || paleOf(host)?.sameAs(icon) == true) return false
+        paleIcons[host] = icon
+        try {
+            val f = paleIconFile(host)
+            f.parentFile?.mkdirs()
+            f.outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } catch (e: Exception) { }
+        return true
+    }
     private fun forgetIcons() {
         siteIcons.clear()
+        paleIcons.clear()
         try { java.io.File(act.cacheDir, "siteicons").deleteRecursively() } catch (e: Exception) { }
+    }
+
+    private val DARK_ICON = 1
+    private val PALE_ICON = 2
+    private val iconTones = android.util.LruCache<Bitmap, Int>(128)
+    /** Whether a see-through icon is drawn almost all in dark or almost all in white. */
+    private fun toneOf(b: Bitmap): Int = iconTones.get(b) ?: run {
+        val px = IntArray(1024)
+        Bitmap.createScaledBitmap(b, 32, 32, true).getPixels(px, 0, 32, 0, 0, 32, 32)
+        var seen = 0; var dark = 0; var pale = 0
+        for (p in px) if (p ushr 24 > 128) {
+            seen++
+            val luma = (android.graphics.Color.red(p) * 299 + android.graphics.Color.green(p) * 587 + android.graphics.Color.blue(p) * 114) / 1000
+            if (luma < 80) dark++ else if (luma > 175) pale++
+        }
+        val tone = if (seen == 0 || seen > 1024 * 85 / 100) 0 else if (dark >= seen * 85 / 100) DARK_ICON else if (pale >= seen * 85 / 100) PALE_ICON else 0
+        tone.also { iconTones.put(b, it) }
     }
 
     private val backedIcons = android.util.LruCache<Bitmap, Bitmap>(64)
@@ -2219,14 +2260,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun backed(b: Bitmap): Bitmap {
         if (light && !priv) return b
         return backedIcons.get(b) ?: run {
-            val px = IntArray(1024)
-            Bitmap.createScaledBitmap(b, 32, 32, true).getPixels(px, 0, 32, 0, 0, 32, 32)
-            var seen = 0; var dark = 0
-            for (p in px) if (p ushr 24 > 128) {
-                seen++
-                if ((android.graphics.Color.red(p) * 299 + android.graphics.Color.green(p) * 587 + android.graphics.Color.blue(p) * 114) / 1000 < 80) dark++
-            }
-            if (seen == 0 || seen > 1024 * 85 / 100 || dark < seen * 85 / 100) return@run b
+            if (toneOf(b) != DARK_ICON) return@run b
             val s = maxOf(b.width, dp(48)); val pad = s * 0.1f
             val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = 0xFFE8EAEF.toInt() }
@@ -4488,8 +4522,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (icon == null) return
             t.icon = icon; t.iconHost = hostOf(view.url ?: t.url)
             keepIcon(t.iconHost, icon, t.priv)
+            val news = keepPale(t.iconHost, icon, t.priv)
             if (t === current) updateNav()
-            tabMark(t, sideMode())
+            if (news) redrawChips() else tabMark(t, sideMode())
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {

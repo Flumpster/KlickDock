@@ -633,7 +633,7 @@ function dkNext(){
   dkNext();
 }
 function dkCheck(img){
-  if (!img.closest(".tm-ic, .ric, .tile .ic, .kw-tile")) return;
+  if (!img.closest(".tm-ic, .ric, .tile .ic, .kw-tile, .icobox")) return;
   const src = img.src;
   let found = dkSeen.get(src);
   if (found === undefined) {
