@@ -347,7 +347,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val shieldLine = View(act)
     private val siteIcon = ImageView(act)   // the page's icon (or a padlock) at the start of the address bar, like Chrome
     private val addrBox = FrameLayout(act)
-    private var startView: WebView? = null
+    // the new tab page has one view for normal tabs and one for private, so switching never shows the other one while it redraws
+    private val startViews = arrayOfNulls<WebView>(2)
+    private val startView: WebView? get() = startViews[if (priv) 1 else 0]
     private var startData = ""
     private lateinit var moreBtn: ImageButton
     private lateinit var shareBtn: ImageButton
@@ -1837,6 +1839,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         // Android only deletes a private profile that hasn't been used since the app started, so its stored pages and pictures are cleared here. It has a cache of its own
         try { if (privateSupported()) privateTabs.firstOrNull()?.web?.clearCache(true) } catch (e: Exception) { }
         privateTabs.toList().forEach { content.removeView(it.web); it.web.stopLoading(); it.web.destroy() }
+        startViews[1]?.let { content.removeView(it); it.destroy() }; startViews[1] = null
         privateTabs.clear(); privAdsOff = emptySet(); privBankOn = emptySet(); privBankOff = emptySet(); privStartData = ""
         otherCurrent = null
         postDelayed({ wipePrivateProfile(0) }, 400L)
@@ -2766,7 +2769,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     content.removeView(view); view.destroy()
-                    if (startView === view) startView = null
+                    for (i in startViews.indices) if (startViews[i] === view) startViews[i] = null
                     post { buildStart() }
                     return true
                 }
@@ -2784,9 +2787,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 @android.webkit.JavascriptInterface fun shield() { post { current?.let { showShield(it) } } }
             }, "KDStart")
             content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            startView = v
+            startViews[if (priv) 1 else 0] = v
         }
-        sv.setBackgroundColor(bgC)
         var logo = ""; val tiles = StringBuilder()
         try {
             val o = org.json.JSONObject(if (startData.isEmpty()) "{}" else startData)
@@ -2832,7 +2834,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             "['pointerup','pointercancel','pointermove'].forEach(function(n){g.addEventListener(n,function(){clearTimeout(tm)})});" +
             "g.addEventListener('click',function(e){var a=e.target.closest('a');if(!a)return;e.preventDefault();if(held){held=false;return}KDStart.open(a.dataset.u)});" +
             "</script></body></html>"
-        sv.loadDataWithBaseURL("https://klickdock.invalid/", html, "text/html", "utf-8", null)
+        if (sv.tag != html) {   // loading the same page again would blink its icons
+            sv.tag = html
+            sv.setBackgroundColor(bgC)
+            sv.loadDataWithBaseURL("https://klickdock.invalid/", html, "text/html", "utf-8", null)
+        }
         updateNav()   // a blank tab shows this page even when its data arrived after the tab was made
     }
 
@@ -3249,6 +3255,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         reloadBtn.isEnabled = !(railReload && blank)
         reloadBtn.alpha = if (railReload && blank) 0.35f else 1f
         engBtn.visibility = if (blank || typing) View.VISIBLE else View.GONE
+        startViews[if (priv) 0 else 1]?.visibility = View.INVISIBLE
         startView?.let { sv -> if (blank) { sv.visibility = View.VISIBLE; if (content.indexOfChild(sv) != content.childCount - 1) sv.bringToFront() }   // a new tab's page view can be added after it and hide it, so it is brought up again
             if (blank) { Shield.flush(); val n = Shield.week(); sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + (if (n == 0L) "Shield is on" else "$n blocked this week") + "'", null) }
              else if (!blank) sv.visibility = View.GONE }
