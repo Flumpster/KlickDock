@@ -388,9 +388,12 @@ function backupDialog(){
   const last = db.settings.lastBackup;
   const up = pageBack;   // where this window's own back arrow goes, if it has one
   const here = () => goDeeper(backupDialog, up);
+  const kept = keptRaw(), keptN = countOf(kept);
   const m = modal({ title: "Backup and restore", body:
     '<p class="muted" style="margin:6px 0 0">' + plural(db.links.length, "link") + ' and ' + plural(db.folders.length, "folder") + '. ' + (last ? "Last backup " + ago(last) + "." : "You haven’t made a backup yet.") + '</p>' +
     '<div class="menu-list" style="margin-top:10px">' +
+    (keptN ? '<button class="mi tall" data-b="kept">' + IC.upload + '<span class="mt"><b>Restore safety copy (' + plural(keptN, "link") + ')</b><i>Set aside when your library came up empty. Links you have added since are kept.</i></span></button>' +
+      '<button class="mi tall" data-b="keptdel">' + IC.trash + '<span class="mt"><b>Delete safety copy</b><i>Removes only the set aside copy. Your library is not touched.</i></span></button>' : "") +
     (SHOW_NAT ? '<button class="mi tall" data-b="sync">' + IC.refresh + '<span class="mt"><b>Google Drive sync</b><i>Keeps your devices the same, locked with your own password.</i></span></button>' : "") +
     '<button class="mi tall" data-b="save">' + IC.download + '<span class="mt"><b>Save a backup</b><i>Keep a file on this device. You choose encrypted (with your private folder) or normal on the next screen.</i></span></button>' +
     ((NATIVE || window.__DEMO) ? '<button class="mi tall" data-b="cloud">' + IC.upload + '<span class="mt"><b>Send a backup to the cloud</b><i>Google Drive, Dropbox, OneDrive or any other app on your device. Encrypted or normal, you choose next.</i></span></button>' : "") +
@@ -399,7 +402,9 @@ function backupDialog(){
     actions: [{ label: "Close" }] });
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-b]"); if (!b) return;
-    if (b.dataset.b === "sync") { m.close(); goDeeper(syncDialog, here); }
+    if (b.dataset.b === "kept") { if (restoreCopy(kept)) m.close(); }
+    else if (b.dataset.b === "keptdel") { if (await confirmBox("Delete safety copy?", "The set aside copy with " + plural(keptN, "link") + " will be gone for good.", "Delete", true)) { keptWrite(""); m.close(); goDeeper(backupDialog, up); } }
+    else if (b.dataset.b === "sync") { m.close(); goDeeper(syncDialog, here); }
     else if (b.dataset.b === "save") { m.close(); goDeeper(() => backupChoice(false), here); }
     else if (b.dataset.b === "cloud") { m.close(); goDeeper(() => backupChoice(true), here); }
     else if (b.dataset.b === "html") { const n = await saveTextFile("KlickDock-bookmarks-" + stamp() + ".html", "text/html", exportHtml()); if (n) { toast("Bookmarks exported"); m.close(); } }

@@ -1053,6 +1053,28 @@ class MainActivity : Activity() {
             return ""
         }
 
+        /** A copy of the library set aside after it came up empty. Normal saving never writes it. An empty string removes it. */
+        @JavascriptInterface
+        fun keepCopy(json: String) {
+            mirrorWriter.execute {
+                try {
+                    val dir = java.io.File(filesDir, "library"); dir.mkdirs()
+                    val cur = java.io.File(dir, "lib.kept.json"); val tmp = java.io.File(dir, "kept.tmp")
+                    if (json.isEmpty()) cur.delete()
+                    else {
+                        tmp.outputStream().use { it.write(json.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+                        if (!tmp.renameTo(cur)) tmp.delete()
+                    }
+                } catch (e: Exception) { }
+            }
+        }
+
+        /** The set aside copy, or an empty string. Waits for any write still on its way. */
+        @JavascriptInterface
+        fun keptCopy(): String = try {
+            mirrorWriter.submit(java.util.concurrent.Callable { java.io.File(filesDir, "library/lib.kept.json").let { if (it.exists()) it.readText(Charsets.UTF_8) else "" } }).get()
+        } catch (e: Exception) { "" }
+
         /** A second copy of the private folder, already locked by the page with this phone's key. An empty string removes it. */
         @JavascriptInterface
         fun privMirror(sealed: String) {

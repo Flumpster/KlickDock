@@ -126,6 +126,7 @@ function settingsDialog(start){
       // no app around (a web page), so reset what the page holds
       if (pn) { lockPriv(); lsSet(PKEY, ""); privCopy(""); }
       vaultDelete();
+      keptWrite("");
       lsSet(SKEY, "");
       allowEmpty = true;
       withUndo("Everything deleted", () => { db.links = []; db.folders = []; db.trash = []; db.settings = { ...DEFAULTS, introDone: false }; view = { t: "all", id: "" }; query = ""; });

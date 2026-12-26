@@ -3675,6 +3675,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (boxed) col.setPadding(dp(6), dp(6), dp(6), dp(6))
         // on a phone held upright the menu with icon buttons is wider, with bigger buttons
         val wideMenu = boxed && !isTablet() && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT && items.any { it.brief != null }
+        // tablets have the same bigger icon buttons and width as an upright phone, without moving the menu to the screen edge
+        val bigTiles = wideMenu || (boxed && isTablet() && items.any { it.brief != null })
         val heads = ArrayList<View>()
         val boxRows = ArrayList<View>()
         var newGroup = true
@@ -3730,18 +3732,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 ic.setImageResource(it0.icon)
                 ic.setColorFilter(if (it0.enabled) accent else mutedC)
                 if (!it0.enabled) ic.alpha = 0.5f
-                tile.addView(ic, LinearLayout.LayoutParams(dp(if (wideMenu) 24 else 20), dp(if (wideMenu) 24 else 20)))
+                tile.addView(ic, LinearLayout.LayoutParams(dp(if (bigTiles) 24 else 20), dp(if (bigTiles) 24 else 20)))
                 val name = android.widget.TextView(context)
                 name.text = it0.brief
-                name.textSize = if (wideMenu) 12f else 10.5f
+                name.textSize = if (bigTiles) 12f else 10.5f
                 name.maxLines = 1
                 name.gravity = Gravity.CENTER
                 name.setTextColor(if (it0.enabled) inkC else (mutedC and 0x00FFFFFF) or 0x80000000.toInt())
-                tile.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { lp -> lp.topMargin = dp(if (wideMenu) 5 else 3) })
+                tile.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { lp -> lp.topMargin = dp(if (bigTiles) 5 else 3) })
                 tile.contentDescription = it0.label
                 tile.isEnabled = it0.enabled
                 if (it0.enabled) tile.setOnClickListener { pw?.dismiss(); it0.run() }
-                line.addView(tile, LinearLayout.LayoutParams(0, dp(if (wideMenu) 58 else 50), 1f).also { lp -> lp.setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                line.addView(tile, LinearLayout.LayoutParams(0, dp(if (bigTiles) 58 else 50), 1f).also { lp -> lp.setMargins(dp(2), dp(2), dp(2), dp(2)) })
                 return@forEach
             }
             tileRow = null
@@ -3888,7 +3890,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val sw = resources.displayMetrics.widthPixels
         val sh = resources.displayMetrics.heightPixels
         // the cut and copy menu is only as wide as its words, the other menus keep their usual width
-        val w = if (mid) { col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); col.measuredWidth.coerceIn(dp(60), sw - dp(24)) } else if (wideMenu) minOf(dp(318), sw - dp(18)) else minOf(maxOf(dp(if (items.any { it.icon != 0 }) 266 else 230), sw / 4), sw - dp(24))
+        val w = if (mid) { col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); col.measuredWidth.coerceIn(dp(60), sw - dp(24)) } else if (bigTiles) minOf(maxOf(dp(318), if (wideMenu) 0 else sw / 4), sw - dp(18)) else minOf(maxOf(dp(if (items.any { it.icon != 0 }) 266 else 230), sw / 4), sw - dp(24))
         frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
         var h = frame.measuredHeight
         // the main menu never covers its own button: under it with tabs on top, above it with tabs at the side

@@ -194,14 +194,39 @@ function mirrorRaw(){ try { const r = nat("loadMirror"); return typeof r === "st
 function countOf(raw){ try { const j = JSON.parse(raw || ""); return j && Array.isArray(j.links) ? fixData(j).links.length : 0; } catch (e) { return 0; } }
 // the copy with the most links, from the in-storage copy or the file copy
 function bestCopy(){ const a = rawGet(BAK) || "", b = mirrorRaw(); const na = countOf(a), nb = countOf(b); return nb > na ? { raw: b, n: nb } : { raw: a, n: na }; }
+// When the library comes up empty the safety copy is also set aside, where normal saving never writes.
+// It stays in Backup and restore until it is restored or deleted.
+const KEPT = "kdkept";
+function keptRaw(){ if (!NATIVE) return lsGet(KEPT, ""); try { const r = nat("keptCopy"); return typeof r === "string" ? r : ""; } catch (e) { return ""; } }
+function keptWrite(raw){ if (NATIVE) nat("keepCopy", raw); else lsSet(KEPT, raw); }
+// a smaller copy never takes the place of a bigger one
+function keepAside(raw, n){ if (n >= countOf(keptRaw())) keptWrite(raw); }
+// Into an empty library the copy comes back exactly as it was. Otherwise only what is missing is added, so newer links stay.
+function restoreCopy(raw){
+  try {
+    const j = JSON.parse(raw), was = keptRaw();
+    if (db.links.some(l => !isPrivLink(l)) || db.folders.some(f => f.id !== PRIV)) {
+      const res = mergeImport({ ...j, own: true }, false);
+      keptWrite("");
+      toast(plural(res.added, "link") + " added" + (res.skipped ? ", " + res.skipped + " already saved" : ""), { action: "Undo", fn: () => { res.undo(); if (was) keptWrite(was); persist(); render(); } });
+      return true;
+    }
+    const d = fixData(j);
+    db.links = d.links.concat(db.links.filter(isPrivLink)); db.folders = d.folders.concat(db.folders.filter(f => f.id === PRIV)); db.settings = { ...DEFAULTS, ...(j.settings || {}) };
+    db.trash = Array.isArray(j.trash) ? j.trash.map(x => { const l = x && fixLink(x.l); return l ? { at: +x.at || Date.now(), l } : null; }).filter(Boolean) : [];
+    persist(); render(); keptWrite(""); toast("Links restored");
+    return true;
+  } catch (e) { toast("The safety copy couldn’t be read"); return false; }
+}
 // Called once at start: explains an unreadable library, or offers the safety copy when the library came up empty.
 function checkSafety(){
   if (!dbUnsafe && !inFile && db.links.some(l => !isPrivLink(l))) flush();   // makes sure the file copy exists after an update
   if (dbUnsafe) { modal({ title: "Your links couldn’t be read", body: '<p class="muted" style="margin:6px 0 8px">Android didn’t let KlickDock read its saved links this time. Nothing has been changed or saved over them. Close KlickDock fully and open it again. If they’re still missing, restore your backup from Backup and restore.</p>', actions: [{ label: "OK", cls: "pri" }] }); return; }
   const best = bestCopy(), n = best.n;
   if (!n || db.links.some(l => !isPrivLink(l)) || db.folders.length) return;
+  keepAside(best.raw, n);
   modal({ title: "Restore your links?", body: '<p class="muted" style="margin:6px 0 8px">' + esc("Your library is empty, but KlickDock kept a safety copy with " + plural(n, "link") + ". Restore it?") + '</p>', cancelValue: false,
-    actions: [{ label: "Not now" }, { label: "Restore", cls: "pri", fn: () => { try { const j = JSON.parse(best.raw); const d = fixData(j); db.links = d.links; db.folders = d.folders; db.settings = { ...DEFAULTS, ...(j.settings || {}) }; db.trash = Array.isArray(j.trash) ? j.trash.map(x => { const l = x && fixLink(x.l); return l ? { at: +x.at || Date.now(), l } : null; }).filter(Boolean) : []; persist(); render(); toast("Links restored"); } catch (e) { toast("The safety copy couldn’t be read"); } } }] });
+    actions: [{ label: "Not now", fn: () => { toast("The copy is kept in Backup and restore"); } }, { label: "Restore", cls: "pri", fn: () => { restoreCopy(best.raw); } }] });
 }
 let saveT = 0;
 function persist(ms){ clearTimeout(saveT); saveT = setTimeout(flush, ms || 200); }
