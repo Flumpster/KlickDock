@@ -2210,12 +2210,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Each site's own icon, remembered so a tab has it from the start of a load and not only once the page hands it over. */
     private val siteIcons = HashMap<String, Bitmap?>()
     private fun siteIconFile(host: String) = java.io.File(java.io.File(act.cacheDir, "siteicons"), Uri.encode(host) + ".png")
-    private fun iconOf(t: Tab, host: String): Bitmap? = ownIcon(t, host)?.let { b ->
+    private fun iconOf(t: Tab?, host: String): Bitmap? = ownIcon(t, host)?.let { b ->
         // on the dark colours a site's white icon stands in for its dark one, so its tabs all match
         if ((light && !priv) || toneOf(b) != DARK_ICON) b else paleOf(host) ?: b
     }
-    private fun ownIcon(t: Tab, host: String): Bitmap? {
-        t.icon?.takeIf { t.iconHost == host }?.let { return it }
+    private fun ownIcon(t: Tab?, host: String): Bitmap? {
+        t?.icon?.takeIf { t.iconHost == host }?.let { return it }
         if (host.isEmpty()) return null
         // a miss is remembered too, so the disk is only asked once
         if (!siteIcons.containsKey(host)) siteIcons[host] = try { android.graphics.BitmapFactory.decodeFile(siteIconFile(host).path) } catch (e: Exception) { null }
@@ -2601,6 +2601,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             tile.text = (host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase()
             tile.gravity = Gravity.CENTER; tile.textSize = 16f; tile.setTypeface(null, android.graphics.Typeface.BOLD); tile.setTextColor(Color.WHITE)
             tile.background = GradientDrawable().also { it.cornerRadius = dp(10).toFloat(); it.setColor(Color.HSVToColor(floatArrayOf(hue, if (light) 0.71f else 0.60f, if (light) 0.59f else 0.75f))) }
+            (markFor(h.url) ?: iconOf(null, host))?.let { tile.text = ""; tile.background = roundMark(backed(it)) }
             row.addView(tile, LinearLayout.LayoutParams(dp(36), dp(36)).also { it.rightMargin = dp(12) })
             val txt = LinearLayout(context)
             txt.orientation = LinearLayout.VERTICAL
@@ -3441,7 +3442,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             r.background = softRipple()
             val host = hostOf(url)
             val hue = hueByUrl[url] ?: hueByHost[host] ?: (((host.hashCode() % 360) + 360) % 360f)
-            r.addView(avatar(ctx, (host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase(), Color.HSVToColor(floatArrayOf(hue, if (light) 0.71f else 0.60f, if (light) 0.59f else 0.75f))), LinearLayout.LayoutParams(dp(36), dp(36)).also { it.rightMargin = dp(12) })
+            r.addView(pageMark(ctx, url, (host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase(), Color.HSVToColor(floatArrayOf(hue, if (light) 0.71f else 0.60f, if (light) 0.59f else 0.75f))), LinearLayout.LayoutParams(dp(36), dp(36)).also { it.rightMargin = dp(12) })
             val c = LinearLayout(ctx)
             c.orientation = LinearLayout.VERTICAL
             val a = txt(ctx, title.ifBlank { host }, 15f, inkC); a.maxLines = 1; a.ellipsize = TextUtils.TruncateAt.END
@@ -3567,21 +3568,30 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     fill()
                 }) { if (openDownload(e.optString("u"), e.optString("m"))) dlg?.dismiss() })
             }
-            if (all.length() == 0) body.addView(txt(ctx, "Files you download are listed here.", 14f, mutedC))
-            else body.addView(pill(ctx, "Clear list", false, true) { past.edit().remove("downloads").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12) })
+            if (all.length() == 0) {
+                val icon = ImageView(ctx)
+                icon.setImageResource(R.drawable.ic_menu_download); icon.setColorFilter(accent)
+                icon.background = roundBg(tint(accent, 0x24), 28, tint(accent, 0x24))
+                icon.setPadding(dp(14), dp(14), dp(14), dp(14))
+                body.addView(icon, LinearLayout.LayoutParams(dp(56), dp(56)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+                body.addView(txt(ctx, "No downloads yet", 16f, inkC).also { it.gravity = Gravity.CENTER; it.setPadding(0, dp(12), 0, dp(4)) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                body.addView(txt(ctx, "Files you download are listed here", 13f, mutedC).also { it.gravity = Gravity.CENTER }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            } else body.addView(pill(ctx, "Clear list", false, true) { past.edit().remove("downloads").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12) })
         }
         fill()
-        dlg = sheet(ctx, "Downloads", "Removing one from the list keeps the file", body, null, true, dock = true)
+        // with nothing to list the window is only as tall as its message
+        val some = downloads().length() > 0
+        dlg = sheet(ctx, "Downloads", if (some) "Removing one from the list keeps the file" else "", body, null, some, dock = some)
     }
 
     /** One line of the Downloads and tab lists: a small mark, two lines of text and a cross. */
-    private fun listRow(ctx: Context, mark: String, markColor: Int, title: String, sub: String, crossSays: String, cross: () -> Unit, tap: () -> Unit): View {
+    private fun listRow(ctx: Context, mark: String, markColor: Int, title: String, sub: String, crossSays: String, cross: () -> Unit, markView: View? = null, tap: () -> Unit): View {
         val r = LinearLayout(ctx)
         r.orientation = LinearLayout.HORIZONTAL
         r.gravity = Gravity.CENTER_VERTICAL
         r.setPadding(dp(8), dp(7), dp(2), dp(7))
         r.background = softRipple()
-        r.addView(avatar(ctx, mark, markColor))
+        r.addView(markView ?: avatar(ctx, mark, markColor))
         val c = LinearLayout(ctx); c.orientation = LinearLayout.VERTICAL
         val a = txt(ctx, title, 15f, inkC); a.maxLines = 1; a.ellipsize = TextUtils.TruncateAt.MIDDLE
         val b = txt(ctx, sub, 12.5f, mutedC); b.maxLines = 1; b.ellipsize = TextUtils.TruncateAt.END
@@ -3617,11 +3627,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val hue = hueByUrl[url] ?: hueByHost[host] ?: (((host.hashCode() % 360) + 360) % 360f)
                 val color = Color.HSVToColor(floatArrayOf(hue, if (light) 0.71f else 0.60f, if (light) 0.59f else 0.75f))
                 val sub = if (t === current) (if (host.isEmpty()) "Open now" else "Open now  \u00b7  $host") else host
-                body.addView(listRow(ctx, (host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase(), color, title, sub, "Close this tab", {
+                val letter = (host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase()
+                body.addView(listRow(ctx, letter, color, title, sub, "Close this tab", {
                     val wasPriv = priv
                     closeTabNow(t, true)
                     if (tabs.isEmpty() || !isOpen || priv != wasPriv) dlg?.dismiss() else fill()
-                }) { dlg?.dismiss(); if (t in tabs) select(t) })
+                }, pageMark(ctx, url, letter, color, t)) { dlg?.dismiss(); if (t in tabs) select(t) })
                 n++
             }
             if (n == 0) body.addView(txt(ctx, "Nothing matches.", 14f, mutedC))
@@ -5039,6 +5050,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         e.setPadding(dp(14), dp(11), dp(14), dp(11))
         e.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         return e
+    }
+
+    /** A list row's mark for a page: its chosen or own icon as on the tabs, and the letter only while there is neither. */
+    private fun pageMark(ctx: Context, url: String, letter: String, color: Int, t: Tab? = null): TextView {
+        val v = avatar(ctx, letter, color)
+        (markFor(url) ?: iconOf(t, hostOf(url)))?.let { v.text = ""; v.background = roundMark(backed(it)) }
+        return v
     }
 
     private fun avatar(ctx: Context, label: String, color: Int): TextView {
