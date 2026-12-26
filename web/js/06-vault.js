@@ -967,8 +967,14 @@ function genBind(root, o, setCur){
   const win = !!root.closest(".vg-win");
   // in the pop-up the box keeps one height so the window never moves, and the text shrinks to stay inside it
   const fit = () => { if (!win) return; const t = q("#gOut"), box = t.parentNode; let size = 26; t.style.fontSize = size + "px"; while (size > 13 && t.offsetHeight > box.clientHeight - 12) t.style.fontSize = --size + "px"; };
-  if (win && window.ResizeObserver) { let w = 0; new ResizeObserver(e => { const n = Math.round(e[0].contentRect.width); if (n !== w) { w = n; fit(); } }).observe(q("#gOut").parentNode); }
-  const run = () => { const cur = generate(o); setCur(cur); q("#gOut").textContent = cur || (o.mode === "user" ? (o.utype === "catch" ? "Type your domain below" : "Type your email below") : ""); if (win && o.mode !== "user") q("#gOut").innerHTML = genTint(cur); fit(); if (o.mode === "user") { q("#gM").innerHTML = ""; db.settings.gen = Object.assign({}, o); persist(); return; } const b = entropyBits(cur, o), s = strengthOf(b); q("#gM").innerHTML = '' + meterBar(s[0]) + '<span class="' + s[1] + '">' + s[0] + " · about " + b + " bits</span>"; db.settings.gen = Object.assign({}, o); persist(); };
+  // Password and Passphrase take the same room, so the window does not change size when you switch
+  const level = () => { if (!win) return; const two = [q("#gPass"), q("#gPhr")], was = two.map(p => p.hidden); two.forEach(p => { p.style.minHeight = ""; p.hidden = false; }); const h = Math.max(...two.map(p => p.offsetHeight)); two.forEach((p, i) => { p.hidden = was[i]; p.style.minHeight = h + "px"; }); };
+  if (win && window.ResizeObserver) { let w = ""; new ResizeObserver(e => { const n = Math.round(e[0].contentRect.width) + "x" + window.innerHeight; if (n !== w) { w = n; level(); fit(); } }).observe(q("#gOut").parentNode); }
+  // on the page the box keeps room for the longer of the two, so the tabs stay put when you switch. It only grows again if the settings or width change
+  let room = { key: "", h: 0 };
+  const hold = () => { if (win) return; const t = q("#gOut"), box = t.parentNode, key = [o.len, o.words, o.sep, o.cap, o.num, box.offsetWidth].join("|"); box.style.boxSizing = "border-box"; if (key !== room.key) { room = { key, h: 0 }; box.style.minHeight = ""; ["x".repeat(o.len), Array(o.words).fill("Xxxxxxx").join(o.sep) + (o.num ? "0" : "")].forEach(x => { t.textContent = x; room.h = Math.max(room.h, box.offsetHeight); }); box.style.minHeight = room.h + "px"; } };
+  const grow = () => { if (win) return; const box = q("#gOut").parentNode; if (box.offsetHeight > room.h) { room.h = box.offsetHeight; box.style.minHeight = room.h + "px"; } };
+  const run = () => { hold(); const cur = generate(o); setCur(cur); q("#gOut").textContent = cur || (o.mode === "user" ? (o.utype === "catch" ? "Type your domain below" : "Type your email below") : ""); if (o.mode !== "user") q("#gOut").innerHTML = genTint(cur); fit(); grow(); if (o.mode === "user") { q("#gM").innerHTML = '<span class="vg-note">' + (o.utype === "catch" ? "A new address on your own domain" : o.utype === "word" ? "A random word for a username" : "A new address that still reaches your inbox") + "</span>"; db.settings.gen = Object.assign({}, o); persist(); return; } const b = entropyBits(cur, o), s = strengthOf(b); q("#gM").innerHTML = '' + meterBar(s[0]) + '<span class="' + s[1] + '">' + s[0] + " · about " + b + " bits</span>"; db.settings.gen = Object.assign({}, o); persist(); };
   const show = () => { q("#gPass").hidden = o.mode !== "password"; q("#gPhr").hidden = o.mode !== "phrase"; const gu = q("#gUser"); if (gu) { gu.hidden = o.mode !== "user"; q("#gUEm").hidden = o.utype !== "plus"; q("#gUDm").hidden = o.utype !== "catch"; q("#gUWd").hidden = o.utype !== "word"; } root.querySelectorAll(".vtab[data-m]").forEach(b => b.classList.toggle("on", b.dataset.m === o.mode)); };
   root.querySelectorAll(".vtab[data-m]").forEach(b => b.onclick = () => { o.mode = b.dataset.m; show(); run(); });
   const len = q("#gLen"), wd = q("#gWd"), sep = q("#gSep");
@@ -985,7 +991,7 @@ function genBind(root, o, setCur){
     [["gUCap", "ucap"], ["gUNum", "unum"]].forEach(([id, k]) => bindToggle(root, id, on => { o[k] = on; run(); }));
   }
   q("#gNew").onclick = run;
-  show(); run();
+  show(); level(); run();
 }
 function genDialog(onUse){
   const o = Object.assign({}, GEN_DEFAULT, db.settings.gen || {}); if (o.mode === "user") o.mode = "password";

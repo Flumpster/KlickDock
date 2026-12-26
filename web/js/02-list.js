@@ -1091,8 +1091,8 @@ function initReorder(){
     const flip = (mutate) => {
       sx = x; sy = y;
       if (still) { mutate(); lock = 0; return; }
-      const kids = [...(strip ? strip.children : []), ...(items ? items.children : [])].filter(k => k !== el && k.dataset && k.dataset.id);
-      if (!strip) kids.push(...[...box.children].filter(k => k !== el && k.dataset && k.dataset.id && !kids.includes(k)));
+      const kids = [...(strip ? strip.children : []), ...(items ? items.children : [])].filter(k => k.dataset && k.dataset.id);
+      if (!strip) kids.push(...[...box.children].filter(k => k.dataset && k.dataset.id && !kids.includes(k)));
       const seen = r => r.bottom > -100 && r.top < window.innerHeight + 100;
       const first = new Map(kids.map(k => [k, k.getBoundingClientRect()]));
       mutate();
@@ -1102,11 +1102,11 @@ function initReorder(){
         const a = first.get(k), b = k.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
         if ((Math.abs(dx) > 1 || Math.abs(dy) > 1) && (seen(a) || seen(b))) move.push([k, dx, dy]);
       });
-      move.forEach(([k, dx, dy]) => { k.style.transition = "none"; k.style.transform = "translate(" + dx + "px," + dy + "px)"; });
+      move.forEach(([k, dx, dy]) => { k.style.position = "relative"; k.style.zIndex = k === el ? "0" : "1"; k.style.transition = "none"; k.style.transform = "translate(" + dx + "px," + dy + "px)"; });
       void c.offsetWidth;
       move.forEach(([k]) => { k.style.transition = "transform .24s cubic-bezier(.3,.7,.2,1)"; k.style.transform = "none"; });
       const n = ++flips;
-      setTimeout(() => { if (n === flips) kids.forEach(k => { k.style.transition = ""; k.style.transform = ""; }); }, 280);
+      setTimeout(() => { if (n === flips) kids.forEach(k => { k.style.transition = ""; k.style.transform = ""; k.style.zIndex = ""; k.style.position = ""; }); }, 280);
       lock = performance.now() + 200;
     };
     let flips = 0;
@@ -1130,6 +1130,11 @@ function initReorder(){
         el.remove(); el = ne; box = cont;
       });
       setTimeout(() => ne.classList.remove("slotin"), 300);
+    };
+    // a card still sliding out of the way is judged by where it is going, or it gets picked up mid-flight and the box jumps back
+    const restsAt = (k, px, py) => {
+      const q = k.getBoundingClientRect(), tf = getComputedStyle(k).transform, m = tf && tf !== "none" ? new DOMMatrixReadOnly(tf) : { e: 0, f: 0 }, G = 20;
+      return px >= q.left - m.e - G && px <= q.right - m.e + G && py >= q.top - m.f - G && py <= q.bottom - m.f + G;
     };
     let lastT = 0;
     // only ever one frame waiting. Two at once left a loop that could not be stopped, and it went on scrolling the list after the drop
@@ -1173,7 +1178,7 @@ function initReorder(){
         if (want !== dropEl) { if (dropEl) dropEl.classList.remove("dropin", "nodrop"); dropEl = want; if (dropEl) dropEl.classList.add(toPriv && !privOpen ? "nodrop" : "dropin"); chip.classList.toggle("tofolder", !!dropEl); }
         if (dropEl) {}
         else if (cont && cont !== box) moveTo(cont, t && t.parentElement === cont ? t : null);
-        else if (t && t !== el && t.parentElement === box) reorder(t);
+        else if (t && t !== el && t.parentElement === box && restsAt(t, x, py)) reorder(t);
       }
       if (performance.now() < lock ) again();   // a finger held still right after a swap is looked at again once the swap has settled
       if (tray && overTray) {
@@ -1223,10 +1228,11 @@ function initReorder(){
         return;
       }
       // the chip drops into the slot and the real item shows up in it
+      el.style.transition = "none"; el.style.transform = ""; el.style.zIndex = ""; el.style.position = "";   // let go mid-slide, so aim for where the slot ends up
       const r = el.getBoundingClientRect();
       chip.style.transition = "transform .2s cubic-bezier(.3,.7,.2,1), opacity .2s ease";
       if (pill) chip.style.transform = "translate(" + (r.left + r.width / 2 - 70) + "px," + (r.top + r.height / 2 - 22) + "px) scale(.7)"; else chip.style.transform = "translate(" + (r.left + r.width / 2 - cw * S * 0.7 / 2) + "px," + (r.top + r.height / 2 - chh * S * 0.7 / 2) + "px) scale(" + (S * 0.7) + ")"; chip.style.opacity = "0";
-      el.classList.remove("slot"); el.classList.add("land");
+      el.style.transition = ""; el.classList.remove("slot"); el.classList.add("land");
       setTimeout(() => chip.remove(), 230);
       setTimeout(() => { el.classList.remove("land"); if (startPin !== (box === strip)) render(); }, 480);
     };
