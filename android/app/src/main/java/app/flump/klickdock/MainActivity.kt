@@ -492,13 +492,20 @@ class MainActivity : Activity() {
             var f = window.decorView.systemUiVisibility
             val top = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             val all = top or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            f = f and all.inv()
+            val under = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            f = f and (all or under).inv()
             // With gesture navigation, hiding the bottom too makes Android ask for a second swipe before Back works, so the app's own
             // full screen leaves it alone there. Videos still take the whole screen.
             if (on || libFull) f = f or (if (!on && gestureNav()) top else all)
             topHidden = on || libFull
             navHidden = topHidden && (on || !gestureNav())
             claimSides()
+            // the share sheet and other system boxes bring hidden bars back for a moment. Laid out underneath them, the app stays
+            // where it is instead of jumping down and back. Older Android would stop making room for the keyboard, so not there.
+            if (Build.VERSION.SDK_INT >= 30) {
+                if (topHidden) f = f or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                if (navHidden) f = f or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            }
             window.decorView.systemUiVisibility = f
             if (Build.VERSION.SDK_INT >= 28) {
                 val lp = window.attributes

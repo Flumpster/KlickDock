@@ -551,7 +551,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         addrBox.addView(shieldBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START).also { it.leftMargin = dp(2) })
         shieldLine.visibility = View.GONE
         addrBox.addView(shieldLine, FrameLayout.LayoutParams(dp(1), dp(20), Gravity.START or Gravity.CENTER_VERTICAL).also { it.leftMargin = dp(37) })
-        shareBtn = icon(R.drawable.ic_share, "Share") { current?.let { t -> val u = t.web.url ?: t.url; if (u.startsWith("http")) act.shareText(u, t.title) } }
+        shareBtn = icon(R.drawable.ic_share, "Share") {
+            // the press is finished now, or the rest of it plays when the share sheet closes and looks like a flash
+            shareBtn.isPressed = false; shareBtn.background?.jumpToCurrentState()
+            current?.let { t -> val u = t.web.url ?: t.url; if (u.startsWith("http")) act.shareText(u, t.title) }
+        }
         // in the side layout this sits inside the address box and, like Firefox, only shows while typing, to clear the box
         closeBtn = icon(R.drawable.ic_close, "Clear") { address.setText(""); address.requestFocus(); showKeyboard() }
         closeBtn.visibility = View.GONE
@@ -1802,6 +1806,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun togglePrivate() {
+        maskBtn.isPressed = false   // still held down at this point, and a background set now would flash
         if (priv) { leavePrivate(false); act.toast("Private tabs closed and cleared"); return }
         if (!privateSupported()) { act.toast("Private mode needs a newer Android System WebView"); return }
         act.requireUnlock({ enterPrivate() })
