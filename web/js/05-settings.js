@@ -124,7 +124,7 @@ function settingsDialog(start){
       if (!(await confirmBox("Reset KlickDock?", "This puts the app back to how it was when you installed it: all " + plural(db.links.filter(l => !isPrivLink(l)).length, "link") + " and " + plural(db.folders.filter(f => f.id !== PRIV).length, "folder") + (pn ? ", the " + plural(pn, "private link") : "") + (vaultExists() ? ", the password vault" : "") + ", the browser tabs, Shield rules and every setting. The app will close. Make a backup first if you might want anything back.", "Reset everything", true))) return;
       if (NATIVE && nat("factoryReset") === true) return;   // Android wipes all the app's data and closes it
       // no app around (a web page), so reset what the page holds
-      if (pn) { lockPriv(); lsSet(PKEY, ""); }
+      if (pn) { lockPriv(); lsSet(PKEY, ""); privCopy(""); }
       vaultDelete();
       lsSet(SKEY, "");
       allowEmpty = true;

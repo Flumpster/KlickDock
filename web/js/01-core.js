@@ -173,7 +173,10 @@ const BIG = 4000000;
 let inFile = false;
 const isNote = raw => typeof raw === "string" && raw.slice(0, 40).includes('"inFile":1');
 function loadDb(){
+  healPriv();
   let raw = rawGet(KEY);
+  // nothing here at all, not even an emptied library: the page's storage was lost, so the file copy comes straight back
+  if (raw === null && !dbUnsafe) { const m = mirrorRaw(); if (countOf(m)) raw = m; }
   if (isNote(raw)) { inFile = true; raw = mirrorRaw(); if (!raw) { dbUnsafe = true; return; } }
   if (raw) {
     try {
@@ -229,8 +232,29 @@ function privWrite(links){
   let out = JSON.stringify({ links });
   if (NATIVE) { const s = nat("privSeal", out); if (typeof s === "string" && s) out = s; }
   const ok = lsKeep(PKEY, out);
-  if (!ok) storeWarn();
+  if (ok) privCopy(out); else storeWarn();
   return ok;
+}
+// A second copy of the locked private links is kept outside the page's storage, as for the library and the passwords.
+function privCopy(sealed){ if (NATIVE && (!sealed || sealed.slice(0, 3) === "k1.")) nat("privMirror", sealed); }
+// Brings it back if the storage was lost. An emptied private folder still has its (empty) entry, so it stays empty.
+function healPriv(){
+  try {
+    const raw = localStorage.getItem(PKEY);
+    if (raw === null) { const m = nat("privLoad"); if (typeof m === "string" && m) lsSet(PKEY, m); }
+    else privCopy(raw);   // makes sure the copy exists after an update
+  } catch (e) {}
+}
+// Clearing website data also empties this page's own storage, so the app keeps it here and puts it back.
+let kept = null;
+function keepStore(){
+  flush();
+  kept = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); kept[k] = localStorage.getItem(k); } } catch (e) {}
+}
+function putStoreBack(){
+  Object.keys(kept || {}).forEach(k => { try { localStorage.removeItem(k); } catch (e) {} lsSet(k, kept[k]); });
+  kept = null;
 }
 // Links saved by an older version are plain text. Lock them once at start-up.
 function lockPrivStore(){

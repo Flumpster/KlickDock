@@ -1053,6 +1053,22 @@ class MainActivity : Activity() {
             return ""
         }
 
+        /** A second copy of the private folder, already locked by the page with this phone's key. An empty string removes it. */
+        @JavascriptInterface
+        fun privMirror(sealed: String) {
+            mirrorWriter.execute {
+                try {
+                    val dir = java.io.File(filesDir, "library"); dir.mkdirs()
+                    val cur = java.io.File(dir, "priv.txt"); val tmp = java.io.File(dir, "priv.tmp")
+                    if (sealed.isEmpty()) cur.delete()
+                    else { tmp.outputStream().use { it.write(sealed.toByteArray(Charsets.UTF_8)); it.fd.sync() }; if (!tmp.renameTo(cur)) tmp.delete() }
+                } catch (e: Exception) { }
+            }
+        }
+
+        @JavascriptInterface
+        fun privLoad(): String = try { mirrorWriter.submit(java.util.concurrent.Callable { java.io.File(filesDir, "library/priv.txt").let { if (it.exists()) it.readText(Charsets.UTF_8) else "" } }).get() } catch (e: Exception) { "" }
+
         @JavascriptInterface
         fun openInternal(url: String, title: String) {
             val u = Uri.parse(url)

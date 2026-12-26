@@ -3730,10 +3730,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 ic.setImageResource(it0.icon)
                 ic.setColorFilter(if (it0.enabled) accent else mutedC)
                 if (!it0.enabled) ic.alpha = 0.5f
-                tile.addView(ic, LinearLayout.LayoutParams(dp(if (wideMenu) 26 else 20), dp(if (wideMenu) 26 else 20)))
+                tile.addView(ic, LinearLayout.LayoutParams(dp(if (wideMenu) 24 else 20), dp(if (wideMenu) 24 else 20)))
                 val name = android.widget.TextView(context)
                 name.text = it0.brief
-                name.textSize = if (wideMenu) 12.5f else 10.5f
+                name.textSize = if (wideMenu) 12f else 10.5f
                 name.maxLines = 1
                 name.gravity = Gravity.CENTER
                 name.setTextColor(if (it0.enabled) inkC else (mutedC and 0x00FFFFFF) or 0x80000000.toInt())
@@ -3741,7 +3741,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 tile.contentDescription = it0.label
                 tile.isEnabled = it0.enabled
                 if (it0.enabled) tile.setOnClickListener { pw?.dismiss(); it0.run() }
-                line.addView(tile, LinearLayout.LayoutParams(0, dp(if (wideMenu) 64 else 50), 1f).also { lp -> lp.setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                line.addView(tile, LinearLayout.LayoutParams(0, dp(if (wideMenu) 58 else 50), 1f).also { lp -> lp.setMargins(dp(2), dp(2), dp(2), dp(2)) })
                 return@forEach
             }
             tileRow = null
@@ -3888,7 +3888,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val sw = resources.displayMetrics.widthPixels
         val sh = resources.displayMetrics.heightPixels
         // the cut and copy menu is only as wide as its words, the other menus keep their usual width
-        val w = if (mid) { col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); col.measuredWidth.coerceIn(dp(60), sw - dp(24)) } else if (wideMenu) minOf(dp(356), sw - dp(18)) else minOf(maxOf(dp(if (items.any { it.icon != 0 }) 266 else 230), sw / 4), sw - dp(24))
+        val w = if (mid) { col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); col.measuredWidth.coerceIn(dp(60), sw - dp(24)) } else if (wideMenu) minOf(dp(318), sw - dp(18)) else minOf(maxOf(dp(if (items.any { it.icon != 0 }) 266 else 230), sw / 4), sw - dp(24))
         frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
         var h = frame.measuredHeight
         // the main menu never covers its own button: under it with tabs on top, above it with tabs at the side
@@ -6774,6 +6774,18 @@ else setv(ae,c);
 
     var themeMode = "system"
 
+    /** Removes what websites stored. That also empties the library page's own storage, so the page keeps it first and puts it back after. */
+    private fun clearSiteStorage() {
+        act.evalJs("KD.keepStore()") {
+            val back = Runnable { act.js("KD.putStoreBack()") }
+            WebStorage.getInstance().deleteAllData()
+            // the call above leaves a site's background worker and its stored files behind, this one takes everything like Chrome does
+            var waiting = false
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) try { WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { post(back) }; waiting = true } catch (e: Exception) { }
+            if (!waiting) postDelayed(back, 1500L)
+        }
+    }
+
     /** part: 0 is everything (the Shield panel), 1 only the browsing data, 2 only Shield's own. The last two are from Settings. */
     fun showClearData(part: Int = 0) {
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -6788,9 +6800,7 @@ else setv(ae,c);
                 if (on[0]) {
                     CookieManager.getInstance().removeAllCookies(null)
                     CookieManager.getInstance().flush()
-                    WebStorage.getInstance().deleteAllData()
-                    // the call above leaves a site's background worker and its stored files behind, this one takes everything like Chrome does
-                    if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) try { WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { } } catch (e: Exception) { }
+                    clearSiteStorage()
                 }
                 if (on[1]) {
                     (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
