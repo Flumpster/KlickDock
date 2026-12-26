@@ -293,6 +293,17 @@ function vHostMatch(page, item){
   const p = vHost(page); if (!p) return false;
   return ((item.login && item.login.uris) || []).some(u => { const h = vHost(u); return h && (p === h || p.endsWith("." + h)); });
 }
+// a login still named after its web address goes by the bookmark's name instead. A name typed by hand stays
+function vShown(i){
+  if (i.type !== 1 || !i.login) return i.name;
+  const hs = (i.login.uris || []).map(vHost).filter(Boolean), n = String(i.name || "").toLowerCase().replace(/^www\./, "");
+  if (n && !hs.includes(n)) return i.name;
+  let best = null, score = Infinity;
+  db.links.forEach(l => { if (isPrivLink(l) || !l.title) return; const x = vHost(l.url); if (!hs.some(h => x === h || x.endsWith("." + h))) return; const s = l.url.length + (hs.includes(x) ? 0 : 10000); if (s < score) { best = l; score = s; } });
+  return best ? best.title : i.name;
+}
+// under the name: who signs in, and the address when the bookmark's name has taken its place
+const vUnder = i => [vSub(i), vShown(i) !== i.name && i.login.uris.length ? vHost(i.login.uris[0]) : ""].filter(Boolean).join(" · ");
 function vLogins(){ return VAULT.data ? VAULT.data.items.filter(i => i.type === 1) : []; }
 // The list the browser gets for autofill: only while the vault is open, only in memory.
 function vaultPush(){
@@ -560,7 +571,7 @@ const V_BRAND_SVG = {
   unionpay: '<svg viewBox="0 0 48 30"><path d="M10 4h10l-4 22H6z" fill="#e21836"/><path d="M19 4h10l-4 22H15z" fill="#00447c"/><path d="M28 4h10l-4 22H24z" fill="#007b84"/></svg>'
 };
 const vBrandMark = k => k && V_BRAND_SVG[k] ? '<span class="vbrand" aria-hidden="true">' + V_BRAND_SVG[k] + '</span>' : "";
-const vTileFor = it => { const m = it.type === 3 ? vBrandMark(vBrandKey(it.card)) : ""; return m ? '<span class="vtile vtb">' + m + '</span>' : vTile(it.name); };
+const vTileFor = it => { const m = it.type === 3 ? vBrandMark(vBrandKey(it.card)) : ""; return m ? '<span class="vtile vtb">' + m + '</span>' : vTile(vShown(it)); };
 let vClipTimer = 0;
 function vCopy(text, what){
   copyText(text, what + " copied", true);
@@ -672,23 +683,23 @@ function vfilter(tab){
     if (tab === "nf" && i.folder) return false;
     if (tab.startsWith("f:") && i.folder !== tab.slice(2)) return false;
     if (!q) return true;
-    const hay = [i.name, i.login && i.login.username, i.login && i.login.uris.join(" "), i.notes].join(" "); return fold(hay).includes(q);
-  }).sort((a, b) => (b.fav - a.fav) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    const hay = [i.name, vShown(i), i.login && i.login.username, i.login && i.login.uris.join(" "), i.notes].join(" "); return fold(hay).includes(q);
+  }).sort((a, b) => (b.fav - a.fav) || vShown(a).localeCompare(vShown(b), undefined, { sensitivity: "base" }));
 }
 const vSub = i => i.type === 1 ? i.login.username : i.type === 3 ? (i.card.brand || "Card") + (i.card.number ? " •••• " + i.card.number.slice(-4) : "") : V_TYPES[i.type];
 const vTypeIc = t => t === 1 ? VIC.key : t === 3 ? VIC.card : VIC.noteIc;
 function vFolderName(i){ const f = VAULT.data.folders.find(x => x.id === i.folder); return f ? f.name : ""; }
 const vKeyBtn = i => i.type === 1 && i.login.password ? '<button class="vkey" data-v="key" data-vid="' + i.id + '" aria-label="Copy password" title="Copy password">' + VIC.key + '</button>' : "";
 function vCardHtml(i){
-  const fold = vFolderName(i);
-  return '<article class="card" data-v="open" data-vid="' + i.id + '"><div class="prev" style="--h:' + vHue(i.name) + '"><div class="ph">' + (i.type === 3 && vBrandKey(i.card) ? vBrandMark(vBrandKey(i.card)).replace('class="vbrand"', 'class="vbrand big"') : '<span>' + esc((i.name || "?").trim().charAt(0).toUpperCase() || "?") + '</span>') + '</div>' +
+  const fold = vFolderName(i), name = vShown(i);
+  return '<article class="card" data-v="open" data-vid="' + i.id + '"><div class="prev" style="--h:' + vHue(i.name) + '"><div class="ph">' + (i.type === 3 && vBrandKey(i.card) ? vBrandMark(vBrandKey(i.card)).replace('class="vbrand"', 'class="vbrand big"') : '<span>' + esc((name || "?").trim().charAt(0).toUpperCase() || "?") + '</span>') + '</div>' +
     '<div class="flags"><span class="flag">' + vTypeIc(i.type) + V_TYPES[i.type] + '</span>' + (i.fav ? '<span class="flag pin">' + VIC.star + '</span>' : "") + (i.login && i.login.totp ? '<span class="flag">' + IC.clock + '</span>' : "") + '</div>' +
     '<button class="more" data-v="menu" data-vid="' + i.id + '" aria-label="More">' + IC.dots + '</button></div>' +
-    '<div class="cbody"><div class="ttl">' + esc(i.name || "(no name)") + '</div><div class="meta"><span class="dm">' + esc(vSub(i) || "") + '</span>' + (fold ? '<span class="dot"></span><span class="fold">' + IC.folder + esc(fold) + '</span>' : "") + '</div>' + vKeyBtn(i) + '</div></article>';
+    '<div class="cbody"><div class="ttl">' + esc(name || "(no name)") + '</div><div class="meta"><span class="dm">' + esc(vUnder(i)) + '</span>' + (fold ? '<span class="dot"></span><span class="fold">' + IC.folder + esc(fold) + '</span>' : "") + '</div>' + vKeyBtn(i) + '</div></article>';
 }
 function vRowHtml(i){
-  const fold = vFolderName(i);
-  return '<div class="row" data-v="open" data-vid="' + i.id + '" style="--h:' + vHue(i.name) + '"><div class="ric' + (i.type === 3 && vBrandKey(i.card) ? " vbr" : "") + '">' + (i.type === 3 && vBrandKey(i.card) ? vBrandMark(vBrandKey(i.card)) : '<b>' + esc((i.name || "?").trim().charAt(0).toUpperCase() || "?") + '</b>') + '</div><div class="rb"><div class="ttl">' + esc(i.name || "(no name)") + '</div><div class="meta"><span class="dm">' + esc(vSub(i) || "") + '</span>' + (fold ? '<span class="dot"></span><span class="fold">' + IC.folder + esc(fold) + '</span>' : "") + '</div></div>' +
+  const fold = vFolderName(i), name = vShown(i);
+  return '<div class="row" data-v="open" data-vid="' + i.id + '" style="--h:' + vHue(i.name) + '"><div class="ric' + (i.type === 3 && vBrandKey(i.card) ? " vbr" : "") + '">' + (i.type === 3 && vBrandKey(i.card) ? vBrandMark(vBrandKey(i.card)) : '<b>' + esc((name || "?").trim().charAt(0).toUpperCase() || "?") + '</b>') + '</div><div class="rb"><div class="ttl">' + esc(name || "(no name)") + '</div><div class="meta"><span class="dm">' + esc(vUnder(i)) + '</span>' + (fold ? '<span class="dot"></span><span class="fold">' + IC.folder + esc(fold) + '</span>' : "") + '</div></div>' +
     '<div class="rt">' + (i.fav ? '<span style="color:var(--accent)">' + VIC.star.replace("<svg", '<svg width="17" height="17"') + '</span>' : "") + '</div>' + vKeyBtn(i) + '<button class="more" data-v="menu" data-vid="' + i.id + '" aria-label="More">' + IC.dots + '</button></div>';
 }
 // ---- the pages of the vault: My vault (types and folders), a list, Generator and Settings, with a bar along the bottom ----
@@ -748,7 +759,7 @@ function listHtml(){ return vPageHtml(); }
 function vCloseItem(it){ document.querySelectorAll(".vedit").forEach(x => { if (x.vItem === it) x.remove(); }); }
 function vItemMenu(it, btn){
   const L = it.login;
-  const m = menuSheet(it.name || "Item", [
+  const m = menuSheet(vShown(it) || "Item", [
     it.type === 1 && L.username ? { icon: IC.copy, label: "Copy username", fn: () => vCopy(L.username, "Username") } : null,
     it.type === 1 && L.password ? { icon: VIC.key, label: "Copy password", fn: () => vCopy(L.password, "Password") } : null,
     it.type === 1 && L.uris[0] ? { icon: IC.ext, label: "Open website", fn: () => openInternal(/^https?:/i.test(L.uris[0]) ? L.uris[0] : "https://" + L.uris[0].replace(/^\/+/, ""), it.name) } : null,
@@ -790,7 +801,7 @@ function itemView(it){
       (o.secret ? '<button type="button" class="vefb" data-do="eye" aria-label="Show">' + VIC.eye + '</button>' : "") + (o.go ? '<button type="button" class="vefb" data-do="go" data-u="' + esc(o.go) + '" aria-label="Open">' + IC.ext + '</button>' : "") + '<button type="button" class="vefb" data-do="copy" data-what="' + esc(label) + '" aria-label="Copy ' + esc(label) + '">' + IC.copy + '</button></div></div>';
   };
   const grp = (rows, title) => { const r = rows.filter(Boolean).join(""); return r ? (title ? '<div class="vsech">' + title + '</div>' : "") + '<div class="vgrp">' + r + '</div>' : ""; };
-  let h = '<div class="vgrp vvhead"><div class="vvn">' + vTileFor(it) + '<b>' + esc(it.name || "(no name)") + '</b><button type="button" class="vefb vstar' + (it.fav ? " on" : "") + '" data-do="fav" aria-label="Favourite">' + VIC.star + '</button></div><div class="vvf">' + IC.folder + '<span>' + esc(folder) + '</span></div></div>';
+  let h = '<div class="vgrp vvhead"><div class="vvn">' + vTileFor(it) + '<b>' + esc(vShown(it) || "(no name)") + '</b><button type="button" class="vefb vstar' + (it.fav ? " on" : "") + '" data-do="fav" aria-label="Favourite">' + VIC.star + '</button></div><div class="vvf">' + IC.folder + '<span>' + esc(folder) + '</span></div></div>';
   const body = [];
   if (T === 1) {
     const b = L.password ? entropyBits(L.password) : 0, st = L.password ? strengthOf(b) : null;
@@ -1158,7 +1169,7 @@ async function vBreachReport(){
   const found = [], total = items.length; let done = 0, failed = 0, idx = 0;
   const upd = () => { msg.textContent = done < total ? "Checking " + done + " of " + total + "…" : failed === total ? "Couldn’t reach the check. Are you online?" : found.length ? plural(found.length, "login") + (found.length === 1 ? " uses" : " use") + " a password that has been in a data leak. Change " + (found.length === 1 ? "it." : "them.") + (failed ? " " + plural(failed, "login") + " couldn’t be checked." : "") : "None of your passwords were found in known leaks." + (failed ? " " + plural(failed, "login") + " couldn’t be checked." : ""); };
   upd();
-  const worker = async () => { while (idx < total && !m.closed) { const i = items[idx++], n = await vPwned(i.login.password); done++; if (n < 0) failed++; else if (n > 0) { found.push({ i, n }); list.insertAdjacentHTML("beforeend", '<div class="vgrp" style="margin-top:8px"><div class="vsr"><b>' + esc(i.name || "(no name)") + '</b><div class="muted">' + esc(i.login.username || "") + '</div><div class="muted">Seen ' + vTimes(n) + ' in leaks</div></div></div>'); } upd(); } };
+  const worker = async () => { while (idx < total && !m.closed) { const i = items[idx++], n = await vPwned(i.login.password); done++; if (n < 0) failed++; else if (n > 0) { found.push({ i, n }); list.insertAdjacentHTML("beforeend", '<div class="vgrp" style="margin-top:8px"><div class="vsr"><b>' + esc(vShown(i) || "(no name)") + '</b><div class="muted">' + esc(i.login.username || "") + '</div><div class="muted">Seen ' + vTimes(n) + ' in leaks</div></div></div>'); } upd(); } };
   await Promise.all([worker(), worker(), worker()]);
 }
 

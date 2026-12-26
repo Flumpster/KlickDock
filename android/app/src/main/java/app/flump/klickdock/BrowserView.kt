@@ -6449,6 +6449,33 @@ else setv(ae,c);
         hideAf()
     }
 
+    // ---- the names logins go by ----
+    private var linkNames: List<Pair<String, String>> = emptyList()   // saved links as address and name
+
+    /** Reads the saved links again, and calls changed only when they differ from last time. */
+    private fun readNames(changed: () -> Unit) {
+        act.bookmarks { json ->
+            val out = ArrayList<Pair<String, String>>()
+            try {
+                val groups = JSONArray(json)
+                for (i in 0 until groups.length()) {
+                    val l = groups.getJSONObject(i).getJSONArray("l")
+                    for (j in 0 until l.length()) { val e = l.getJSONArray(j); out.add(e.getString(0) to e.optString(1)) }
+                }
+            } catch (e: Exception) { }
+            if (out != linkNames) { linkNames = out; changed() }
+        }
+    }
+
+    /** What the saved link for this login's site is called. A name typed by hand stays, and so does the address when nothing is saved for it. */
+    private fun savedName(l: Vault.Login, page: String? = null): String {
+        fun bare(u: String) = (Uri.parse(u).host ?: "").lowercase().removePrefix("www.")
+        if (l.name.isNotEmpty() && l.name.lowercase().removePrefix("www.") !in l.hosts) return l.name
+        val mine = linkNames.filter { (u, _) -> val h = bare(u); l.hosts.any { h == it || h.endsWith(".$it") } }
+        val best = mine.firstOrNull { it.first == page } ?: mine.minByOrNull { (u, _) -> u.length + if (bare(u) in l.hosts) 0 else 10000 }
+        return best?.second?.ifBlank { null } ?: l.name
+    }
+
     // ---- the list under a login box ----
     private var listShown = false
     private var listAsked = false   // opened with the key, so it shows even with nothing saved for this site
@@ -6461,6 +6488,7 @@ else setv(ae,c);
         if (!Vault.exists(act) || afBlocked(host)) return
         val want = asked || (listShown && listAsked)
         val strong = kind == "newpw"
+        readNames { if (listShown) showList(t, kind, listAt, asked) }
         val m = if (Vault.open) Vault.match(host, afMatch) else emptyList()
         if (Vault.open && m.isEmpty() && !strong && !want) return
         val ctx: Context = act
@@ -6481,7 +6509,7 @@ else setv(ae,c);
         }
         if (!Vault.open) row("Unlock passwords", "", R.drawable.ic_lock) { askUnlock { showList(t, kind, at, true) } }
         else {
-            m.forEach { l -> row(l.user.ifEmpty { l.name }, if (l.user.isNotEmpty()) l.name else "", R.drawable.ic_key) { fillLogin(t, l) } }
+            m.forEach { l -> val name = savedName(l, t.web.url); row(l.user.ifEmpty { name }, if (l.user.isNotEmpty()) name else "", R.drawable.ic_key) { fillLogin(t, l) } }
             if (strong) row("Use a strong password", "", R.drawable.ic_key) { fillStrong(t) }
             row("Go to my passwords", "", R.drawable.ic_search) { searchLogins(t, host) }
         }
@@ -6539,19 +6567,21 @@ else setv(ae,c);
         val list = LinearLayout(ctx); list.orientation = LinearLayout.VERTICAL
         box.addView(list)
         var dlg: android.app.Dialog? = null
-        val all = Vault.logins.sortedBy { it.name.lowercase() }
+        val all = Vault.logins
         fun fill() {
             list.removeAllViews()
             val q = f.text.toString().trim().lowercase()
-            val hit = all.filter { l -> q.isEmpty() || l.name.lowercase().contains(q) || l.user.lowercase().contains(q) || l.hosts.any { it.contains(q) } }
-            hit.take(100).forEach { l ->
+            val hit = all.map { it to savedName(it) }.filter { (l, name) -> q.isEmpty() || name.lowercase().contains(q) || l.name.lowercase().contains(q) || l.user.lowercase().contains(q) || l.hosts.any { it.contains(q) } }.sortedBy { it.second.lowercase() }
+            hit.take(100).forEach { (l, name) ->
                 val row = LinearLayout(ctx); row.gravity = Gravity.CENTER_VERTICAL
                 row.setPadding(dp(4), dp(8), dp(4), dp(8))
                 row.background = ripple(Color.TRANSPARENT)
-                row.addView(avatar(ctx, initials(l.name), accentInk))
+                row.addView(avatar(ctx, initials(name), accentInk))
                 val col = LinearLayout(ctx); col.orientation = LinearLayout.VERTICAL
-                col.addView(txt(ctx, l.name, 16f, inkC))
-                if (l.user.isNotEmpty()) col.addView(txt(ctx, l.user, 13f, mutedC))
+                col.addView(txt(ctx, name, 16f, inkC))
+                // the address name sits with the username, unless it is already the name above
+                val under = listOf(l.user, l.hosts.firstOrNull() ?: l.name).filter { it.isNotEmpty() && !it.equals(name, true) }.joinToString(" · ")
+                if (under.isNotEmpty()) col.addView(txt(ctx, under, 13f, mutedC))
                 row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.setOnClickListener { dlg?.dismiss(); chooseLogin(t, host, l) }
                 list.addView(row)
@@ -6565,6 +6595,7 @@ else setv(ae,c);
         })
         fill()
         dlg = sheet(ctx, "My passwords", "", box, null, tall = true, head = head)
+        readNames { fill() }
     }
 
     private fun chooseLogin(t: Tab, host: String, l: Vault.Login) {
@@ -6583,7 +6614,7 @@ else setv(ae,c);
             act.js("try{KD.vaultShow(" + JSONObject.quote(l.id) + ")}catch(e){}")
             hide()
         }
-        dlg = sheet(ctx, l.name, l.user, box, null, narrow = true)
+        dlg = sheet(ctx, savedName(l, t.web.url), l.user, box, null, narrow = true)
     }
 
     private fun fillCode(t: Tab, l: Vault.Login) {
