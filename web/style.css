@@ -1807,7 +1807,7 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
   #ePicPick span, #eIcoPick span, #ePicFind span, #eIcoFind span, #ePicGet span { font-size: 0; }
   #ePicPick span::after { content: "Photo"; font-size: 12px; }
   #eIcoPick span::after { content: "Upload"; font-size: 12px; }
-  #ePicFind span::after, #eIcoFind span::after { content: "Find"; font-size: 12px; }
+  #ePicFind span::after, #eIcoFind span::after { content: "Find"; font-size: 12px; -webkit-text-stroke: 0.3px currentColor; }
   #ePicGet span::after { content: "Page"; font-size: 12px; }
   #ePicGet:disabled span::after { content: "Looking…"; }
 }
