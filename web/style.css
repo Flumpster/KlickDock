@@ -1834,3 +1834,5 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 /* dark mode, About only: its two plain buttons get a lighter fill and a clear edge */
 :root:not([data-theme="light"]) .aboutCard .btn:not(.pri),
 :root:not([data-theme="light"]) #aboutTour { background: #353c4a; border-color: #5a6478; }
+.dv-pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 monospace; user-select: text; -webkit-user-select: text; }
+.dv-none { margin: 0; color: var(--muted); }

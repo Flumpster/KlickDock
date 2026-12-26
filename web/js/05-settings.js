@@ -28,6 +28,25 @@ function bindSeg(root, id, fn){
 }
 // the preview (no app behind it) shows the app-only options too, so they can be seen
 const SHOW_NAT = NATIVE || !!window.__DEMO;
+// developer options: a block of text to read, copy or send on
+function dvTextDialog(title, text, more){
+  const pre = document.createElement("pre");
+  pre.className = "dv-pre"; pre.textContent = text;
+  modal({ title, body: pre, wide: true, actions: (more || []).concat([
+    { label: "Share", keep: true, fn: () => { if (NATIVE) nat("shareText", pre.textContent, title); else copyText(pre.textContent); } },
+    { label: "Copy", cls: "pri", keep: true, fn: () => copyText(pre.textContent) }]) });
+}
+function dvLogDialog(){
+  const text = NATIVE ? nat("devLog") || "" : "LAST ERROR\n2026-12-26 12:00:00  KlickDock\nExample only";
+  if (!text) return modal({ title: "Crash and error log", body: '<p class="dv-none">Nothing has gone wrong since developer mode was turned on.</p>', actions: [{ label: "Done", cls: "pri" }] });
+  dvTextDialog("Crash and error log", text, [{ label: "Clear", fn: () => { nat("clearDevLog"); toast("Log cleared"); } }]);
+}
+function dvDeviceDialog(){ dvTextDialog("Device details", NATIVE ? nat("deviceDetails") || "" : "Example device\nAndroid 16"); }
+function dvErrorDialog(){
+  const list = [["offline", "Offline"], ["address", "Address not found"], ["slow", "Took too long"], ["refused", "Turned away"], ["loop", "Going round in circles"], ["secure", "No secure connection"], ["cert", "Connection not secure"], ["crash", "Page crashed"]];
+  const m = modal({ title: "Error page preview", body: '<div class="ksd-list">' + list.map(([k, n]) => '<button type="button" class="ksd-row" data-dv="' + k + '">' + IC.ext + '<span><b>' + n + '</b></span></button>').join("") + '</div>', actions: [{ label: "Done", cls: "pri" }] });
+  m.body.onclick = e => { const b = e.target.closest("[data-dv]"); if (b) { m.close(); nat("previewError", b.dataset.dv); } };
+}
 // Settings is split into sections. Wide screens list them down the side, narrow ones show a menu that opens one at a time.
 const KSET_WIDE = window.matchMedia("(min-width: 720px)");
 function settingsDialog(start){
@@ -60,7 +79,11 @@ function settingsDialog(start){
     ["browser", "Browser", "Shield and desktop sites", IC.globe, browser],
     ["priv", "Private folder", "Show it, its pins and when it locks", IC.lock, priv],
     ["data", "Your data", "Backup, clearing and passwords", IC.download, data],
-    ["dev", "Developer options", "Testing tools", IC.alert, dvOn() && SHOW_NAT ? toggleHtml("dv-touch", "Show touches", "Draws where your fingers are and where they’ve been, for screen recordings.", nat("showTouches") === true) + toggleHtml("dv-report", "Page report", "Adds Page report to a browser tab’s menu.", nat("pageReportOn") !== false) : ""]
+    ["dev", "Developer options", "Testing tools", IC.alert, dvOn() && SHOW_NAT ? toggleHtml("dv-touch", "Show touches", "Draws where your fingers are and where they’ve been, for screen recordings.", nat("showTouches") === true) + toggleHtml("dv-report", "Page report", "Adds Page report to a browser tab’s menu.", nat("pageReportOn") !== false) +
+      toggleHtml("dv-gesture", "Gesture log", "Says at the top whether a touch was a tap, hold or drag, and what it landed on. Pop-up menus aren’t covered.", nat("gestureLog") === true) +
+      toggleHtml("dv-slow", "Slow animations", "Runs app animations at a fifth of the speed, so flashes and jumps are easier to film. Web pages aren’t slowed.", nat("slowAnimations") === true) +
+      '<div class="fld"><span class="lbl">Layout</span>' + segHtml("dv-layout", [["", "Real"], ["phone", "Phone"], ["tablet", "Tablet"]], nat("forceLayout") || "") + '<span class="hint">Restarts KlickDock. Close to the other device, but not exactly the same.</span></div>' +
+      '<div class="ksd-list kset-wide">' + row("dvlog", IC.alert, "Crash and error log", "The last crash and the last error") + row("dvdevice", IC.globe, "Device details", "Screen, Android and WebView versions") + row("dverr", IC.ext, "Error page preview", "Open each “can’t load” page") + '</div>' : ""]
   ].filter(x => x[4]);
   const html = '<div class="kset"><div class="kset-nav">' +
     secs.map(([k, n, d, ic]) => '<button type="button" class="kset-item" data-kset="' + k + '">' + ic + '<span><b>' + n + '</b><i>' + d + '</i></span>' + VIC.chev + '</button>').join("") +
@@ -94,6 +117,9 @@ function settingsDialog(start){
     if (dvOn()) {
       bindToggle(m.body, "dv-touch", on => nat("setShowTouches", on));
       bindToggle(m.body, "dv-report", on => nat("setPageReport", on));
+      bindToggle(m.body, "dv-gesture", on => nat("setGestureLog", on));
+      bindToggle(m.body, "dv-slow", on => nat("setSlowAnimations", on));
+      bindSeg(m.body, "dv-layout", v => nat("setForceLayout", v));
     }
     bindToggle(m.body, "sChooser", on => { s.chooser = on; persist(); nat("setChooser", on); });
     bindToggle(m.body, "sDesktop", on => { s.desktop = on; persist(); pushEngine(); });
@@ -111,6 +137,9 @@ function settingsDialog(start){
     const b = e.target.closest("[data-s]"); if (!b) return;
     if (b.dataset.s === "backup") { m.close(); goDeeper(backupDialog, () => settingsDialog("data")); }
     else if (b.dataset.s === "clear") nat("clearBrowsing");
+    else if (b.dataset.s === "dvlog") { m.close(); goDeeper(dvLogDialog, () => settingsDialog("dev")); }
+    else if (b.dataset.s === "dvdevice") { m.close(); goDeeper(dvDeviceDialog, () => settingsDialog("dev")); }
+    else if (b.dataset.s === "dverr") { m.close(); goDeeper(dvErrorDialog, () => settingsDialog("dev")); }
     else if (b.dataset.s === "shield") nat("clearShield");
     else if (b.dataset.s === "trash") {
       if (!(db.trash || []).length) return toast("The trash is already empty");

@@ -2787,7 +2787,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         val loc = IntArray(2); startView?.getLocationOnScreen(loc)
                         val d = resources.displayMetrics.density
                         pinMenu(id, u, t, android.graphics.Rect(loc[0] + (l * d).toInt(), loc[1] + (tp * d).toInt(), loc[0] + (r * d).toInt(), loc[1] + (b * d).toInt()))
-                        if (devMode) act.toast(if (menuPw?.isShowing == true) "Hold: menu open at " + menuLastXY[0] + ", " + menuLastXY[1] else "Hold: menu did not open")
                     }
                 }
                 @android.webkit.JavascriptInterface fun shield() { post { current?.let { showShield(it) } } }
@@ -2812,12 +2811,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 tiles.append("<a href=\"#\" draggable=\"false\" data-d=\"" + android.text.TextUtils.htmlEncode(e.optString("d")) + "\" data-t=\"" + android.text.TextUtils.htmlEncode(e.optString("t")) + "\" data-u=\"" + android.text.TextUtils.htmlEncode(e.optString("u")) + "\"><i style=\"color:" + hex(col) + "\"><b>" + android.text.TextUtils.htmlEncode(e.optString("c")) + "</b>" + inner + "</i><span>" + android.text.TextUtils.htmlEncode(e.optString("t")) + "</span></a>")
             }
         } catch (ex: Exception) { }
-        val html = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>" +
+        val wide = if (devMode) DevTools.webWidth(act) else 0
+        if (wide > 0) { sv.settings.useWideViewPort = true; sv.settings.loadWithOverviewMode = true }
+        val html = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"" + (if (wide > 0) "width=$wide" else "width=device-width,initial-scale=1") + "\"><style>" +
             "html,body{margin:0;background:" + hex(bgC) + ";color:" + hex(inkC) + ";font-family:sans-serif;-webkit-tap-highlight-color:transparent}" +
             "body{padding:6vh 16px 28px;text-align:center;display:flex;flex-direction:column;align-items:center;min-height:100vh;box-sizing:border-box}" +
             ".br{display:flex;align-items:center;justify-content:center;gap:14px;font-weight:800;font-size:34px;letter-spacing:-.02em;margin:2vh 0 5vh}" +
             ".br svg{width:56px;height:56px}.br em{font-style:normal}.br em b{color:" + hex(accent) + "}" +
-            ".g{display:flex;flex-wrap:wrap;justify-content:center;gap:22px 10px;width:100%;max-width:760px;margin:0 auto;overflow:hidden}.g.all{max-height:none!important}" +
+            ".g{display:flex;flex-wrap:wrap;justify-content:center;gap:22px 10px;width:100%;max-width:760px;margin:-3px auto;padding:3px 0;overflow:hidden}.g.all{max-height:none!important}" +
             ".sa[hidden]{display:none}.sa{display:inline-flex;align-items:center;gap:8px;margin:26px auto 0;padding:10px 18px;border:0;border-radius:20px;background:transparent;color:" + hex(inkC) + ";font-size:16px}.sa:active{background:" + hex(chipC) + "}.sa svg{width:16px;height:16px;transition:transform .2s}.g.all+.sa svg{transform:rotate(180deg)}" +
             "a{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}a img{-webkit-user-drag:none;pointer-events:none}" +
             "a{width:88px;color:" + hex(inkC) + ";text-decoration:none;font-size:13px}" +
@@ -2842,6 +2843,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             "g.addEventListener('pointermove',function(e){if(Math.abs(e.clientX-sx)>12||Math.abs(e.clientY-sy)>12){clearTimeout(tm);at=null}});" +
             "['pointerup','pointercancel'].forEach(function(n){g.addEventListener(n,function(){clearTimeout(tm);at=null})});" +
             "g.addEventListener('click',function(e){var a=e.target.closest('a');if(!a)return;e.preventDefault();if(held){held=false;return}KDStart.open(a.dataset.u)});" +
+            (if (devMode && DevTools.slow(act)) DevTools.slowJs(true) else "") +
             "</script></body></html>"
         if (sv.tag != html) {   // loading the same page again would blink its icons
             sv.tag = html
@@ -4461,6 +4463,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // this page gets the same details and log as every other error page, it had neither so its check never finished
                 val det0 = "Secure connection to " + hostOf(request.url.toString()) + " failed.\nError: " + (error.description?.toString() ?: "") + " (code " + error.errorCode + ")"
                 t.errLog = errReport(t, request, error, det0)
+                devNote(t, "error", t.errLog)
                 showError(view, t) { errorPage(t.priv, orig, "KlickDock tries a secure connection first, and this site wouldn’t make one.", "No secure connection", if (isBank(hostOf(orig), t.priv)) "" else "<a href=\"kd://http?k=$docKey\">Continue over http</a>", details = det0) }
                 t.probe = orig
                 return
@@ -4471,6 +4474,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val transient = error.errorCode == WebViewClient.ERROR_UNKNOWN || error.errorCode == WebViewClient.ERROR_IO || error.errorCode == WebViewClient.ERROR_CONNECT
             val det = AdProxy.noteFor(hostOf(t.url)) + (if (t.trace.contains("->")) "\nRedirects: " + t.trace else "") + "\nError: " + (error.description?.toString() ?: "") + " (code " + error.errorCode + ")" + (if (t.blocked > 0) "\n" + t.blocked + " blocked on this page" else "")
             t.errLog = errReport(t, request, error, det)
+            devNote(t, "error", t.errLog)
             if (transient && request.method == "GET" && t.retries < 3 && hostOf(t.url) != t.httpTried) {
                 val secs = intArrayOf(5, 6, 8)[t.retries]
                 t.retries++
@@ -4528,6 +4532,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** A page's process died, which can take every tab with it. The tab keeps its place and gets a fresh web view at the same address, and only the one on screen loads again straight away. */
     private fun revive(t: Tab, dead: WebView) {
         if (t.web !== dead || !(normalTabs.contains(t) || privateTabs.contains(t))) return
+        devNote(t, "crash", "A page's process died: " + t.url)
         if (t === current && customView != null) leaveFullscreen()
         if (covering === t) covering = null
         val shown = t === current
@@ -4576,6 +4581,35 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private var lastProbe = ""
+
+    // what a private tab did is never written down
+    private fun devNote(t: Tab, kind: String, text: String) { if (devMode && !t.priv) DevTools.note(act, kind, text) }
+
+    /** Shows one of the "can't load" pages in a new tab, without needing anything to be broken. */
+    fun previewError(kind: String) {
+        if (tabs.size >= maxTabs) { act.toast("Too many tabs open. Close a few first."); return }
+        if (priv) switchMode(false)
+        show()
+        val url = "https://example.com/preview"
+        val t = addTab(url, false)
+        t.loaded = true
+        showError(t.web, t) {
+            when (kind) {
+                "offline" -> errorPage(false, url, why(0, "INTERNET_DISCONNECTED"))
+                "address" -> errorPage(false, url, why(0, "NAME_NOT_RESOLVED"))
+                "slow" -> errorPage(false, url, why(0, "TIMED_OUT"))
+                "refused" -> errorPage(false, url, why(0, "CONNECTION_REFUSED"))
+                "loop" -> errorPage(false, url, why(0, "TOO_MANY_REDIRECTS"))
+                "secure" -> errorPage(false, url, "KlickDock tries a secure connection first, and this site wouldn\u2019t make one.", "No secure connection", "<a href=\"kd://http?k=$docKey\">Continue over http</a>")
+                "cert" -> errorPage(false, url, "This site\u2019s security certificate doesn\u2019t check out, so the page wasn\u2019t opened. Someone could be listening in.", "Connection not secure", "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>")
+                else -> errorPage(false, url, "This page stopped working twice in a row. It may be too heavy for this device.", "Page crashed")
+            }
+        }
+        select(t)
+    }
+
+    /** Draws the new tab page again after a testing switch changes. */
+    fun refreshStart() { for (v in startViews) v?.tag = null; if (isOpen) buildStart() }
 
     /** Everything about the failed page that helps to find the cause. Goes at the top of the error log. */
     private fun errReport(t: Tab, request: WebResourceRequest, error: WebResourceError, det: String): String {

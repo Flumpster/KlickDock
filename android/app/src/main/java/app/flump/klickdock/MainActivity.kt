@@ -89,6 +89,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Reset.finishIfPending(this)   // after "Reset everything" the fresh start wipes the old data before anything is read
         super.onCreate(savedInstanceState)
+        DevTools.applyLayout(this)
         // start in the look the app was last in, so a light start doesn't show black before the library draws
         dark = getSharedPreferences("kd_native", 0).getBoolean("dark", true)
         val startC = if (dark) bgDark else bgLight
@@ -112,6 +113,8 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
+        DevTools.watchCrashes(this) { browser.devMode }
+        if (browser.devMode && DevTools.slow(this)) DevTools.applySlow(this, true)
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claimSides() }
         browser.restore()
         web.postDelayed({ try { browser.prewarm() } catch (e: Exception) { } }, 1500)
@@ -137,6 +140,11 @@ class MainActivity : Activity() {
         // link previews and icons come from all over the web, some of them over plain http
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                if (browser.devMode && m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR)
+                    DevTools.note(this@MainActivity, "error", "Library page: " + m.message() + "\n" + m.sourceId().substringAfterLast('/') + " line " + m.lineNumber())
+                return false
+            }
             override fun onShowFileChooser(webView: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
                 chooseFile(callback, params)
         }
@@ -165,6 +173,7 @@ class MainActivity : Activity() {
     /** The page process died. A WebView can't be used again after that, so the library gets a new one in the same place and the browser with its tabs stays as it is. If that isn't enough the whole screen is built afresh. */
     private fun libraryDied(dead: WebView?) {
         if (dead != null && dead !== web) return
+        if (browser.devMode) DevTools.note(this, "crash", "The library page's process died")
         pageReady = false
         Vault.clear()
         hideRecents(false)
@@ -432,6 +441,7 @@ class MainActivity : Activity() {
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         showTouch(ev)
+        if (browser.devMode && DevTools.gestureOn(this)) DevTools.gesture(this, ev)
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 edgeTaken = false
@@ -587,8 +597,28 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (DevTools.layout(this).isEmpty()) return
+        DevTools.applyLayout(this)
+        root.post { browser.dispatchConfigurationChanged(resources.configuration); devPage() }
+    }
+
+    /** Puts the developer tools that work inside the library page onto it. */
+    private fun devPage() {
+        if (!browser.devMode) return
+        val wide = DevTools.webWidth(this)
+        if (wide > 0) {
+            web.settings.useWideViewPort = true
+            web.settings.loadWithOverviewMode = true
+            js("(function(){var m=document.querySelector('meta[name=viewport]');if(m)m.content='width=" + wide + ",viewport-fit=cover'})()")
+        }
+        if (DevTools.slow(this)) js(DevTools.slowJs(true))
+    }
+
     override fun onResume() {
         super.onResume()
+        if (browser.devMode && DevTools.slow(this)) DevTools.applySlow(this, true)
         inFront = true
         web.onResume()
         browser.onResume()
@@ -988,7 +1018,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun pageReady() {
             pageReady = true
-            runOnUiThread { tabsChanged(browser.tabCount) }
+            runOnUiThread { tabsChanged(browser.tabCount); devPage() }
         }
 
         /** A second copy of the library as a plain file in the app's own folder, outside the WebView storage, so a storage reset can't take everything. Written safely: temp file first, the old copy kept as lib.prev.json. */
@@ -1407,9 +1437,56 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun setDevMode(on: Boolean) {
-            if (!on) setShowTouches(false)
-            runOnUiThread { browser.chooseDevMode(on) }
+            val forced = !on && DevTools.layout(this@MainActivity).isNotEmpty()
+            if (!on) {
+                setShowTouches(false)
+                setGestureLog(false)
+                setSlowAnimations(false)
+                DevTools.setLayout(this@MainActivity, "")
+                DevTools.clearLog(this@MainActivity)
+            }
+            runOnUiThread { browser.chooseDevMode(on); if (forced) DevTools.restart(this@MainActivity) }
         }
+
+        @JavascriptInterface
+        fun slowAnimations(): Boolean = DevTools.slow(this@MainActivity)
+
+        @JavascriptInterface
+        fun setSlowAnimations(on: Boolean) {
+            DevTools.setSlow(this@MainActivity, on)
+            runOnUiThread { DevTools.applySlow(this@MainActivity, on); js(DevTools.slowJs(on)); browser.refreshStart() }
+        }
+
+        @JavascriptInterface
+        fun gestureLog(): Boolean = DevTools.gestureOn(this@MainActivity)
+
+        @JavascriptInterface
+        fun setGestureLog(on: Boolean) {
+            DevTools.setGesture(this@MainActivity, on)
+            if (!on) runOnUiThread { DevTools.gestureOff() }
+        }
+
+        @JavascriptInterface
+        fun forceLayout(): String = DevTools.layout(this@MainActivity)
+
+        @JavascriptInterface
+        fun setForceLayout(v: String) {
+            if (!browser.devMode || v == DevTools.layout(this@MainActivity)) return
+            DevTools.setLayout(this@MainActivity, v)
+            runOnUiThread { DevTools.restart(this@MainActivity) }
+        }
+
+        @JavascriptInterface
+        fun devLog(): String = DevTools.log(this@MainActivity)
+
+        @JavascriptInterface
+        fun clearDevLog() { DevTools.clearLog(this@MainActivity) }
+
+        @JavascriptInterface
+        fun deviceDetails(): String = DevTools.device(this@MainActivity)
+
+        @JavascriptInterface
+        fun previewError(kind: String) { runOnUiThread { if (browser.devMode) browser.previewError(kind) } }
 
         @JavascriptInterface
         fun pageReportOn(): Boolean = getSharedPreferences("kd_native", 0).getBoolean("pagereport", true)
