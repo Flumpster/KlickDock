@@ -198,7 +198,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             for (x in floatArrayOf(scrollX.toFloat(), (scrollX + width).toFloat())) {
                 c.save()
                 c.translate(x, height / 2f)
-                if (x > scrollX) c.scale(28f / 31f, 28f / 31f)   // the new tab button is smaller (18 round), so its fade is too
                 c.drawCircle(0f, 0f, r, curve)
                 c.restore()
             }
@@ -240,7 +239,6 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val railBox = LinearLayout(act)
     private val railDiv = View(act)
     private val railLine = View(act)
-    private val tabLine = View(act)   // the grey gradient line that closes off the top bars
     private lateinit var closeBtn: ImageButton
     private lateinit var micBtn: ImageButton
     private lateinit var starBtn: ImageButton
@@ -670,7 +668,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         strip.isHorizontalScrollBarEnabled = false
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(6 + UNDER_END), 0, dp(3 + UNDER_END), 0)   // the last tab stops clear of the new tab button
+        row.setPadding(dp(6 + UNDER_END), 0, dp(6 + UNDER_END), 0)   // the last tab stops clear of the new tab button
         strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         strip.viewTreeObserver.addOnPreDrawListener { holdTabs(); true }
         addBtn = icon(R.drawable.ic_plus, "New tab") { newTab() }
@@ -763,13 +761,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             ring.setColor(pillC)
             ring.setStroke(dp(3) / 2, edgeC)
             val press = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(Color.BLACK) }
-            b.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(if (b === addBtn) 5 else 2))   // the new tab circle is as tall as the tabs
+            b.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
             b.setPadding(0, 0, 0, 0)
         }
-        // grey shading to silver in the middle and back out to the bar's own colour at both ends
-        val mid = if (priv) mutedC else if (light) 0xFF6E6757.toInt() else 0xFFC3CAD6.toInt()
-        val soft = if (priv) lineC else if (light) 0xFFA89F8A.toInt() else 0xFF4A5263.toInt()
-        tabLine.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(barC, soft, mid, soft, barC))
         // on phones Share and the private button live in the menu (the mask stays while private mode is on, as the way out and the reminder)
         val narrow = resources.configuration.screenWidthDp < 600
         shareBtn.visibility = if (narrow) View.GONE else View.VISIBLE
@@ -2161,7 +2155,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (t.chipLook != look || t.chip?.background == null) {
                 t.chipLook = look
                 val d = GradientDrawable()
-                d.cornerRadius = dp(if (side) 16 else 18).toFloat()
+                d.cornerRadius = dp(if (side) 16 else 20).toFloat()
                 // side tabs in dark get a lighter box, so each one stands out from the rail
                 val lift = side && !light && !priv
                 d.setColor(if (on) chipOnC else if (lift) 0xFF2B303C.toInt() else chipC)
@@ -2404,7 +2398,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         chipShown = null   // a new layout starts with the current tab in view
         syncNavBar()
         (row.parent as? ViewGroup)?.removeView(row)
-        listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, tabLine, addBtn).forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, addBtn).forEach { (it.parent as? ViewGroup)?.removeView(it) }
         bar.removeAllViews()
         railBox.removeAllViews()
         railMid.removeAllViews()
@@ -2447,7 +2441,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(12); it.bottomMargin = dp(12) })
             railBox.clipToPadding = false
             railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.bottomMargin = -dp(12) })   // the three sit low, so the menu clears its button
-            column.addView(tabLine, column.indexOfChild(bar) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
         } else {
             railBox.setPadding(0, 0, 0, 0)
             bar.setPadding(dp(12), dp(4), dp(4), dp(4))   // the back arrow stands off the screen edge, in line with the house above
@@ -2458,10 +2451,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             bar.addView(moreBtn, btn())
             // the plus follows the last tab until the row is full, then stays at the end while the tabs scroll past
             topRow.addView(addBtn, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.setMargins(dp(2), 0, dp(14), 0) })   // the mirror of the house
-            column.addView(tabLine, column.indexOfChild(topRow) + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(6 + UNDER_END), 0, dp(3 + UNDER_END), 0)   // the last tab stops clear of the new tab button
+            row.setPadding(dp(6 + UNDER_END), 0, dp(6 + UNDER_END), 0)   // the last tab stops clear of the new tab button
             strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         // both sets of tabs, so the ones in the other mode (normal or private) are not left half in the old layout
@@ -2882,7 +2874,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun chipParams(side: Boolean): LinearLayout.LayoutParams {
-        val lp = if (side) LinearLayout.LayoutParams(dp(48), dp(48)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
+        val lp = if (side) LinearLayout.LayoutParams(dp(48), dp(48)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40))
         if (side) lp.setMargins(0, 0, 0, dp(10)) else lp.setMargins(dp(3), 0, dp(3), 0)
         return lp
     }
