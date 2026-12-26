@@ -118,8 +118,8 @@ function openEditor(link, pre){
     '<div class="fld"><label for="eTag">Tags</label><div class="tagwrap"><div class="chips" id="eChips"><input id="eTag" placeholder="Add a tag" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div><div class="sugs" id="eSugs" hidden></div></div></div>' +
     '<div class="fld"><label for="eNote">Note</label><div class="inline top"><textarea class="field" id="eNote" maxlength="' + NOTE_MAX + '" placeholder="Why you saved it, a login hint, anything">' + esc(d.note) + '</textarea>' + clipBtns("eNote") + '</div></div>' +
     '<div class="fld"><span class="lbl">Open with</span><div class="seg full" id="eOpen">' + [["default", "Default"], ["internal", "KlickDock"], ["external", "External"], ["ask", "Ask"]].map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + (d.openIn === k ? "on" : "") + '">' + n + '</button>').join("") + '</div><span class="hint" id="eOpenHint"></span></div>' +
-    '<div class="fld"><span class="lbl">Card picture</span><div class="picrow"><div class="picbox" id="ePicPrev" role="button" tabindex="0"><div class="ph"><span></span></div><img id="ePicCur" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="ePicPick">' + IC.upload + '<span id="ePicPickT">Choose photo</span></button><button class="btn sm pri" type="button" id="ePicFind">' + IC.search + '<span>Find online</span></button>' + (link && NATIVE ? '<button class="btn sm" type="button" id="ePicGet">' + IC.refresh + '<span>Page picture</span></button>' : "") + '<button class="btn sm" type="button" id="ePicEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="ePicDel">' + IC.trash + '<span>Remove</span></button></div></div><input type="file" id="ePicIn" accept="image/*" hidden></div>' +
-    '<div class="fld"><span class="lbl">Icon</span><div class="picrow"><div class="icobox" id="eIcoPrev" role="button" tabindex="0"><span class="ltr"></span><img id="eIcoImg" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="eIcoPick">' + IC.upload + '<span id="eIcoPickT">Choose icon</span></button><button class="btn sm pri" type="button" id="eIcoFind">' + IC.search + '<span>Find online</span></button><button class="btn sm" type="button" id="eIcoEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="eIcoDel">' + IC.trash + '<span>Remove</span></button></div></div><div class="muted" style="font-size:13px;margin-top:6px">Shown on pins, tiles and browser tabs</div><input type="file" id="eIcoIn" accept="image/*" hidden></div>' +
+    '<div class="fld"><span class="lbl">Card picture</span><div class="picrow"><div class="picbox" id="ePicPrev" role="button" tabindex="0"><div class="ph"><span></span></div><img id="ePicCur" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="ePicPick">' + IC.upload + '<span id="ePicPickT">Choose photo</span></button><button class="btn sm" type="button" id="ePicNew">' + IC.plus + '<span>Create</span></button><button class="btn sm pri" type="button" id="ePicFind">' + IC.search + '<span>Find online</span></button>' + (link && NATIVE ? '<button class="btn sm" type="button" id="ePicGet">' + IC.refresh + '<span>Page picture</span></button>' : "") + '<button class="btn sm" type="button" id="ePicEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="ePicDel">' + IC.trash + '<span>Remove</span></button></div></div><input type="file" id="ePicIn" accept="image/*" hidden></div>' +
+    '<div class="fld"><span class="lbl">Icon</span><div class="picrow"><div class="icobox" id="eIcoPrev" role="button" tabindex="0"><span class="ltr"></span><img id="eIcoImg" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="eIcoPick">' + IC.upload + '<span id="eIcoPickT">Choose icon</span></button><button class="btn sm" type="button" id="eIcoNew">' + IC.plus + '<span>Create</span></button><button class="btn sm pri" type="button" id="eIcoFind">' + IC.search + '<span>Find online</span></button><button class="btn sm" type="button" id="eIcoEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="eIcoDel">' + IC.trash + '<span>Remove</span></button></div></div><div class="muted" style="font-size:13px;margin-top:6px">Shown on pins, tiles and browser tabs</div><input type="file" id="eIcoIn" accept="image/*" hidden></div>' +
     '<div class="fld"><span class="lbl">Colour</span><div class="swatches" id="eHue">' + [null].concat(PALETTE).map(h => '<button type="button" class="swatch' + (h === null ? " auto" : "") + ((d.hue == null ? null : d.hue) === h ? " on" : "") + '" data-h="' + (h === null ? "" : h) + '" aria-label="' + (h === null ? "Automatic" : "Colour " + h) + '"' + (h === null ? "" : ' style="--h:' + h + '"') + '>' + (h === null ? "A" : "") + '</button>').join("") + '</div></div>' +
     toggleHtml("ePin", "Pin to the top", "Pinned links also appear in the quick launcher", d.pin) +
     toggleHtml("eLater", "Reading list", "Keep it to read later", d.later);
@@ -186,6 +186,12 @@ function openEditor(link, pre){
     const r = await editAside(picPrev, { src, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Edit card picture" });
     if (r) { d.pic = r; drawPic(); }
   }
+  // a picture or icon made from nothing: the editor opens on an empty sheet
+  const blankSheet = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c.toDataURL("image/png"); };
+  q("#ePicNew").onclick = async () => {
+    const r = await editAside(picPrev, { src: blankSheet(720, 405), blank: true, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Create card picture" });
+    if (r) { d.pic = r; drawPic(); }
+  };
   // the icon pins show: a small square picture of its own
   const icoPrev = q("#eIcoPrev"), icoImg = q("#eIcoImg"), icoIn = q("#eIcoIn");
   function drawIco(){
@@ -211,6 +217,10 @@ function openEditor(link, pre){
     if (r) { d.ico = await icoFit(r); drawIco(); }
   }
   q("#eIcoEdit").onclick = editIco;
+  q("#eIcoNew").onclick = async () => {
+    const r = await editAside(icoPrev, { src: blankSheet(192, 192), blank: true, ratio: 1, outW: 192, mime: "image/png", title: "Create icon", clear: true });
+    if (r) { d.ico = await icoFit(r); drawIco(); }
+  };
   icoIn.onchange = async () => {
     const f = icoIn.files && icoIn.files[0]; icoIn.value = ""; if (!f) { showAgain(); return; }
     // the whole picture goes to the editor, so the part to keep can be chosen
