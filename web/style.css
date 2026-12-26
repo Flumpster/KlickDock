@@ -1356,7 +1356,16 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 
 /* a window opened over another one replaces it */
 #layer .modal.m-under { visibility: hidden; }
-#layer .modal.ep-wait > .sheet { visibility: hidden; }   /* the photo picker is up, the dimmed page stays */
+/* Edit link and the picture editor slide in and out. Edit link also steps aside while a photo is asked for. */
+#layer .modal.ep-win > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
+#layer .modal.ep-win.ep-out > .sheet { animation: epDown .2s ease-in forwards; pointer-events: none; }
+#layer .modal.ep-win.ep-out { background: transparent; transition: background .2s; }
+#layer .modal.ep-wait > .sheet { animation: epDown .22s ease-in forwards; pointer-events: none; }
+#layer .modal.ep-back > .sheet, #layer .modal.m-over.ep-in > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
+#layer .modal.m-over.ep-in.ep-out > .sheet { animation: epDown .2s ease-in forwards; }
+@media (min-width: 600px) { #layer .modal.ep-in > .sheet { max-width: 544px; } }
+@keyframes epUp { from { transform: translateY(100vh); } to { transform: none; } }
+@keyframes epDown { from { visibility: visible; transform: none; } to { visibility: hidden; transform: translateY(100vh); } }
 #layer .modal.m-over, #layer .modal.m-over .sheet { animation: none; }
 .ftray-i.nodrop { outline: 3px solid var(--bad); outline-offset: 1px; border-color: var(--bad); }
 

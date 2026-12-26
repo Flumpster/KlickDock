@@ -94,6 +94,10 @@ function openImageEditor(o){
     let out = null;
     const m = modal({ title: o.title || "Edit picture", body: html, sticky: true, over: true, onClose: v => res(v ? out : null),
       actions: [{ label: "Cancel", value: false }, { label: "Done", cls: "pri", value: true, fn: () => { out = render(); } }] });
+    if (o.fade) {   // straight from the photo picker: slides up, and away again when it closes
+      m.el.classList.add("ep-in");
+      slideShut(m);
+    }
     const q = s => m.body.querySelector(s), cv = q("#iedC"), g = cv.getContext("2d");
     const dims = () => S.rot % 2 ? [im.naturalHeight, im.naturalWidth] : [im.naturalWidth, im.naturalHeight];
     const kk = () => { const [w, h] = dims(); return (S.fit === "fill" ? Math.max : Math.min)(W0 / w, H0 / h) * S.zoom; };

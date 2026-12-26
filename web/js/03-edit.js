@@ -103,6 +103,11 @@ async function icoFit(src){
   }
   return src;
 }
+// a window that slides down and away when it closes. A second tap while it goes does nothing.
+function slideShut(m){
+  const shut = m.close; let going = false;
+  m.close = v => { if (going) return; going = true; m.el.classList.add("ep-out"); setTimeout(() => shut(v), 200); };
+}
 function openEditor(link, pre){
   const isNew = !link;
   const d = link ? { ...link, tags: [...link.tags], xf: [...(link.xf || [])] } : { url: (pre && pre.url) || "", title: (pre && pre.title) || "", note: "", tags: [], folder: (pre && pre.folder !== undefined ? pre.folder : view.t === "folder" ? view.id : null), xf: [], pin: view.t === "pinned", later: view.t === "later", openIn: "default", hue: randomHue(), pic: "" };
@@ -119,6 +124,7 @@ function openEditor(link, pre){
     toggleHtml("ePin", "Pin to the top", "Pinned links also appear in the quick launcher", d.pin) +
     toggleHtml("eLater", "Reading list", "Keep it to read later", d.later);
   const m = modal({ title: isNew ? "Add a link" : "Edit link", body: html, wide: false, focus: !isNew, actions: (isNew ? [] : [{ label: "Delete", cls: "danger e-del", icon: IC.trash, fn: () => { withUndo("Link deleted", () => { trashLinks([link]); db.links = db.links.filter(x => x.id !== link.id); }); } }]).concat([{ label: "Cancel" }, { label: isNew ? "Save" : "Save changes", cls: "pri", fn: save }]) });
+  m.el.classList.add("ep-win"); slideShut(m);   // Edit link slides up and down like the picture editor
   const del = m.foot.querySelector(".e-del"); if (del) del.setAttribute("aria-label", "Delete link");
   const q = s => m.body.querySelector(s);
   const urlIn = q("#eUrl"), titleIn = q("#eTitle"), chips = q("#eChips"), tagIn = q("#eTag"), err = q("#eErr");
@@ -136,16 +142,25 @@ function openEditor(link, pre){
   // picker closing and the picture editor arriving.
   let waiting = false;
   function showAgain(){
-    if (!waiting) return;
-    waiting = false; waitOn.classList.remove("ep-wait");
+    if (!waiting || waitOn.classList.contains("m-under")) return;   // not while the picture editor is over it
+    waiting = false; waitOn.classList.remove("ep-wait"); waitOn.classList.add("ep-back");
     removeEventListener("pointerdown", showAgain, true);
   }
   let waitOn = null;
   function pickFile(input){
     waitOn = input.closest(".modal");
-    if (waitOn) { waiting = true; waitOn.classList.add("ep-wait"); addEventListener("pointerdown", showAgain, true); }   // a touch on the page means the picker has gone
+    if (waitOn) { waiting = true; waitOn.classList.remove("ep-back"); waitOn.classList.add("ep-wait"); addEventListener("pointerdown", showAgain, true); }   // a touch on the page means the picker has gone
     input.oncancel = showAgain;
     input.click();
+  }
+  // the Edit buttons do the same as picking a photo: Edit link slides away, the picture editor slides up, then both go back
+  async function editAside(from, how){
+    if (waiting) return null;
+    waitOn = from.closest(".modal");
+    if (waitOn) { waiting = true; waitOn.classList.remove("ep-back"); waitOn.classList.add("ep-wait"); await sleep(220); }
+    const r = await openImageEditor(Object.assign({ fade: true }, how));
+    showAgain();
+    return r;
   }
   async function readPic(file){
     const src = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result)); fr.onerror = no; fr.readAsDataURL(file); });
@@ -168,7 +183,7 @@ function openEditor(link, pre){
   drawPic();
   async function editPic(){
     const src = d.pic || pgSrc; if (!src) { toast("Choose a photo first"); return; }
-    const r = await openImageEditor({ src, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Edit card picture" });
+    const r = await editAside(picPrev, { src, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Edit card picture" });
     if (r) { d.pic = r; drawPic(); }
   }
   // the icon pins show: a small square picture of its own
@@ -192,14 +207,14 @@ function openEditor(link, pre){
   q("#eIcoDel").onclick = () => { d.ico = ""; drawIco(); };
   async function editIco(){
     if (!d.ico) return;
-    const r = await openImageEditor({ src: d.ico, ratio: 1, outW: 192, mime: "image/png", title: "Edit icon", clear: true });
+    const r = await editAside(icoPrev, { src: d.ico, ratio: 1, outW: 192, mime: "image/png", title: "Edit icon", clear: true });
     if (r) { d.ico = await icoFit(r); drawIco(); }
   }
   q("#eIcoEdit").onclick = editIco;
   icoIn.onchange = async () => {
     const f = icoIn.files && icoIn.files[0]; icoIn.value = ""; if (!f) { showAgain(); return; }
     // the whole picture goes to the editor, so the part to keep can be chosen
-    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 1, outW: 192, mime: "image/png", title: "Position your icon", clear: true }); if (r) { d.ico = await icoFit(r); drawIco(); } } catch (e) { toast("That file isn’t a picture I can use"); }
+    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 1, outW: 192, mime: "image/png", title: "Position your icon", clear: true, fade: true }); if (r) { d.ico = await icoFit(r); drawIco(); } } catch (e) { toast("That file isn’t a picture I can use"); }
     showAgain();
   };
   titleIn.addEventListener("input", paintCover); urlIn.addEventListener("input", paintCover);
@@ -243,7 +258,7 @@ function openEditor(link, pre){
   };
   picIn.onchange = async () => {
     const f = picIn.files && picIn.files[0]; picIn.value = ""; if (!f) { showAgain(); return; }
-    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Position your picture" }); if (r) { d.pic = r; drawPic(); } } catch (e) { toast("That file isn’t a picture I can use"); }
+    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Position your picture", fade: true }); if (r) { d.pic = r; drawPic(); } } catch (e) { toast("That file isn’t a picture I can use"); }
     showAgain();
   };
   q("#eHue").onclick = e => { const b = e.target.closest("button"); if (!b) return; d.hue = b.dataset.h === "" ? null : +b.dataset.h; paintHue(); drawIco(); q("#eHue").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); };
