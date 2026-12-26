@@ -3519,14 +3519,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val pic: Int = 0, val run: () -> Unit)
 
     /** A menu in the app's colours, so it matches the light and dark switch (the stock popup can't be themed). */
-    private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false) {
+    private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false, tiles: Boolean = false) {
         val col = LinearLayout(context)
         col.orientation = if (mid) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         if (mid) col.setPadding(dp(6), 0, dp(6), 0) else col.setPadding(0, dp(6), 0, dp(6))
         var pw: android.widget.PopupWindow? = null
         // the main menu looks like the library's: a gold line on top, a thin line between sections and icons on tiles.
-        // Headings are for larger screens only.
-        val boxed = anchor === moreBtn && title == null && !center && at == null
+        // Headings are for larger screens only. The hold menu on a page asks for the same look.
+        val boxed = tiles || (anchor === moreBtn && title == null && !center && at == null)
         val large = resources.configuration.screenWidthDp >= 600 && resources.configuration.screenHeightDp >= 520
         if (boxed) col.setPadding(dp(6), dp(6), dp(6), dp(6))
         val heads = ArrayList<View>()
@@ -3540,7 +3540,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             tv.textSize = 13f
             tv.maxLines = 1
             tv.ellipsize = TextUtils.TruncateAt.END
-            tv.setPadding(dp(18), dp(8), dp(18), dp(8))
+            tv.setPadding(dp(if (boxed) 13 else 18), dp(8), dp(if (boxed) 13 else 18), dp(8))
             col.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         items.forEach { it0 ->
@@ -3668,7 +3668,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 if (newGroup) {
                     newGroup = false
                     if (boxRows.isNotEmpty()) col.addView(View(context).also { it.setBackgroundColor(lineC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(8), dp(4), dp(8), dp(4)) })
-                    if (large) {
+                    if (large && groupName.isNotEmpty()) {
                         val h = android.widget.TextView(context)
                         h.text = groupName.uppercase()
                         h.textSize = 11f
@@ -3937,31 +3937,34 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val u = if (link.startsWith("http")) link else ""
         val items = ArrayList<MItem>()
         if (u.isNotEmpty()) {
-            items.add(MItem("Open in a new tab") { val from = current; addTab(u, true).opener = from })
-            items.add(MItem("Open in background") { openBehind(u) })
-            if (!priv) items.add(MItem("Open in a private tab") { openPrivately(u) })
-            items.add(MItem("Open in external browser") { act.openExternal(u, false) })
-            items.add(MItem("Copy link") { act.copyText(u) })
-            items.add(MItem("Share link") { act.shareText(u, "") })
+            items.add(MItem("Open in a new tab", icon = R.drawable.ic_menu_newtab) { val from = current; addTab(u, true).opener = from })
+            items.add(MItem("Open in background", icon = R.drawable.ic_menu_background) { openBehind(u) })
+            if (!priv) items.add(MItem("Open in a private tab", icon = R.drawable.ic_menu_private) { openPrivately(u) })
+            items.add(MItem("Open in external browser", icon = R.drawable.ic_menu_external) { act.openExternal(u, false) })
+            items.add(MItem("#") { })
+            items.add(MItem("Copy link", icon = R.drawable.ic_copy) { act.copyText(u) })
+            items.add(MItem("Share link", icon = R.drawable.ic_menu_share) { act.shareText(u, "") })
+            items.add(MItem("#") { })
             if (priv) {
-                items.add(MItem("Save to KlickDock\u2026") { act.savePrivateLink(u, "") })
+                items.add(MItem("Save to KlickDock\u2026", icon = R.drawable.ic_menu_save) { act.savePrivateLink(u, "") })
             } else {
-                items.add(MItem("Save to KlickDock") { act.saveToDock(u, "") })
-                items.add(MItem("Read later in KlickDock") { act.saveToDock(u, "", true) })
+                items.add(MItem("Save to KlickDock", icon = R.drawable.ic_menu_save) { act.saveToDock(u, "") })
+                items.add(MItem("Read later in KlickDock", icon = R.drawable.ic_menu_later) { act.saveToDock(u, "", true) })
             }
         }
         if (img.isNotEmpty()) {
-            items.add(MItem("Download image") {
+            if (items.isNotEmpty()) items.add(MItem("#") { })
+            items.add(MItem("Download image", icon = R.drawable.ic_menu_download) {
                 if (img.startsWith("blob:")) w.evaluateJavascript("(function(u){var a=document.createElement('a');a.href=u;a.download='image';a.click()})(" + org.json.JSONObject.quote(img) + ")", null)
                 else { val tb = (normalTabs + privateTabs).firstOrNull { it.web === w }; act.handleDownload(img, w.settings.userAgentString, null, null, tb?.let { jarFor(it) }, tb?.let { pageOf(it) }) }
             })
             if (img.startsWith("http")) {
-                items.add(MItem("Open image in a new tab") { val from = current; addTab(img, true).opener = from })
-                items.add(MItem("Copy image address") { act.copyText(img) })
+                items.add(MItem("Open image in a new tab", icon = R.drawable.ic_menu_image) { val from = current; addTab(img, true).opener = from })
+                items.add(MItem("Copy image address", icon = R.drawable.ic_copy) { act.copyText(img) })
             }
         }
         if (items.isEmpty()) return
-        showThemedMenu(this, false, items, if (img.startsWith("data:")) "Picture" else hostOf(if (u.isNotEmpty()) u else img), true)
+        showThemedMenu(this, false, items, if (img.startsWith("data:")) "Picture" else hostOf(if (u.isNotEmpty()) u else img), true, tiles = true)
     }
 
     // ---------- web clients ----------
