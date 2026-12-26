@@ -3525,7 +3525,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         body.addView(list)
         drawTabs()
         fill()
-        dlg = sheet(ctx, "Library", "Tap to open, hold for a new tab", body, null, true, head = head)
+        dlg = sheet(ctx, "Library", "Tap to open, hold for a new tab", body, null, true, head = head, dock = true)
     }
 
     // ---------- downloads ----------
@@ -3571,7 +3571,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             else body.addView(pill(ctx, "Clear list", false, true) { past.edit().remove("downloads").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(12) })
         }
         fill()
-        dlg = sheet(ctx, "Downloads", "Removing one from the list keeps the file", body, null, true)
+        dlg = sheet(ctx, "Downloads", "Removing one from the list keeps the file", body, null, true, dock = true)
     }
 
     /** One line of the Downloads and tab lists: a small mark, two lines of text and a cross. */
@@ -5114,15 +5114,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun flash(m: String) { act.runOnUiThread { val f = flashFn; if (f != null) f(m) else act.toast(m) } }
 
     /** Everything about the ad blocker in one window that opens over the Shield panel, with a tab for each part: statistics, filter lists, custom rules, query log and the check tool. */
-    /** Height of the main Shield panel as it was last shown on a phone, so the Filters window can be exactly as tall. The key says which screen shape it was measured on. */
-    private var panelH = 0
-    private var panelHKey = 0L
-    private fun screenKey(): Long { val d = resources.displayMetrics; return d.heightPixels.toLong() * 100000L + d.widthPixels }
-    /** Height for the Filters window: the same as the main panel on phones, otherwise most of the screen. */
+    /** From under the row of tabs to the bottom of the screen. */
+    private fun underTabs(): Int {
+        if (!topRow.isShown || topRow.height == 0) return (resources.displayMetrics.heightPixels * 0.9f).toInt()
+        val at = IntArray(2); topRow.getLocationOnScreen(at)
+        val all = act.window.decorView; val base = IntArray(2); all.getLocationOnScreen(base)
+        return base[1] + all.height - (at[1] + topRow.height) - dp(4)
+    }
+    /** Height for the Shield panel and Filters window: under the tabs on phones, otherwise most of the screen. */
     private fun filtersHeight(): Int {
         val dm = resources.displayMetrics
-        val phone = (maxOf(dm.widthPixels, 1) / dm.density) < 600
-        return if (phone && panelH > 0 && panelHKey == screenKey()) panelH else minOf((dm.heightPixels * 0.9f).toInt(), dp(840))
+        return if (!isTablet()) underTabs() else minOf((dm.heightPixels * 0.9f).toInt(), dp(840))
     }
     private fun showShieldPage(start: Int, host: String = "", onClosed: () -> Unit = {}) {
         val ctx = ContextThemeWrapper(act, pageThemeRes)
@@ -5266,13 +5268,22 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun roomToPin(): Boolean = resources.displayMetrics.heightPixels / resources.displayMetrics.density >= 520
 
     /** A small window over the Shield filters window, in the same cards-and-pills look. [onPrimary] gets the window and decides when to close it. */
-    private fun sheet(ctx: Context, title: String, sub: String, body: View, primary: String?, tall: Boolean = false, narrow: Boolean = false, head: View? = null, onPrimary: (android.app.Dialog) -> Unit = {}): android.app.Dialog {
+    private fun sheet(ctx: Context, title: String, sub: String, body: View, primary: String?, tall: Boolean = false, narrow: Boolean = false, head: View? = null, dock: Boolean = false, onPrimary: (android.app.Dialog) -> Unit = {}): android.app.Dialog {
         val dlg = android.app.Dialog(ctx, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar else android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
         val root = LinearLayout(ctx)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(22), dp(22), dp(22), dp(18))
-        root.addView(txt(ctx, title, 20f, inkC, true))
-        if (sub.isNotEmpty()) root.addView(txt(ctx, sub, 13.5f, mutedC).also { it.setPadding(0, dp(4), 0, 0) })
+        // on a phone the long lists rise from the bottom and fill the screen under the tabs
+        val docked = dock && !isTablet()
+        if (docked) root.setPadding(dp(18), dp(18), dp(18), dp(8) + navH()) else root.setPadding(dp(22), dp(22), dp(22), dp(18))
+        val names = LinearLayout(ctx); names.orientation = LinearLayout.VERTICAL
+        names.addView(txt(ctx, title, 20f, inkC, true))
+        if (sub.isNotEmpty()) names.addView(txt(ctx, sub, 13.5f, mutedC).also { it.setPadding(0, dp(4), 0, 0) })
+        if (docked) {
+            val top = LinearLayout(ctx); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
+            top.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            top.addView(pill(ctx, "Close", false) { dlg.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
+            root.addView(top)
+        } else root.addView(names)
         val sc = android.widget.ScrollView(ctx)
         sc.isVerticalScrollBarEnabled = false
         val pin = if (roomToPin()) head else null
@@ -5295,9 +5306,30 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         row.setPadding(0, dp(16), 0, 0)
         row.addView(pill(ctx, if (primary == null) "Close" else "Cancel", false) { dlg.dismiss() })
         if (primary != null) row.addView(pill(ctx, primary, true) { onPrimary(dlg) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
-        root.addView(row)
+        if (!docked) root.addView(row)
         dlg.setContentView(root)
         dlg.show()
+        if (docked) {
+            followScreen(dlg) {
+                dockWindow(dlg.window, sheetC, resources.displayMetrics.widthPixels, underTabs())
+                // the gold line along the top, as on the menus
+                val r = dp(22).toFloat()
+                fun shape(c: Int) = GradientDrawable().also { it.setColor(c); it.cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
+                dlg.window?.setBackgroundDrawable(android.graphics.drawable.LayerDrawable(arrayOf(shape(accent), shape(sheetC))).also { it.setLayerInset(1, 0, dp(2), 0, 0) })
+            }
+            // the window doesn't move for the keyboard, so the list makes room for it
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+                root.setOnApplyWindowInsetsListener { v, ins ->
+                    val keys = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, dp(8) + maxOf(keys, navH()))
+                    ins
+                }
+            }
+            dlg.window?.setDimAmount(0.35f)
+            slideIn(dlg.window)
+            return dlg
+        }
         followScreen(dlg) {
             val dm = resources.displayMetrics
             val winDp = (maxOf(dm.widthPixels, 1) / dm.density).toInt()
@@ -6243,11 +6275,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         outer.setPadding(0, 0, 0, dp(16) + navH())
         // on tablets the panel is at least as tall as the filters window, and still grows when the stats are opened
         val dmP = resources.displayMetrics
-        val tall = if (maxOf(dmP.widthPixels, 1) / dmP.density >= 600) filtersHeight() else ViewGroup.LayoutParams.WRAP_CONTENT
+        val wideP = maxOf(dmP.widthPixels, 1) / dmP.density >= 600
+        val tall = if (wideP || !isTablet()) filtersHeight() else ViewGroup.LayoutParams.WRAP_CONTENT
         if (tall > 0) outer.minimumHeight = tall
         outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // a minimum alone lets the content push this panel past the filters window, so spacing is taken back until they match
-        if (tall > 0) {
+        if (wideP && isTablet()) {
             val across = View.MeasureSpec.makeMeasureSpec(dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
             fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > tall }
             var gap = air
@@ -6270,7 +6303,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 dl = it
                 shieldDlg = it
                 it.show(); themeDialog(it)
-                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window); it.window?.decorView?.post { val h = it.window?.decorView?.height ?: 0; if (h > 0) { panelH = h; panelHKey = screenKey() } } }
+                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window) }
                 // the columns depend on the screen shape, so a rotation builds the panel again
                 val sz = { if (flashFn == null) { resizers.clear(); it.window?.setWindowAnimations(0); it.dismiss(); showShield(t) } }
                 resizers.add(sz)
