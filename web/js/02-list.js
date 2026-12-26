@@ -792,11 +792,13 @@ function kzForget(key){ delete kzSize[key]; kzStore(); }
 function kzApply(){
   const r = document.documentElement.style, set = (k, v) => v ? r.setProperty(k, v) : r.removeProperty(k);
   const own = kzSize[layoutKey()] || {};
-  set("--kz-card", own.cards && own.cards + "px");
+  set("--kz-card", own.cards && own.cards + "px"); set("--kz-ck", own.cards && kzCk(own.cards));
   // a pinched launcher keeps that icon size, and its slots share out what is left of the line
   set("--kz-tile", own.grid && kzSlot(own.grid) + "px"); set("--kz-tk", own.grid && kzTk(own.grid));
 }
 function kzTk(width){ return Math.min(1.75, Math.max(0.78, width / 98)).toFixed(3); }
+// how much a card's menu button gives way on a small card. Half as much as the card does, and it never grows
+function kzCk(width){ return Math.min(1, 0.5 + 0.5 * width / (innerWidth > 560 ? 236 : 160)).toFixed(3); }
 // the least room an icon of this size needs. Bigger icons need less spare space round them, so more fit on a line
 function kzSlot(size){ return Math.round(size > 98 ? 98 + (size - 98) * 0.65 : size); }
 function kzGrid(){ return document.querySelector("#content #items.cards, #content #items.grid-tiles") || document.querySelector("#content .cards"); }
@@ -830,6 +832,7 @@ function kzResize(k, size){
   k.grid.style.gridTemplateColumns = k.tiles ? "repeat(auto-fill, minmax(" + kzSlot(size) + "px, 1fr))"
     : kzEnd(k, size) ? "repeat(auto-fill, minmax(" + size + "px, 1fr))" : "repeat(auto-fill, " + size + "px)";
   if (k.tiles) k.grid.style.setProperty("--kz-tk", kzTk(size));   // pinned keeps its own size
+  else k.grid.style.setProperty("--kz-ck", kzCk(size));
   if (held && $("content").scrollTop > 0) $("content").scrollBy({ top: held.getBoundingClientRect().top - top, behavior: "instant" });
   if (!was.size || !document.body.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   was.forEach((from, el) => {
@@ -845,6 +848,7 @@ function kzSettle(k, done){
     (kzSize[k.key] = kzSize[k.key] || {})[k.tiles ? "grid" : "cards"] = end;
     k.grid.style.gridTemplateColumns = "";
     k.grid.style.removeProperty("--kz-tk");
+    k.grid.style.removeProperty("--kz-ck");
     kzApply();
     kzStore();
     done();

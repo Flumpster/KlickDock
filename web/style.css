@@ -621,6 +621,14 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
   .card .more { width: 28px; height: 28px; border-radius: 14px; }
   .card .more svg { width: 16px; height: 16px; }
 }
+/* a resized card's menu button shrinks a little with a small card. The pinned strip is not a .cards grid, so it keeps its own */
+.cards > .card { --kz-cb: 32px; }
+@media (max-width: 560px) { .cards > .card { --kz-cb: 28px; } }
+.cards > .card .more { width: calc(var(--kz-cb) * var(--kz-ck, 1)); height: calc(var(--kz-cb) * var(--kz-ck, 1)); border-radius: 50%; }
+/* the gap to the corner closes up with the card: 6px at normal size and above, about 4px on the smallest */
+.cards > .card .more { right: max(3px, calc(12px * var(--kz-ck, 1) - 6px)); top: max(3px, calc(12px * var(--kz-ck, 1) - 6px)); }
+.cards > .card .more svg { width: calc((var(--kz-cb) / 2 + 2px) * var(--kz-ck, 1)); height: calc((var(--kz-cb) / 2 + 2px) * var(--kz-ck, 1)); }
+
 /* pinned cards keep their own sizes */
 .strip.pcards .card .more { width: 28px; height: 28px; border-radius: 14px; }
 .strip.pcards .card .more svg { width: 16px; height: 16px; }
@@ -683,6 +691,10 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 
 /* launcher tiles: the menu button sits at the same corner of the icon in Pinned and Everything, whatever the width of the tile */
 .tile .more { right: max(0px, calc(50% - 42px)); }
+/* a resized icon takes its menu button with it: same spot on the corner, a bit smaller on small icons, never bigger */
+.grid-tiles .tile { --kz-mb: min(1, 0.5 + 0.5 * var(--kz-tk, 1)); }
+.grid-tiles .tile .more { width: calc(28px * var(--kz-mb)); height: calc(28px * var(--kz-mb)); border-radius: 50%; top: calc(12px - 8px * var(--kz-mb)); right: calc(50% - 26px * var(--kz-tk, 1) - 16px * var(--kz-mb)); }
+.grid-tiles .tile .more svg { width: calc(16px * var(--kz-mb)); height: calc(16px * var(--kz-mb)); }
 
 /* the header on two lines: title and layout switch on the first, the buttons and the sort box on the second */
 #content .head.two > div:first-child, body.reordering #content .head.two > div:first-child { flex: 1 1 0; flex-basis: 0; min-width: 0; max-width: none; order: 0; }
