@@ -1258,7 +1258,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         "var gid=CanvasRenderingContext2D.prototype.getImageData;CanvasRenderingContext2D.prototype.getImageData=function(){var r=gid.apply(this,arguments);try{if(r.data.length>64)r.data[0]=(r.data[0]+n)&255}catch(e){}return r};}" +
         "}catch(e){}})();"
     /** Desktop mode: the page is laid out 1280 wide, the way a desktop browser would. Only the top page of a tab in desktop mode, never the frames inside it. */
-    private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var fix=function(){var h=document.head||document.documentElement;if(!h)return;var l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content='width=1280';h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!=='width=1280')l[i].content='width=1280'};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});setTimeout(function(){o.disconnect()},8000)}catch(e){}})();"
+    // a page that is briefly too wide while loading would shrink to fit and spring back, so the zoom is held until it has loaded
+    private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var f=kdab.fit?kdab.fit():0,hold=f>0?',minimum-scale='+f:'';var fix=function(){var h=document.head||document.documentElement;if(!h)return;var want='width=1280'+hold,l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content=want;h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!==want)l[i].content=want};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});var free=function(){if(hold){hold='';fix()}};addEventListener('load',function(){setTimeout(free,1500)});setTimeout(function(){free();o.disconnect()},8000)}catch(e){}})();"
     // the PC identity says x86_64, so the page must not be told this is an Android processor, or it can take us for a tablet
     private val PC_JS = "(function(){try{if(!window.kdab||!kdab.pc||!kdab.pc())return;Object.defineProperty(Navigator.prototype,'platform',{get:function(){return 'Linux x86_64'},configurable:true,enumerable:true})}catch(e){}})();"
     // notes for Page report: how wide the page looked as it started, and when it said tablet or desktop
@@ -1444,6 +1445,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             fun js(host: String): String = if (adsOn && !humanCheckHost(host) && !off(t, host)) AdBlock.js(host) else "[]"
             @JavascriptInterface
             fun desk(): Boolean = t.desktop
+            @JavascriptInterface
+            fun fit(): Double {
+                // a tab that is not on screen yet has no width of its own
+                val px = if (w.width > 0) w.width else w.resources.displayMetrics.widthPixels
+                return Math.floor(px / w.resources.displayMetrics.density / 1280.0 * 1000) / 1000
+            }
             @JavascriptInterface
             fun pc(): Boolean = t.ident == "pc"
             @JavascriptInterface
