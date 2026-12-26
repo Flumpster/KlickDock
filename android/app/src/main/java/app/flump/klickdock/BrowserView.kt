@@ -3849,7 +3849,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 if (newGroup) {
                     newGroup = false
                     if (boxRows.isNotEmpty() || tilesLast) col.addView(View(context).also { it.setBackgroundColor(lineC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(8), dp(4), dp(8), dp(4)) })
-                    if (large && groupName.isNotEmpty()) {
+                    if (large && groupName.isNotEmpty() && items.none { x -> x.brief != null }) {   // no headings under the icon buttons
                         val h = android.widget.TextView(context)
                         h.text = groupName.uppercase()
                         h.textSize = 11f
@@ -4028,28 +4028,26 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val url = listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } ?: (t.web.url ?: t.url)
         val hasPage = url.startsWith("http")
         val items = ArrayList<MItem>()
-        // on a phone, held either way, the first two groups are rows of icon buttons under short names
-        val compact = resources.configuration.smallestScreenWidthDp < 600
-        fun short(name: String): String? = if (compact) name else null
+        // the first two groups are rows of icon buttons under short names, so those items carry a `brief`
         if (!priv) {
             items.add(MItem("# Browse") { })
-            items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star, brief = short("Bookmarks")) { showPlaces(false) })
-            items.add(MItem("History", icon = R.drawable.ic_menu_history, brief = short("History")) { showPlaces(true) })
-            items.add(MItem("Downloads", icon = R.drawable.ic_menu_download, brief = short("Downloads")) { showDownloads() })
-            if (resources.configuration.screenWidthDp < 600) items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private, brief = short("Incognito")) { newPrivateTab() })
+            items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star, brief = "Bookmarks") { showPlaces(false) })
+            items.add(MItem("History", icon = R.drawable.ic_menu_history, brief = "History") { showPlaces(true) })
+            items.add(MItem("Downloads", icon = R.drawable.ic_menu_download, brief = "Downloads") { showDownloads() })
+            items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private, brief = "Incognito") { newPrivateTab() })
         }
         items.add(MItem("# Page") { })
         val shareUrl = if (Shield.stripOn) Shield.stripTracking(url) ?: url else url
         if (priv) {
-            items.add(MItem("Save to KlickDock…", null, hasPage, icon = R.drawable.ic_menu_save, brief = short("Save")) { act.savePrivateLink(url, t.title) })
+            items.add(MItem("Save to KlickDock…", null, hasPage, icon = R.drawable.ic_menu_save, brief = "Save") { act.savePrivateLink(url, t.title) })
         } else {
-            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_save, brief = short(if (saved) "Saved" else "Save")) { act.saveToDock(url, t.title) })
-            if (state == "later") items.add(MItem("Remove from reading list", icon = R.drawable.ic_menu_unlater, brief = short("Unlist")) { act.removeLater(url) })
-            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_later, brief = short("Later")) { act.saveToDock(url, t.title, true) })
+            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_save, brief = if (saved) "Saved" else "Save") { act.saveToDock(url, t.title) })
+            if (state == "later") items.add(MItem("Remove from reading list", icon = R.drawable.ic_menu_unlater, brief = "Unlist") { act.removeLater(url) })
+            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_later, brief = "Later") { act.saveToDock(url, t.title, true) })
         }
-        items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find, brief = short("Find")) { openFind() })
-        if (resources.configuration.screenWidthDp < 600) items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share, brief = short("Share")) { act.shareText(shareUrl, t.title) })
-        items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print, brief = short("Print")) { printPage(t) })
+        items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find, brief = "Find") { openFind() })
+        items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share, brief = "Share") { act.shareText(shareUrl, t.title) })
+        items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print, brief = "Print") { printPage(t) })
         items.add(MItem("# Protection") { })
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
         val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
