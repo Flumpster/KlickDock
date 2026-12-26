@@ -3660,7 +3660,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** One row of the app's own menus. */
-    private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val pic: Int = 0, val run: () -> Unit)
+    private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val pic: Int = 0, val brief: String? = null, val run: () -> Unit)
 
     /** A menu in the app's colours, so it matches the light and dark switch (the stock popup can't be themed). */
     private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false, tiles: Boolean = false) {
@@ -3677,6 +3677,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val boxRows = ArrayList<View>()
         var newGroup = true
         var groupName = ""
+        var tileRow: LinearLayout? = null   // the row of icon buttons being filled, if any
+        var tilesLast = false
         if (title != null) {
             val tv = android.widget.TextView(context)
             tv.text = title
@@ -3690,6 +3692,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         items.forEach { it0 ->
             // a label starting with # begins a new section, shown as a thin line so the menu stays short
             if (it0.label.startsWith("#")) {
+                tileRow = null
                 if (boxed) { newGroup = true; groupName = it0.label.removePrefix("#").trim(); return@forEach }
                 if (col.childCount > 0) col.addView(View(context).also { it.setBackgroundColor(if (!priv && !light) 0xFF474E5E.toInt() else splitC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
                 return@forEach
@@ -3706,6 +3709,40 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 col.addView(mt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
                 return@forEach
             }
+            // an item with a short name sits with its neighbours as a row of icon buttons, so the menu fits without scrolling
+            if (boxed && it0.brief != null) {
+                val line = tileRow ?: LinearLayout(context).also { l ->
+                    // two rows of buttons sit together, with no line between them
+                    if (col.childCount > 0 && !tilesLast) col.addView(View(context).also { v -> v.setBackgroundColor(lineC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { lp -> lp.setMargins(dp(8), dp(4), dp(8), dp(4)) })
+                    l.orientation = LinearLayout.HORIZONTAL
+                    col.addView(l, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    tileRow = l
+                }
+                newGroup = false
+                tilesLast = true
+                val tile = LinearLayout(context)
+                tile.orientation = LinearLayout.VERTICAL
+                tile.gravity = Gravity.CENTER
+                tile.background = ripple((inkC and 0x00FFFFFF) or (if (light) 0x0D000000 else 0x14000000))
+                val ic = ImageView(context)
+                ic.setImageResource(it0.icon)
+                ic.setColorFilter(if (it0.enabled) accent else mutedC)
+                if (!it0.enabled) ic.alpha = 0.5f
+                tile.addView(ic, LinearLayout.LayoutParams(dp(20), dp(20)))
+                val name = android.widget.TextView(context)
+                name.text = it0.brief
+                name.textSize = 10.5f
+                name.maxLines = 1
+                name.gravity = Gravity.CENTER
+                name.setTextColor(if (it0.enabled) inkC else (mutedC and 0x00FFFFFF) or 0x80000000.toInt())
+                tile.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { lp -> lp.topMargin = dp(3) })
+                tile.contentDescription = it0.label
+                tile.isEnabled = it0.enabled
+                if (it0.enabled) tile.setOnClickListener { pw?.dismiss(); it0.run() }
+                line.addView(tile, LinearLayout.LayoutParams(0, dp(50), 1f).also { lp -> lp.setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                return@forEach
+            }
+            tileRow = null
             val row = LinearLayout(context)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
@@ -3811,7 +3848,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             else {
                 if (newGroup) {
                     newGroup = false
-                    if (boxRows.isNotEmpty()) col.addView(View(context).also { it.setBackgroundColor(lineC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(8), dp(4), dp(8), dp(4)) })
+                    if (boxRows.isNotEmpty() || tilesLast) col.addView(View(context).also { it.setBackgroundColor(lineC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(8), dp(4), dp(8), dp(4)) })
                     if (large && groupName.isNotEmpty()) {
                         val h = android.widget.TextView(context)
                         h.text = groupName.uppercase()
@@ -3826,6 +3863,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 }
                 col.addView(row, rowLp)
                 boxRows.add(row)
+                tilesLast = false
             }
         }
         val scroll = android.widget.ScrollView(context)
@@ -3990,25 +4028,28 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val url = listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } ?: (t.web.url ?: t.url)
         val hasPage = url.startsWith("http")
         val items = ArrayList<MItem>()
+        // on a phone, held either way, the first two groups are rows of icon buttons under short names
+        val compact = resources.configuration.smallestScreenWidthDp < 600
+        fun short(name: String): String? = if (compact) name else null
         if (!priv) {
             items.add(MItem("# Browse") { })
-            items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star) { showPlaces(false) })
-            items.add(MItem("History", icon = R.drawable.ic_menu_history) { showPlaces(true) })
-            items.add(MItem("Downloads", icon = R.drawable.ic_menu_download) { showDownloads() })
-            if (resources.configuration.screenWidthDp < 600) items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private) { newPrivateTab() })
+            items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star, brief = short("Bookmarks")) { showPlaces(false) })
+            items.add(MItem("History", icon = R.drawable.ic_menu_history, brief = short("History")) { showPlaces(true) })
+            items.add(MItem("Downloads", icon = R.drawable.ic_menu_download, brief = short("Downloads")) { showDownloads() })
+            if (resources.configuration.screenWidthDp < 600) items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private, brief = short("Incognito")) { newPrivateTab() })
         }
         items.add(MItem("# Page") { })
         val shareUrl = if (Shield.stripOn) Shield.stripTracking(url) ?: url else url
         if (priv) {
-            items.add(MItem("Save to KlickDock…", null, hasPage, icon = R.drawable.ic_menu_save) { act.savePrivateLink(url, t.title) })
+            items.add(MItem("Save to KlickDock…", null, hasPage, icon = R.drawable.ic_menu_save, brief = short("Save")) { act.savePrivateLink(url, t.title) })
         } else {
-            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_save) { act.saveToDock(url, t.title) })
-            if (state == "later") items.add(MItem("Remove from reading list", icon = R.drawable.ic_menu_unlater) { act.removeLater(url) })
-            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_later) { act.saveToDock(url, t.title, true) })
+            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_save, brief = short(if (saved) "Saved" else "Save")) { act.saveToDock(url, t.title) })
+            if (state == "later") items.add(MItem("Remove from reading list", icon = R.drawable.ic_menu_unlater, brief = short("Unlist")) { act.removeLater(url) })
+            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_later, brief = short("Later")) { act.saveToDock(url, t.title, true) })
         }
-        items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find) { openFind() })
-        if (resources.configuration.screenWidthDp < 600) items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share) { act.shareText(shareUrl, t.title) })
-        items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print) { printPage(t) })
+        items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find, brief = short("Find")) { openFind() })
+        if (resources.configuration.screenWidthDp < 600) items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share, brief = short("Share")) { act.shareText(shareUrl, t.title) })
+        items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print, brief = short("Print")) { printPage(t) })
         items.add(MItem("# Protection") { })
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
         val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
