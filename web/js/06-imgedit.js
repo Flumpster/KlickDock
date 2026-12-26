@@ -760,7 +760,7 @@ function openImageEditor(o){
       // an empty new picture says what can be added, until something is
       let start = null, watch = null;
       if (o.blank) {
-        $(".iex-stage").insertAdjacentHTML("beforeend", '<div class="iex-start"><div><b>Start your ' + (o.clear ? "icon" : "card") + '</b><i>Pick a background, then add something</i><p>' +
+        $(".iex-stage").insertAdjacentHTML("beforeend", '<div class="iex-start' + (o.clear ? " iex-sq" : "") + '"><div><b>Start your ' + (o.clear ? "icon" : "card") + '</b><i>Pick a background, then add something</i><p>' +
           [["Text", "Text"], ["Shapes", "Shape"], ["Stickers", "Sticker"], ["Draw", "Draw"]].map(a => '<button type="button" data-st="' + a[0] + '">' + IEX_ICONS[a[0]] + "<span>" + a[1] + "</span></button>").join("") + "</p></div></div>");
         start = $(".iex-start");
         start.onclick = e => { const x = e.target.closest("[data-st]"); if (!x) return; $('[data-go="' + x.dataset.st + '"]').click(); if (x.dataset.st === "Text") $('[data-a="text"]').click(); };
