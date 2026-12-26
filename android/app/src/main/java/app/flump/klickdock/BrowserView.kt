@@ -4053,17 +4053,21 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private, brief = "Incognito") { newPrivateTab() })
         }
         items.add(MItem("# Page") { })
+        // a large tablet has the height to list these by name under the one row of icons, smaller screens keep two rows
+        val listed = !priv && resources.configuration.smallestScreenWidthDp >= 720
+        fun short(name: String): String? = if (listed) null else name
         val shareUrl = if (Shield.stripOn) Shield.stripTracking(url) ?: url else url
         if (priv) {
             items.add(MItem("Save to KlickDock…", null, hasPage, icon = R.drawable.ic_menu_save, brief = "Save") { act.savePrivateLink(url, t.title) })
         } else {
-            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_save, brief = if (saved) "Saved" else "Save") { act.saveToDock(url, t.title) })
-            if (state == "later") items.add(MItem("Remove from reading list", icon = R.drawable.ic_menu_unlater, brief = "Unlist") { act.removeLater(url) })
-            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_later, brief = "Later") { act.saveToDock(url, t.title, true) })
+            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_save, brief = short(if (saved) "Saved" else "Save")) { act.saveToDock(url, t.title) })
+            if (state == "later") items.add(MItem("Remove from reading list", icon = R.drawable.ic_menu_unlater, brief = short("Unlist")) { act.removeLater(url) })
+            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_later, brief = short("Later")) { act.saveToDock(url, t.title, true) })
         }
-        items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find, brief = "Find") { openFind() })
-        items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share, brief = "Share") { act.shareText(shareUrl, t.title) })
-        items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print, brief = "Print") { printPage(t) })
+        items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find, brief = short("Find")) { openFind() })
+        // the large tablet list leaves Share out while its toolbar button is showing
+        if (!listed || shareBtn.visibility != View.VISIBLE) items.add(MItem("Share", null, hasPage, icon = R.drawable.ic_menu_share, brief = short("Share")) { act.shareText(shareUrl, t.title) })
+        items.add(MItem("Print or save as PDF", null, hasPage, icon = R.drawable.ic_menu_print, brief = short("Print")) { printPage(t) })
         items.add(MItem("# Protection") { })
         items.add(MItem("Shield", null, true, if (!adsOn) "Shield is off" else if (t.blocked == 0) "Shield is on" else t.blocked.toString() + " blocked on this page", icon = R.drawable.ic_menu_shield) { showShield(t) })
         val ph = AdEngine.hostOf(url).ifEmpty { try { Uri.parse(url).host ?: "" } catch (e: Exception) { "" } }
