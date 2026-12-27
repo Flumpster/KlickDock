@@ -106,6 +106,7 @@ object DevTools {
         Model("r13c", "Xiaomi Redmi 13C", 720, 1600, 260, 360, true),
         Model("r14c", "Xiaomi Redmi 14C", 720, 1640, 260, 360, true),
         Model("rn13", "Xiaomi Redmi Note 13 / 14 5G", 1080, 2400, 395, 393, true),
+        Model("f6p", "POCO F6 Pro", 1440, 3200, 526, 411, true),
         Model("t4x", "Vivo T4x 5G", 1080, 2408, 393, 393, true),
         Model("a3p", "OPPO A3 Pro 5G", 720, 1604, 264, 360, true),
         Model("ce4", "OnePlus Nord CE 4", 1080, 2412, 394, 412, true),
@@ -156,9 +157,9 @@ object DevTools {
             val ppi = real.xdpi.let { if (it > 100f && it < 700f) it else real.densityDpi.toFloat() }
             return min(m.wide.toFloat() / m.ppi * ppi / m.short, short * 0.93f / m.long)
         }
-        // held wide the rail lies along the top, so no width is lost. Upright it is down the side, with the same strip on the other so the screen stays in the middle
+        // held wide the rail lies along the top and the screen fills nearly all the width. Upright it is down the side, with the same strip on the other so the screen stays in the middle
         val room = railRoom()
-        val sideways = min(long * 0.98f / m.long, (short * 0.9f - room) / m.short)
+        val sideways = min(long * 0.96f / m.long, (short * 0.95f - room) / m.short)
         val upright = min((short - 2 * room) / m.short, long * 0.93f / m.long)
         return min(sideways, upright)
     }

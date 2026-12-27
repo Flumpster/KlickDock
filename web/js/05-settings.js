@@ -83,7 +83,7 @@ function settingsDialog(start){
       toggleHtml("dv-gesture", "Gesture log", "Says at the top whether a touch was a tap, hold or drag, and what it landed on. Pop-up menus aren’t covered.", nat("gestureLog") === true) +
       toggleHtml("dv-slow", "Slow animations", "Runs app animations at a fifth of the speed, so flashes and jumps are easier to film. Web pages aren’t slowed.", nat("slowAnimations") === true) +
       '<div class="fld"><span class="lbl">Layout</span>' + segHtml("dv-layout", [["", "Real"], ["phone", "Phone"], ["tablet", "Tablet"]], nat("forceLayout") || "") + '<span class="hint">Restarts KlickDock. Close to the other device, but not exactly the same.</span></div>' +
-      '<div class="ksd-list kset-wide">' + row("dvlog", IC.alert, "Crash and error log", "The last crash and the last error") + row("dvdevice", IC.globe, "Device details", "Screen, Android and WebView versions") + row("dverr", IC.ext, "Error page preview", "Open each “can’t load” page") + '</div>' : ""]
+      '<div class="ksd-list">' + row("dvlog", IC.alert, "Crash and error log", "The last crash and the last error") + row("dvdevice", IC.globe, "Device details", "Screen, Android and WebView versions") + row("dverr", IC.ext, "Error page preview", "Open each “can’t load” page") + '</div>' : ""]
   ].filter(x => x[4]);
   const html = '<div class="kset"><div class="kset-nav">' +
     secs.map(([k, n, d, ic]) => '<button type="button" class="kset-item" data-kset="' + k + '">' + ic + '<span><b>' + n + '</b><i>' + d + '</i></span>' + VIC.chev + '</button>').join("") +

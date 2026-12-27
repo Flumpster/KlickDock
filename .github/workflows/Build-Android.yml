@@ -138,7 +138,7 @@ jobs:
           if [[ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" == true ]]; then
             gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
           fi
-  # The newest test build, replaced every time. A pre-release, so the normal update check never offers it.
+  # The newest test build, replaced every time, on a branch of its own.
   testpost:
     needs: [build]
     if: startsWith(github.ref, 'refs/heads/test-')
@@ -151,15 +151,24 @@ jobs:
           pattern: KlickDock-*
           path: dist
           merge-multiple: true
-      - name: Replace the test pre-release
+      - name: Replace the test build
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           (cd dist && sha256sum * > "../SHA256SUMS-android.txt")
+          MOVED=$(git ls-remote --heads "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" builds)
+          mkdir site && cp dist/* SHA256SUMS-android.txt site/
+          git -C site init -q -b builds
+          git -C site add -A
+          git -C site -c user.name=Flump -c user.email=141950360+Flumpster@users.noreply.github.com commit -qm "$VERSION"
+          git -C site push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" builds
+          # test builds are kept off the Releases page. Apps already installed still look there, so the first build goes to both
           gh release delete latest-test --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          sleep 5
-          gh release create latest-test dist/* SHA256SUMS-android.txt --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" --title "$VERSION" --notes "The newest test build. It may have faults."
+          if [[ -z "$MOVED" ]]; then
+            sleep 5
+            gh release create latest-test dist/* SHA256SUMS-android.txt --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --target "$GITHUB_SHA" --title "$VERSION" --notes "The newest test build. It may have faults."
+          fi
   # A broken release never stays up, so the version number can be used again.
   cleanup:
     needs: [build, release]

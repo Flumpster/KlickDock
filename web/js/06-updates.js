@@ -14,15 +14,37 @@ function getAppVersion(){
   try { if (NATIVE && typeof Android.appVersion === "function") return Promise.resolve(Android.appVersion()).then(v => String(v || ""), () => ""); } catch (e) {}
   return Promise.resolve("");
 }
-// the newest release, or with test set the newest test build, which keeps its version in its title
+// the newest test build sits on a branch of its own, and the message on that commit is its version
+async function fetchTest(headers, signal){
+  const api = "https://api.github.com/repos/" + REPO, opt = { headers, signal, cache: "no-store" };
+  const get = async url => {
+    const r = await fetch(url, opt);
+    // no such branch yet
+    if (r.status === 404 || r.status === 422) return null;
+    if (!r.ok) {
+      const e = new Error("http " + r.status);
+      if ((r.status === 403 || r.status === 429) && r.headers.get("x-ratelimit-remaining") === "0") e.until = +r.headers.get("x-ratelimit-reset") * 1000;
+      throw e;
+    }
+    return r.json();
+  };
+  const head = await get(api + "/commits/builds");
+  if (!head) return { none: true };
+  const tag = String((head.commit && head.commit.message) || "").trim();
+  if (!verParts(tag)) throw new Error("bad tag");
+  const assets = ["KlickDock.apk", "SHA256SUMS-android.txt"].map(name => ({ name, url: "https://raw.githubusercontent.com/" + REPO + "/" + head.sha + "/" + name }));
+  return { tag, version: tag.replace(/^v/i, ""), page: "https://github.com/" + REPO + "/tree/builds", assets };
+}
+// the newest release, or with test set the newest test build
 async function fetchLatest(test){
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 9000);
   try {
     const headers = { Accept: "application/vnd.github+json" };
-    const r = await fetch("https://api.github.com/repos/" + REPO + "/releases/" + (test ? "tags/latest-test" : "latest"), { headers, signal: ctl.signal, cache: "no-store" });
+    if (test) return await fetchTest(headers, ctl.signal);
+    const r = await fetch("https://api.github.com/repos/" + REPO + "/releases/latest", { headers, signal: ctl.signal, cache: "no-store" });
     if (r.status === 404) return { none: true };
     if (!r.ok) throw new Error("http " + r.status);
-    const j = await r.json(), tag = String((test ? j.name : j.tag_name) || "");
+    const j = await r.json(), tag = String(j.tag_name || "");
     if (!verParts(tag)) throw new Error("bad tag");
     const page = String(j.html_url || "").startsWith("https://github.com/") ? String(j.html_url) : RELEASES_PAGE;
     const assets = (Array.isArray(j.assets) ? j.assets : []).map(a => ({ name: String(a.name || ""), url: String(a.browser_download_url || "") })).filter(a => a.url.startsWith("https://github.com/") || a.url.startsWith("https://api.github.com/"));
