@@ -6,7 +6,9 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -15,9 +17,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.webkit.WebViewCompat
 import java.io.File
@@ -115,7 +119,7 @@ object DevTools {
         Model("s9fe", "Samsung Galaxy Tab S9 FE", 1440, 2304, 249, 823, false),
         Model("s9", "Samsung Galaxy Tab S9", 1600, 2560, 274, 800, false),
         Model("s11u", "Samsung Galaxy Tab S11 Ultra", 1848, 2960, 239, 924, false),
-        Model("fold", "Pixel 10 Pro Fold (open)", 2076, 2152, 374, 692, false),
+        Model("fold", "Google Pixel 10 Pro Fold (open)", 2076, 2152, 374, 692, false),
         Model("m10", "Lenovo Tab M10 Plus 3rd Gen", 1200, 2000, 220, 800, false),
         Model("air", "OPPO Pad Air", 1200, 2000, 225, 800, false),
         Model("hp9", "Honor Pad 9", 1600, 2560, 249, 800, false),
@@ -134,8 +138,8 @@ object DevTools {
     /** Only a tablet has room to draw another screen inside its own. */
     private fun onTablet(): Boolean = Resources.getSystem().displayMetrics.let { min(it.widthPixels, it.heightPixels) / it.density >= 600 }
 
-    /** The strip kept clear for the list of screens, in pixels. */
-    private fun listRoom(): Int = (150 * Resources.getSystem().displayMetrics.density).toInt()
+    /** The strip kept clear for the rail of screens, in pixels. */
+    private fun railRoom(): Int = (64 * Resources.getSystem().displayMetrics.density).toInt()
 
     /**
      * Pixels for each dp of the screen being tried. The same whichever way the tablet is held.
@@ -152,9 +156,10 @@ object DevTools {
             val ppi = real.xdpi.let { if (it > 100f && it < 700f) it else real.densityDpi.toFloat() }
             return min(m.wide.toFloat() / m.ppi * ppi / m.short, short * 0.93f / m.long)
         }
-        val room = listRoom()
-        val sideways = min((long - 2 * room) / m.long, short * 0.93f / m.short)
-        val upright = min(short / m.short, (long * 0.93f - room) / m.long)
+        // held wide the rail lies along the top, so no width is lost. Upright it is down the side, with the same strip on the other so the screen stays in the middle
+        val room = railRoom()
+        val sideways = min(long * 0.98f / m.long, (short * 0.9f - room) / m.short)
+        val upright = min((short - 2 * room) / m.short, long * 0.93f / m.long)
         return min(sideways, upright)
     }
 
@@ -190,12 +195,24 @@ object DevTools {
         return Rect(at[0], at[1], at[0] + root.width, at[1] + root.height)
     }
 
-    /** Keeps the screen inside the box, with black around it. It sits on the bottom edge, where the pop-up windows come from. */
+    /** Which list is out beside the rail: "phone", "tablet" or nothing. */
+    private var listOpen = ""
+
+    /** Keeps the screen inside the box on a soft backdrop. It sits on the bottom edge, where the pop-up windows come from. */
     fun box(act: Activity, root: View) {
         val (wide, high) = boxOf(act, layout(act)) ?: return
         val holder = root.parent as? ViewGroup ?: return
         if (holder.width == 0) return
-        holder.setBackgroundColor(Color.BLACK)
+        holder.setBackgroundColor(if (prefs(act).getBoolean("dark", true)) 0xFF262E3F.toInt() else 0xFFCFC9BB.toInt())
+        val round = 18 * Resources.getSystem().displayMetrics.density
+        if (!root.clipToOutline) {
+            root.outlineProvider = object : ViewOutlineProvider() {
+                // only the top corners show, the bottom ones are pushed off the edge
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height + round.toInt(), round) }
+            }
+            root.clipToOutline = true
+            root.elevation = round / 2
+        }
         val w = min(holder.width, wide)
         // shorter than the box, as with the keyboard up, it takes what there is
         val h = if (holder.height > high) high else ViewGroup.LayoutParams.MATCH_PARENT
@@ -205,75 +222,110 @@ object DevTools {
             lp.width = w; lp.height = h; lp.gravity = g
             root.post { root.layoutParams = lp }
         }
-        modelList(act, holder, wide, high)
+        rail(act, holder)
     }
 
-    /** The screens to pick from, in the black beside the box, or above it when the tablet is upright. */
-    private fun modelList(act: Activity, holder: ViewGroup, wide: Int, high: Int) {
+    /** A thin rail with a button for phones and one for tablets, down the left, or along the top for a tablet held wide. Their list comes out from it. */
+    private fun rail(act: Activity, holder: ViewGroup) {
         val real = Resources.getSystem().displayMetrics
-        val across = real.widthPixels > real.heightPixels
-        val w = if (across) (holder.width - wide) / 2 else holder.width
-        val h = if (across) holder.height else holder.height - high
-        val tag = "kd-models $w $h"
-        val old = (0 until holder.childCount).map { holder.getChildAt(it) }.firstOrNull { (it.tag as? String)?.startsWith("kd-models") == true }
-        // the keyboard leaves no room above the box, the list comes back when it goes
-        if (old?.tag == tag || w <= 0 || h <= 0) return
+        val tag = "kd-rail ${holder.width} ${holder.height} $listOpen"
+        val old = (0 until holder.childCount).map { holder.getChildAt(it) }.firstOrNull { (it.tag as? String)?.startsWith("kd-rail") == true }
+        if (old?.tag == tag) return
         // sizes here are the tablet's own, not those of the screen being tried
         fun px(n: Int) = (n * real.density).toInt()
+        val gold = 0xFFFFB224.toInt()
         val want = layout(act)
         val now = model(act, want)
+        val flat = want == "tablet" && real.widthPixels > real.heightPixels
         fun words(t: String, size: Int, colour: Int) = TextView(act).also {
             it.text = t; it.setTextColor(colour); it.includeFontPadding = false
             it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size * real.density)
         }
-        fun row(name: String, size: String, on: Boolean, pick: () -> Unit): View {
-            val r = LinearLayout(act)
-            r.orientation = LinearLayout.VERTICAL
-            r.setPadding(px(10), px(6), px(8), px(6))
-            r.background = android.graphics.drawable.GradientDrawable().also {
-                it.cornerRadius = px(10).toFloat()
-                it.setColor(if (on) 0x33FFB224 else 0x14FFFFFF)
-                if (on) it.setStroke(px(1), 0xFFFFB224.toInt())
-            }
-            r.addView(words(name, 13, if (on) 0xFFFFB224.toInt() else Color.WHITE))
-            if (size.isNotEmpty()) r.addView(words(size, 11, 0x99FFFFFF.toInt()))
-            r.setOnClickListener { if (!on) pick() }
-            r.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = px(4) }
-            return r
+        fun shape(fill: Int, corner: Int, edge: Int = 0) = GradientDrawable().also {
+            it.cornerRadius = px(corner).toFloat()
+            it.setColor(fill)
+            if (edge != 0) it.setStroke(px(2), edge)
         }
-        fun column(phones: Boolean) = LinearLayout(act).also { col ->
-            col.orientation = LinearLayout.VERTICAL
-            val head = words(if (phones) "PHONES" else "TABLETS", 11, 0x99FFFFFF.toInt())
-            head.setPadding(px(4), px(8), 0, px(2))
-            col.addView(head)
-            MODELS.filter { it.phone == phones }.forEach { m ->
-                col.addView(row(m.name, "${m.wide} × ${m.high} · ${m.ppi} ppi", m.id == now.id && m.phone == now.phone) {
-                    val kind = if (m.phone) "phone" else "tablet"
-                    prefs(act).edit().putString("forcemodel-$kind", m.id).commit()
-                    setLayout(act, kind)
-                    restart(act)
-                })
-            }
+
+        val bar = LinearLayout(act)
+        bar.orientation = if (flat) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        bar.gravity = if (flat) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
+        bar.background = shape(0xFF1B202B.toInt(), 14)
+        if (flat) bar.setPadding(px(8), 0, px(8), 0) else bar.setPadding(0, px(8), 0, px(8))
+        bar.isClickable = true
+        fun slot() = if (flat) LinearLayout.LayoutParams(px(44), px(38)) else LinearLayout.LayoutParams(px(38), px(44))
+        fun button(kind: String, inner: View, iw: Int, ih: Int) {
+            val on = if (listOpen.isEmpty()) want == kind else listOpen == kind
+            val b = FrameLayout(act)
+            b.background = shape(if (on) gold else 0x14FFFFFF, 10)
+            b.addView(inner, FrameLayout.LayoutParams(px(iw), px(ih), Gravity.CENTER))
+            b.contentDescription = if (kind == "phone") "Phones" else "Tablets"
+            b.setOnClickListener { listOpen = if (listOpen == kind) "" else kind; rail(act, holder) }
+            bar.addView(b, slot().also { if (flat) { it.rightMargin = px(8) } else { it.bottomMargin = px(8) } })
         }
+        fun outline(kind: String) = View(act).also {
+            val on = if (listOpen.isEmpty()) want == kind else listOpen == kind
+            it.background = shape(0, 3, if (on) 0xFF15120A.toInt() else Color.WHITE)
+        }
+        button("phone", outline("phone"), 14, 26)
+        button("tablet", outline("tablet"), 22, 28)
+        bar.addView(View(act), if (flat) LinearLayout.LayoutParams(0, 1, 1f) else LinearLayout.LayoutParams(1, 0, 1f))
+        val back = words("✕", 18, Color.WHITE)
+        back.gravity = Gravity.CENTER
+        back.contentDescription = "Real screen"
+        back.setOnClickListener { listOpen = ""; setLayout(act, ""); restart(act) }
+        bar.addView(back, slot())
+
         val all = LinearLayout(act)
-        all.orientation = if (across) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        all.setPadding(px(8), px(8), px(8), px(8))
-        fun part() = LinearLayout.LayoutParams(if (across) ViewGroup.LayoutParams.MATCH_PARENT else 0, ViewGroup.LayoutParams.WRAP_CONTENT, if (across) 0f else 1f).also { if (!across) it.rightMargin = px(8) }
-        all.addView(column(true), part())
-        all.addView(column(false), part())
-        val last = LinearLayout(act)
-        last.orientation = LinearLayout.VERTICAL
-        last.setPadding(0, px(if (across) 8 else 28), 0, 0)
-        last.addView(row("Real screen", "", false) { setLayout(act, ""); restart(act) })
-        all.addView(last, part())
-        val list = android.widget.ScrollView(act)
-        list.tag = tag
-        list.addView(all)
-        val lp = FrameLayout.LayoutParams(if (across) min(w, px(220)) else w, h, Gravity.TOP or Gravity.START)
+        if (flat) all.orientation = LinearLayout.VERTICAL
+        all.addView(bar, if (flat) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(52)) else LinearLayout.LayoutParams(px(52), ViewGroup.LayoutParams.MATCH_PARENT))
+        if (listOpen.isNotEmpty()) {
+            val col = LinearLayout(act)
+            col.orientation = LinearLayout.VERTICAL
+            col.setPadding(px(8), px(4), px(8), px(8))
+            // by make, in the order each make first turns up
+            MODELS.filter { it.phone == (listOpen == "phone") }.groupBy { it.name.substringBefore(' ') }.forEach { (make, models) ->
+                val head = words(make, 11, gold)
+                head.setPadding(px(4), px(10), 0, px(2))
+                col.addView(head)
+                models.forEach { m ->
+                    val on = m.id == now.id && m.phone == now.phone
+                    val r = LinearLayout(act)
+                    r.orientation = LinearLayout.VERTICAL
+                    r.setPadding(px(10), px(7), px(8), px(7))
+                    r.background = shape(if (on) 0x33FFB224 else 0, 10, if (on) gold else 0)
+                    r.addView(words(m.name.removePrefix("$make "), 13, if (on) gold else Color.WHITE))
+                    r.addView(words("${m.wide} × ${m.high} · ${m.ppi} ppi", 11, 0x99FFFFFF.toInt()).also { it.setPadding(0, px(3), 0, 0) })
+                    r.setOnClickListener {
+                        val kind = if (m.phone) "phone" else "tablet"
+                        listOpen = ""
+                        if (on) rail(act, holder) else {
+                            prefs(act).edit().putString("forcemodel-$kind", m.id).commit()
+                            setLayout(act, kind)
+                            restart(act)
+                        }
+                    }
+                    col.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = px(2) })
+                }
+            }
+            val list = ScrollView(act)
+            list.background = shape(0xFF1B202B.toInt(), 14)
+            list.clipToOutline = true
+            list.isClickable = true
+            list.addView(col)
+            all.addView(list, if (flat) LinearLayout.LayoutParams(px(216), 0, 1f).also { it.topMargin = px(6) }
+                else LinearLayout.LayoutParams(px(216), ViewGroup.LayoutParams.MATCH_PARENT).also { it.leftMargin = px(6) })
+        }
+        all.tag = tag
+        // above the screen being tried, which the open list may cover part of
+        all.elevation = px(16).toFloat()
+        all.outlineProvider = null
+        val lp = FrameLayout.LayoutParams(if (flat) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP or Gravity.START)
+        lp.setMargins(px(6), px(if (flat) 6 else 8), if (flat) px(6) else 0, px(8))
         holder.post {
-            // whatever list is there goes, so two changes in a row can't leave two of them
-            (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-models") == true }.forEach { holder.removeView(it) }
-            holder.addView(list, lp)
+            // whatever rail is there goes, so two changes in a row can't leave two of them
+            (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-rail") == true }.forEach { holder.removeView(it) }
+            holder.addView(all, lp)
         }
     }
 

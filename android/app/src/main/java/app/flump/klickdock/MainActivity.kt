@@ -544,6 +544,7 @@ class MainActivity : Activity() {
         paintBehind(c)
         web.setBackgroundColor(c)
         browser.setLight(!dark)
+        if (::root.isInitialized) DevTools.box(this, root)
     }
 
     private var privBars = false
