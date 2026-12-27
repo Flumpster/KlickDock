@@ -5,5 +5,7 @@
   if(t==="light"||t==="dark") d.setAttribute("data-theme",t);
   // set when the app has only reloaded itself, which needs no launch animation
   window.__quick=!!(window.Android&&Android.quickStart&&Android.quickStart());
+  // the same when an update has just reopened the app
+  if(window.Android&&Android.justUpdated&&Android.justUpdated()) window.__quick=true;
   if(!window.__quick&&j&&s.splash!=="off"&&!(s.splashUntil&&Date.now()<s.splashUntil)&&(s.introDone||(j.links&&j.links.length))){d.classList.add("pre");setTimeout(function(){d.classList.remove("pre")},2500);}
 }catch(e){}})();

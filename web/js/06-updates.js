@@ -54,87 +54,109 @@ async function fetchLatest(test){
 const hasApk = rel => rel.assets.some(a => /\.apk$/i.test(a.name));
 const canSelfUpdate = () => !!(NATIVE && typeof Android.updateStart === "function" && typeof Android.updateStatus === "function");
 
-// One dialog that is redrawn as the update moves along, so the progress bar fills in place and never jumps.
-let updM = null;
+// An update is shown in one place from start to finish: inside About, or in the one box that asked about it.
+const UPD_BODY = '<p id="uText" class="muted" style="margin:6px 0 8px"></p><div class="pgrow" id="uBarRow"><div class="bar" id="uBar"><i></i></div></div>';
+let updM = null, updBusy = () => false;
+function updBar(row, pct){
+  const bar = row.firstElementChild;
+  row.hidden = pct == null;
+  bar.classList.toggle("ind", pct != null && pct < 0);
+  bar.firstElementChild.style.width = pct != null && pct >= 0 ? Math.min(100, pct) + "%" : "";
+}
 function updView(o){
-  if (!updM || updM.closed) {
-    updM = modal({ title: "", sticky: true, focus: false, body: '<p id="uText" class="muted" style="margin:6px 0 8px"></p><div class="pgrow" id="uBarRow"><div class="bar" id="uBar"><i></i></div></div>', actions: [] });
-  }
+  if (!updM || updM.closed) updM = modal({ title: "", sticky: true, focus: false, body: UPD_BODY, actions: [] });
   const m = updM;
   m.el.querySelector("h2").textContent = o.title;
   m.body.querySelector("#uText").textContent = o.text;
-  const row = m.body.querySelector("#uBarRow"), bar = m.body.querySelector("#uBar");
-  row.hidden = o.pct == null;
-  bar.classList.toggle("ind", o.pct != null && o.pct < 0);
-  bar.firstElementChild.style.width = o.pct != null && o.pct >= 0 ? Math.min(100, o.pct) + "%" : "";
-  const sig = JSON.stringify([o.ok, o.no]);
-  if (m._sig !== sig) {
-    m._sig = sig;
-    const acts = [];
-    if (o.no && o.no !== "Close") acts.push({ label: o.no, keep: true, fn: () => { if (o.onNo) o.onNo(); } });
-    if (o.ok) acts.push({ label: o.ok, cls: "pri", keep: true, fn: () => { if (o.onOk) o.onOk(); } });
-    m.setActions(acts);
-  }
+  updBar(m.body.querySelector("#uBarRow"), o.pct);
+  const sig = JSON.stringify(o.ok || "");
+  if (m._sig !== sig) { m._sig = sig; m.setActions(o.ok ? [{ label: o.ok, cls: "pri", keep: true, fn: () => { if (m._o.onOk) m._o.onOk(); } }] : []); }
   m._o = o;
-  // the cross does what this view's Close would have, so an install carrying on doesn't bring the window back
+  // the cross stops it, so an install carrying on doesn't bring the box back
   m.el.querySelector("[data-x]").onclick = () => { const cur = m._o; if (cur.onNo) cur.onNo(); else m.close(); };
-  // the buttons call whichever handlers belong to the latest view
-  [...m.foot.children].forEach((b, i) => { const isOk = o.ok && i === m.foot.children.length - 1; b.onclick = () => { const cur = m._o; if (isOk) { if (cur.onOk) cur.onOk(); } else if (cur.onNo) cur.onNo(); }; });
+}
+// the same, drawn where About keeps its update line
+function updInline(box, o){
+  if (!box.classList.contains("upd-in")) { box.classList.add("upd-in"); box.innerHTML = '<span id="uText"></span><div class="pgrow" id="uBarRow"><div class="bar" id="uBar"><i></i></div></div><div class="aboutBtns"><button class="btn sm pri" id="uOk"></button></div>'; }
+  box.querySelector("#uText").textContent = o.text;
+  updBar(box.querySelector("#uBarRow"), o.pct);
+  const b = box.querySelector("#uOk");
+  b.parentNode.hidden = !o.ok; b.textContent = o.ok || ""; b.onclick = () => { if (o.onOk) o.onOk(); };
 }
 function updHide(){ if (updM && !updM.closed) updM.close(); updM = null; }
-async function runUpdate(rel){
+async function runUpdate(rel, box){
   const file = rel.assets.find(a => /\.apk$/i.test(a.name));
   if (!canSelfUpdate()) { openExternal(rel.page); return; }
   if (!file) { updHide(); modal({ title: "Not ready yet", body: '<p class="muted" style="margin:6px 0 8px">' + esc("The Android file for version " + rel.version + " isn’t on the release yet. Try again in a few minutes.") + '</p>', actions: [{ label: "OK", cls: "pri" }] }); return; }
   const sums = rel.assets.find(a => a.name.toLowerCase() === "sha256sums-android.txt");
-  const mb = n => (n / 1048576).toFixed(1) + " MB";
   const status = async () => { const r = await Promise.resolve(Android.updateStatus()); return typeof r === "string" ? JSON.parse(r) : r; };
-  const fail = msg => view({ title: "Update failed", text: msg, ok: "Try again", no: "Close", onOk: start, onNo: hide });
-  const ready = () => view({ title: "Ready to install", text: "Version " + rel.version + " has been downloaded and checked.", ok: "Install now", no: "Later", onOk: install, onNo: hide });
-  // Close really closes: the loops below stop, so the box does not come back by itself
-  let dead = false;
-  const view = o => { if (!dead) updView(o); };
-  const hide = () => { dead = true; updHide(); };
+  const allowed = async () => { try { return typeof Android.updateAllowed !== "function" || !!(await Promise.resolve(Android.updateAllowed())); } catch (e) { return true; } };
+  const title = "Updating to " + rel.version;
   const cancel = () => { try { Android.updateCancel(); } catch (e) {} };
-  // One bar for the whole update, from nothing to full. The download takes the first part, then installing carries on
-  // from where it stopped. It never goes back and never turns into a scanning bar.
-  let shown = 0;
-  const go = (o, pct) => { shown = Math.max(shown, Math.min(100, pct)); view({ ...o, pct: shown }); };
+  // Close really closes: the loops below stop, so nothing comes back by itself
+  let dead = false;
+  const hide = () => { dead = true; updBusy = () => false; updHide(); };
+  const stop = () => { cancel(); hide(); };
+  // closing About is the same as pressing the cross
+  const gone = () => { if (!dead && box && !box.isConnected) stop(); return dead; };
+  const view = o => { if (gone()) return; o = { title, onNo: stop, ...o }; if (box) updInline(box, o); else updView(o); };
+  updBusy = () => !dead && !(box ? !box.isConnected : updM && updM.closed);
+  const fail = msg => view({ text: msg, ok: "Try again", onOk: start });
+  const ready = () => view({ text: "Version " + rel.version + " is downloaded.", ok: "Install now", onOk: install });
+  // One bar for the whole update, from nothing to full. It never goes back and never turns into a scanning bar.
+  let shown = 0, began = 0;
+  const busy = "KlickDock will restart by itself.";   // one line from start to finish, so nothing flickers past
+  const go = (text, pct) => { shown = Math.max(shown, Math.min(100, pct)); view({ text, pct: shown }); };
   async function start(){
     if (!sums) { fail("This release has no fingerprint file for the download yet, so it can’t be checked. Try again in a few minutes."); return; }
     dead = false;
     shown = 0;
-    go({ title: "Downloading update", text: "Starting…", no: "Cancel", onNo: cancel }, 0);
+    began = now();
+    go(busy, 0);
     try { await Promise.resolve(Android.updateStart(file.url, sums.url, file.name)); } catch (e) { fail(String(e && e.message || e)); return; }
     for (;;) {
       await sleep(250);
-      if (dead) return;
+      if (gone()) return;
       let s;
       try { s = await status(); } catch (e) { fail("The update stopped unexpectedly."); return; }
-      if (s.phase === "downloading") go({ title: "Downloading update", text: s.total ? mb(s.received) + " of " + mb(s.total) : mb(s.received), no: "Cancel", onNo: cancel }, s.total ? s.received / s.total * 88 : 88 * (1 - Math.exp(-s.received / 2e7)));   // the download is the first 88 percent
-      else if (s.phase === "done") { go({ title: "Installing update", text: "Checked. Handing it to Android…", no: "Close", onNo: hide }, 90); install(); return; }   // the download passed its check, so go straight to installing
+      if (s.phase === "downloading") go(busy, s.total ? s.received / s.total * 88 : 88 * (1 - Math.exp(-s.received / 2e7)));   // the download is the first 88 percent
+      else if (s.phase === "done") { go(busy, 90); await sleep(Math.max(0, 1500 - (now() - began))); install(); return; }   // checked, so install. A small download is over in a blink, so the bar is given a moment to be seen
       else if (s.phase === "idle") { hide(); return; }   // cancelled
       else { fail(s.error || "The download didn’t work."); return; }
     }
   }
+  // the first time, Android has to be told KlickDock may install. It carries on by itself once that is switched on
+  function askAllow(){
+    view({ text: "Allow KlickDock to install updates. It carries on when you come back.", ok: "Allow", onOk: async () => {
+      try { await Promise.resolve(Android.updateInstall()); } catch (e) {}   // opens Android's switch
+    } });
+    if (askAllow.waiting) return;
+    askAllow.waiting = true;
+    (async () => {
+      while (!gone() && !(await allowed())) await sleep(500);
+      askAllow.waiting = false;
+      if (!dead) install();
+    })();
+  }
   async function install(){
-    dead = false;
+    if (gone()) return;
+    if (!(await allowed())) { askAllow(); return; }
     let r;
     try { r = String(await Promise.resolve(Android.updateInstall())); } catch (e) { r = "error:" + e; }
-    if (r === "permission") view({ title: "One more step", text: "Android needs your OK first. Switch on “Allow from this source” in the screen that opened, then come back and tap Install now.", ok: "Install now", no: "Close", onOk: install, onNo: hide });
+    if (r === "permission") askAllow();
     else if (r.startsWith("error")) fail(r.slice(6) || "The update couldn’t be installed.");
     else if (r === "none") ready();
     else {
-      go({ title: "Installing update", text: "Waiting for Android…", no: "Close", onNo: hide }, 92);
+      go(busy, 92);
       for (let i = 0; i < 2400; i++) {   // up to 10 minutes; Android replaces and restarts the app when the install finishes
         await sleep(250);
-        if (dead) return;
+        if (gone()) return;
         let s; try { s = await status(); } catch (e) { return; }
-        if (s.phase === "prompt") go({ title: "Installing update", text: "Follow the Android screen to finish installing.", no: "Close", onNo: hide }, shown);
+        if (s.phase === "prompt") go("Follow the Android screen to finish.", shown);
         else if (s.phase === "done") { ready(); return; }   // the install screen was cancelled
         else if (s.phase === "error") { fail(s.error || "Android couldn’t install the update."); return; }
-        else if (s.phase === "installed") { go({ title: "Updated", text: "The new version is installed.", no: "Close", onNo: hide }, 100); return; }
-        else go({ title: "Installing update", text: "Waiting for Android…", no: "Close", onNo: hide }, shown + 0.15);   // creeps on slowly so it never looks stuck
+        else if (s.phase === "installed") { go(busy, 100); return; }
+        else go(busy, shown + 0.15);   // creeps on slowly so it never looks stuck
       }
     }
   }
@@ -173,7 +195,7 @@ function aboutSection(box){
   box.querySelector("#abCredits").onclick = showCredits;
   box.querySelector("#abWho").onclick = () => openExternal("https://flumpster.github.io/");
   const msg = box.querySelector("#verMsg"), chk = box.querySelector("#verCheck"), get = box.querySelector("#verGet");
-  get.onclick = () => { if (latestRel) runUpdate(latestRel); };
+  get.onclick = () => { if (latestRel) runUpdate(latestRel, box.querySelector(".aboutUpd")); };
   const when = box.querySelector("#abWhen");
   dvBind(box);
   box.querySelector("#aboutTour").onclick = () => { closeTopModal(); startIntro(); };
@@ -224,14 +246,15 @@ async function atStart(attempt){
   try { const l = JSON.parse(lsGet(LATER, "{}")); if (l.v === rel.version && now() - l.t < 864e5) return; } catch (e) {}
   for (let k = 0; modals.length && k < 120; k++) await sleep(1000);   // wait for any open box (like the copied link offer) to close
   if (modals.length) return;
+  if (updBusy()) return;
   nat("hideBrowser");   // the box lives in the library, so a browser covering it steps aside (its tabs stay)
   // only tapping Later snoozes it, so a box that gets closed by something else doesn't hide the update
-  const ans = await new Promise(res => modal({ title: "Update available", body: '<p class="muted" style="margin:6px 0 8px">' + esc("Version " + rel.version + " is ready. You have " + appVersion + ". Download it now?") + '</p>', cancelValue: false, onClose: v => res(v),
-    actions: [{ label: "Later", value: "later" }, { label: "Download", cls: "pri", value: true }] }));
-  if (ans === true) runUpdate(rel); else if (ans === "later") lsSet(LATER, JSON.stringify({ v: rel.version, t: now() }));
+  // pressing Download turns this same box into the progress bar
+  modal({ title: "Update available", sticky: true, body: '<p class="muted" style="margin:6px 0 8px">' + esc("Version " + rel.version + " is ready. You have " + appVersion + ". Download it now?") + '</p>',
+    actions: [{ label: "Later", fn: () => lsSet(LATER, JSON.stringify({ v: rel.version, t: now() })) }, { label: "Download", cls: "pri", keep: true, fn: m => { m.body.innerHTML = UPD_BODY; m.setActions([]); m._sig = undefined; updM = m; runUpdate(rel); } }] });
 }
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) hiddenAt = now();
-  else { const wait = dvOn() ? 6e4 : 36e5; if (hiddenAt && now() - hiddenAt > wait && now() - lastUpdCheck > wait && !(updM && !updM.closed)) atStart(); }
+  else { const wait = dvOn() ? 6e4 : 36e5; if (hiddenAt && now() - hiddenAt > wait && now() - lastUpdCheck > wait && !updBusy()) atStart(); }
 });

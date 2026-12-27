@@ -148,10 +148,6 @@ class Updater(private val act: Activity) {
             phase = "error"
             return
         }
-        // Android 13 and later: ask now for the right to post "tap to open it again", so it is allowed when the update finishes
-        if (Build.VERSION.SDK_INT >= 33 && act.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            act.runOnUiThread { act.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 4345) }
-        }
         synchronized(this) {
             if (phase == "downloading" || phase == "installing") return
             phase = "downloading"

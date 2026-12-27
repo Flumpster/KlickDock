@@ -17,6 +17,8 @@ import android.os.Build
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        // the next start goes straight to the library, with no launch animation
+        ctx.getSharedPreferences("kd_native", 0).edit().putLong("updatedAt", System.currentTimeMillis()).commit()
         val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         try {
             // works when Android allows it, otherwise the notification below is the way back in

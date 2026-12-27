@@ -508,6 +508,9 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 .aboutUpd { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
 .aboutUpd > span { font-size: 14px; line-height: 20px; min-height: 40px; color: var(--muted); }
 .aboutBtns { display: flex; gap: 8px; flex: none; }
+.aboutBtns[hidden] { display: none; }
+.aboutUpd.upd-in .pgrow { margin: 0 0 6px; }
+.aboutUpd.upd-in .pgrow[hidden] { display: none; }
 .aboutBtns .ab-when { align-self: center; margin-left: 4px; font-size: 13px; color: var(--muted); }
 .aboutHead svg { width: 56px; height: 56px; border-radius: 14px; flex: none; }
 .aboutHead b { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }

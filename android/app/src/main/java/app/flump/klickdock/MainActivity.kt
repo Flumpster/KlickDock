@@ -1627,5 +1627,19 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun updateInstall(): String = updater.install()
+
+        /** Whether Android already lets KlickDock install, so the page can wait for it and carry on by itself. */
+        @JavascriptInterface
+        fun updateAllowed(): Boolean = Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
+
+        /** True once, for a start that comes right after an update. */
+        @JavascriptInterface
+        fun justUpdated(): Boolean {
+            val p = getSharedPreferences("kd_native", 0)
+            val at = p.getLong("updatedAt", 0L)
+            if (at == 0L) return false
+            p.edit().remove("updatedAt").apply()
+            return System.currentTimeMillis() - at < 600_000L
+        }
     }
 }
