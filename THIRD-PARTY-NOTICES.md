@@ -28,7 +28,7 @@ Phosphor Icons, copyright Phosphor Icons, MIT License. https://github.com/phosph
 
 Flat Color Icons, copyright Icons8, MIT License. https://github.com/icons8/flat-color-icons
 
-## Fonts in the picture editor
+## Fonts
 
-Fredoka, Pacifico and Anton, copyright their project authors, SIL Open Font License 1.1.
+Fredoka, Pacifico, Anton and Playfair Display, copyright their project authors, SIL Open Font License 1.1.
 https://github.com/google/fonts

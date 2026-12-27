@@ -6,9 +6,9 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -332,7 +333,7 @@ object DevTools {
         private fun spot(i: Int): Float =
             if (tablet) width / dp / 2 + (i - 1) * 100f else floatArrayOf(118f, 205.5f, 292f)[i] * (width / dp) / 411f
 
-        private val ink = if (dark) 0xFFE9EAEE.toInt() else 0xFF2B2E36.toInt()
+        private var ink = if (dark) 0xFFE9EAEE.toInt() else 0xFF2B2E36.toInt()
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val path = Path()
         private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -380,6 +381,22 @@ object DevTools {
             val now = if (ev.actionMasked == MotionEvent.ACTION_HOVER_EXIT) -1 else at(ev.x, ev.y)
             if (now != over) { over = now; invalidate() }
             return true
+        }
+
+        /** The wallpaper over these, which has to redraw the buttons whenever they change. */
+        var covered: View? = null
+
+        override fun invalidate() {
+            super.invalidate()
+            covered?.invalidate()
+        }
+
+        /** The buttons in white, straight onto a wallpaper. */
+        fun buttonsOver(c: Canvas) {
+            val was = ink
+            ink = 0xFFFFFFFF.toInt()
+            buttons(c, width / dp)
+            ink = was
         }
 
         override fun onDraw(c: Canvas) {
@@ -482,6 +499,15 @@ object DevTools {
         return true
     }
 
+    /** Leaving the app from a pretend screen lands on its home screen. False when there is no pretend screen to do it on. */
+    fun goHome(act: Activity): Boolean {
+        if (!fakeScreen(act)) return false
+        val holder = act.findViewById<ViewGroup>(android.R.id.content) ?: return false
+        val bars = (0 until holder.childCount).map { holder.getChildAt(it) }.filterIsInstance<PhoneBars>().firstOrNull() ?: return false
+        away(bars, 1)
+        return true
+    }
+
     private fun dismissAway() {
         val v = awayView ?: return
         awayView = null
@@ -497,18 +523,46 @@ object DevTools {
             // Recents a second time goes back to the app
             if (what == 2 && shown.recents) { dismissAway(); return }
             if ((what == 2) == shown.recents) return
+            cover(act, bars, holder, what, shown, shown.shot)
+            return
         }
+        if (taking) return
+        taking = true
+        snap(act, bars) { shot ->
+            taking = false
+            if (bars.isAttachedToWindow) cover(act, bars, holder, what, null, shot)
+        }
+    }
+
+    private var taking = false
+
+    /** A picture of the pretend screen as it looks now, less its buttons, or null when Android won't give one. */
+    private fun snap(act: Activity, bars: PhoneBars, done: (Bitmap?) -> Unit) {
+        val wide = bars.width
+        val high = bars.height - (bars.foot * scaleOf(act, layout(act))).toInt()
+        if (Build.VERSION.SDK_INT < 26 || wide <= 0 || high <= 0) { done(null); return }
+        val at = IntArray(2)
+        bars.getLocationInWindow(at)
+        try {
+            val b = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
+            // copied from what is on the glass, so web pages come out as well
+            PixelCopy.request(act.window, Rect(at[0], at[1], at[0] + wide, at[1] + high), b, { r ->
+                done(if (r == PixelCopy.SUCCESS) b else null)
+            }, Handler(Looper.getMainLooper()))
+        } catch (e: Throwable) { done(null) }
+    }
+
+    private fun cover(act: Activity, bars: PhoneBars, holder: ViewGroup, what: Int, shown: AwayScreen?, shot: Bitmap?) {
         val root = act.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) ?: return
-        val shot = shown?.shot ?: try {
-            Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
-        } catch (e: Throwable) { null }
         (act.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0)
         val scale = scaleOf(act, layout(act))
-        val v = AwayScreen(act, scale, what == 2, shot, bars.tablet)
+        // every model keeps a wallpaper of its own
+        val on = model(act, layout(act))
+        val v = AwayScreen(act, scale, what == 2, shot, bars, MODELS.indexOf(on))
+        bars.covered = v
         val round = (bars.background as? GradientDrawable)?.cornerRadius ?: 0f
         v.outlineProvider = object : ViewOutlineProvider() {
-            // only the top corners, the foot is where the buttons are
-            override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height + round.toInt(), round) }
+            override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, round) }
         }
         v.clipToOutline = true
         v.elevation = root.elevation
@@ -516,15 +570,21 @@ object DevTools {
             val c = holder.getChildAt(it)
             c !== bars && (c.tag as? String)?.startsWith("kd-frame") == true
         } ?: -1
-        holder.addView(v, frame, FrameLayout.LayoutParams(bars.width, bars.height - (bars.foot * scale).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = bars.top })
+        holder.addView(v, frame, FrameLayout.LayoutParams(bars.width, bars.height, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = bars.top })
         if (shown != null) holder.removeView(shown) else { v.alpha = 0f; v.animate().alpha(1f).setDuration(160) }
         awayView = v
     }
 
     /** A wallpaper with the app's icon on it, or recent apps with the app's card in the middle. */
-    private class AwayScreen(c: Context, private val dp: Float, val recents: Boolean, val shot: Bitmap?, tablet: Boolean) : View(c) {
+    private class AwayScreen(c: Context, private val dp: Float, val recents: Boolean, val shot: Bitmap?, private val real: PhoneBars, private val wall: Int) : View(c) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val bar = PhoneBars(c, dp, true, tablet)
+        private val bar = PhoneBars(c, dp, true, real.tablet)
+        /** Very fine grain over the wallpaper, so its dark shades don't step into bands. */
+        private val grain = Paint().also {
+            val dots = java.util.Random(7)
+            val pixels = IntArray(128 * 128) { val n = dots.nextInt(5) - 2; if (n > 0) Color.argb(n, 255, 255, 255) else Color.argb(-n, 0, 0, 0) }
+            it.shader = BitmapShader(Bitmap.createBitmap(pixels, 128, 128, Bitmap.Config.ARGB_8888), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
         private val icon = c.applicationInfo.loadIcon(c.packageManager)
         private val name = c.applicationInfo.loadLabel(c.packageManager).toString()
         /** Where the app can be tapped to bring it back. */
@@ -548,20 +608,26 @@ object DevTools {
         override fun onDraw(c: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
-            paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0xFF1D3B6E.toInt(), 0xFF5B3A7E.toInt(), 0xFFC4677A.toInt()), null, Shader.TileMode.CLAMP)
-            c.drawPaint(paint)
-            paint.shader = null
+            // the icon goes top left, under the status bar, a tablet's a little further in
+            val iconX = (if (real.tablet) 80 else 60) * dp
+            val iconY = (if (real.tablet) 94 else 100) * dp
+            Wallpapers.draw(c, w, h, wall, iconX, iconY, 230 * dp)
+            c.drawRect(0f, 0f, w, h, grain)
             if (recents) { paint.color = 0x80000000.toInt(); c.drawPaint(paint) }
             bar.status(c, w / dp)
             val lit = if (held) 0x40FFFFFF else if (over) 0x22FFFFFF else 0
-            if (recents) cards(c, w, h, lit) else {
-                val y = h * 0.74f
-                target.set(w / 2 - 46 * dp, y - 46 * dp, w / 2 + 46 * dp, y + 58 * dp)
+            if (recents) cards(c, w, h - real.foot * dp, lit) else {
+                val x = iconX
+                val y = iconY
+                target.set(x - 46 * dp, y - 46 * dp, x + 46 * dp, y + 58 * dp)
                 paint.color = lit
                 c.drawRoundRect(target, 22 * dp, 22 * dp, paint)
-                mark(c, w / 2, y - 6 * dp, (if (held) 54 else 60) * dp)
-                text(c, name, w / 2, y + 45 * dp, 13f, Color.WHITE)
+                mark(c, x, y - 6 * dp, (if (held) 54 else 60) * dp)
+                text(c, name, x, y + 45 * dp, 13f, Color.WHITE)
             }
+            c.save()
+            real.buttonsOver(c)
+            c.restore()
         }
 
         private fun cards(c: Canvas, w: Float, h: Float, lit: Int) {
@@ -589,7 +655,7 @@ object DevTools {
                 val cut = min(shot.height, (shot.width * tall / wide).toInt())
                 paint.color = Color.WHITE
                 c.drawBitmap(shot, Rect(0, 0, shot.width, cut), target, paint)
-            }
+            } else stock(c, target)
             paint.color = lit
             c.drawRect(target, paint)
             c.restore()
@@ -597,8 +663,33 @@ object DevTools {
             text(c, name, w / 2, top + tall + 26 * dp, 13f, Color.WHITE)
         }
 
+        /** A plain stand-in screen, a search bar over rows of cards. */
+        private fun stock(c: Canvas, r: RectF) {
+            val gap = r.width() * 0.04f
+            val round = 8 * dp
+            paint.color = 0xFF232833.toInt()
+            c.drawRoundRect(RectF(r.left + gap, r.top + r.height() * 0.1f, r.right - gap, r.top + r.height() * 0.17f), round, round, paint)
+            val across = if (r.width() > r.height()) 4 else 2
+            val wide = (r.width() - gap * (across + 1)) / across
+            val tall = wide * 0.8f
+            var y = r.top + r.height() * 0.22f
+            var n = 0
+            while (y < r.bottom) {
+                for (i in 0 until across) {
+                    val x = r.left + gap + i * (wide + gap)
+                    paint.color = 0xFF1B202B.toInt()
+                    c.drawRoundRect(RectF(x, y, x + wide, y + tall), round, round, paint)
+                    paint.color = intArrayOf(0xFF2E7D5B.toInt(), 0xFF4A5A9C.toInt(), 0xFF8A4F7D.toInt(), 0xFF9C6B30.toInt())[n++ % 4]
+                    c.drawRoundRect(RectF(x, y, x + wide, y + tall * 0.6f), round, round, paint)
+                }
+                y += tall + gap
+            }
+        }
+
         @Suppress("ClickableViewAccessibility")
         override fun onTouchEvent(ev: MotionEvent): Boolean {
+            // the buttons underneath answer for their own strip
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN && ev.y >= height - real.foot * dp) return false
             val on = target.contains(ev.x, ev.y)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> held = on
@@ -617,6 +708,7 @@ object DevTools {
         }
 
         override fun onHoverEvent(ev: MotionEvent): Boolean {
+            if (ev.actionMasked != MotionEvent.ACTION_HOVER_EXIT && ev.y >= height - real.foot * dp) return false
             val on = ev.actionMasked != MotionEvent.ACTION_HOVER_EXIT && target.contains(ev.x, ev.y)
             if (on != over) { over = on; invalidate() }
             return true
@@ -716,7 +808,8 @@ object DevTools {
     /** A thin rail with a button for phones and one for tablets, down the left, or along the top for a tablet held wide. Their list comes out from it. */
     private fun rail(act: Activity, holder: ViewGroup) {
         val real = Resources.getSystem().displayMetrics
-        val tag = "kd-rail ${holder.width} ${holder.height} $listOpen $specsOpen"
+        val dark = prefs(act).getBoolean("dark", true)
+        val tag = "kd-rail ${holder.width} ${holder.height} $listOpen $specsOpen $dark"
         val old = (0 until holder.childCount).map { holder.getChildAt(it) }.firstOrNull { (it.tag as? String)?.startsWith("kd-rail") == true }
         if (old?.tag == tag) return
         // sizes here are the tablet's own, not those of the screen being tried
@@ -879,12 +972,52 @@ object DevTools {
                 it.setMargins(0, px(if (flat) 64 else 8), px(if (flat) 6 else 64), px(8))
             })
         }
+        // added after the rail so it stays the first one looked at, and left flat so the open list covers it
+        if (want == "phone") nameplate(act, holder, now, dark)?.let { extra.add(it) }
         holder.post {
             // whatever rail is there goes, so two changes in a row can't leave two of them
             (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-rail") == true }.forEach { holder.removeView(it) }
             holder.addView(all, lp)
             extra.forEach { holder.addView(it.first, it.second) }
         }
+    }
+
+    private var faces: Pair<Typeface, Typeface>? = null
+
+    /**
+     * The phone's name in the room left of it, where the list comes out, so the open list hides all of it.
+     * Null when the phone leaves too little room.
+     */
+    private fun nameplate(act: Activity, holder: ViewGroup, m: Model, dark: Boolean): Pair<View, FrameLayout.LayoutParams>? {
+        val d = Resources.getSystem().displayMetrics.density
+        fun px(n: Int) = (n * d).toInt()
+        val scale = scaleOf(act, "phone")
+        val body = bodyOf(m)
+        val across = if (body != null) (m.short + 2 * body.side) * scale else m.short * scale * FRAME_W / HOLE_W
+        // the list starts past the rail, and this takes the same place
+        val wide = min(px(216), ((holder.width - across) / 2f).toInt() - px(72))
+        if (wide < px(110)) return null
+        val (title, small) = faces ?: (Typeface.createFromAsset(act.assets, "fonts/phone-name.ttf") to
+            Typeface.createFromAsset(act.assets, "fonts/phone-make.ttf")).also { faces = it }
+        fun words(t: String, face: Typeface, size: Int, colour: Int, spaced: Float) = TextView(act).also {
+            it.text = t; it.typeface = face; it.setTextColor(colour); it.letterSpacing = spaced
+            it.includeFontPadding = false; it.maxLines = 1; it.gravity = Gravity.CENTER
+            var s = size * d
+            it.paint.textSize = s
+            // a long name is made smaller until it fits on its line
+            while (it.paint.measureText(t) > wide - px(12) && s > 10 * d) { s -= d; it.paint.textSize = s }
+            it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, s)
+        }
+        val gold = if (dark) 0xFFFFB224.toInt() else 0xFF8A5A00.toInt()
+        val make = m.name.substringBefore(' ')
+        val col = LinearLayout(act)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.tag = "kd-rail-name"
+        col.addView(words(m.name.removePrefix("$make "), title, 46, if (dark) Color.WHITE else 0xFF1B202B.toInt(), 0f), LinearLayout.LayoutParams(wide, px(62)))
+        col.addView(View(act).also { it.setBackgroundColor(gold) }, LinearLayout.LayoutParams(min(px(110), wide), px(2)).also { it.topMargin = px(6) })
+        col.addView(words(make, small, 16, gold, 0.37f), LinearLayout.LayoutParams(wide, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = px(8) })
+        return col to FrameLayout.LayoutParams(wide, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).also { it.setMargins(px(64), px(40), 0, 0) }
     }
 
     /**

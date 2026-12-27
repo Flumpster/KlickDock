@@ -616,7 +616,11 @@ class MainActivity : Activity() {
     /** The last Back would leave the app, so it takes two within a couple of seconds. */
     private fun leaveOnSecondBack() {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (leaveAskedAt != 0L && now - leaveAskedAt < 2500) { leaveAskedAt = 0L; moveTaskToBack(true); return }
+        if (leaveAskedAt != 0L && now - leaveAskedAt < 2500) {
+            leaveAskedAt = 0L
+            if (!(browser.devMode && DevTools.goHome(this))) moveTaskToBack(true)
+            return
+        }
         leaveAskedAt = now
         toast("Go back again to exit")
     }
