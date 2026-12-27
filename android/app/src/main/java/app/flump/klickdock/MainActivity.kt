@@ -463,8 +463,8 @@ class MainActivity : Activity() {
                     navHidden && ev.x >= w - edge -> 4
                     else -> 0
                 }
-                // the phone tried on a tablet has its own two sides, well in from the tablet's where Android listens
-                val box = if (edgeFrom == 0 && browser.devMode && DevTools.fakePhone(this)) DevTools.boxOnScreen(this) else null
+                // a screen tried on a tablet has its own two sides, well in from the tablet's where Android listens
+                val box = if (edgeFrom == 0 && browser.devMode && DevTools.fakeScreen(this)) DevTools.boxOnScreen(this) else null
                 if (box != null && ev.rawY >= box.top && ev.rawY <= box.bottom) {
                     // a thumb starts out on the frame or past it, as it would on a real phone, so the outside reach is the longer one
                     val d = resources.displayMetrics.density
@@ -503,8 +503,8 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     fun setFullscreen(on: Boolean) {
         runOnUiThread {
-            // on a phone being tried on a tablet the tablet's bars stay, and the fake phone loses its own instead
-            val fake = browser.devMode && DevTools.fakePhone(this)
+            // on a screen being tried on a tablet the tablet's bars stay, and the pretend one loses its own instead
+            val fake = browser.devMode && DevTools.fakeScreen(this)
             DevTools.full = fake && (on || libFull)
             var f = window.decorView.systemUiVisibility
             val top = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -602,6 +602,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (browser.devMode && DevTools.comeBack(this)) return
         if (browser.isOpen) { browser.handleBack(); return }
         if (picSearch.goBack()) return
         // The library gets the first go: it closes a dialog, the selection or a search. Otherwise the app goes to the background.

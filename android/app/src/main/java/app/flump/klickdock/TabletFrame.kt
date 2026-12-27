@@ -11,7 +11,9 @@ import android.view.View
 class TabletShape(
     val high: Float, val wide: Float,
     val corner: Float,                  // how round the screen's corners are
-    val camera: Int = LONG_SIDE
+    val camera: Int = LONG_SIDE,
+    val keys: Int = TOGETHER,
+    val frame: Int = GRAPHITE            // the colour of the sides and buttons
 ) {
     companion object {
         /** In the bezel along a long side, so it is at the top when the tablet lies wide. */
@@ -24,20 +26,26 @@ class TabletShape(
         const val FOLD = 3
         /** How far the side buttons stick out, in millimetres. */
         const val PROUD = 0.8f
+        const val GRAPHITE = 0xFF6A6F79.toInt()
+
+        /** Power then volume, both down the right hand side, so both on top when lying wide. */
+        const val TOGETHER = 0
+        /** Power on the short top edge, volume down the right hand side. */
+        const val SPLIT = 1
 
         val ALL = mapOf(
-            "a9p" to TabletShape(257.1f, 168.7f, 5f),
-            "a8" to TabletShape(246.8f, 161.9f, 5f),
-            "s9fe" to TabletShape(254.3f, 165.8f, 6f),
-            "s9" to TabletShape(254.3f, 165.8f, 6f),
-            "s11u" to TabletShape(326.3f, 208.5f, 6f, NOTCH),
-            "fold" to TabletShape(155.2f, 150.4f, 7f, FOLD),
-            "m10" to TabletShape(251.2f, 158.8f, 5f),
-            "air" to TabletShape(245.1f, 154.8f, 5f),
-            "hp9" to TabletShape(278.3f, 180.1f, 6f),
-            "op2" to TabletShape(268.7f, 195.1f, 7f),
-            "mi6" to TabletShape(253.95f, 165.18f, 6f),
-            "a9" to TabletShape(211f, 124.7f, 4f, SHORT_SIDE)
+            "a9p" to TabletShape(257.1f, 168.7f, 5f, frame = 0xFF6D7076.toInt()),
+            "a8" to TabletShape(246.8f, 161.9f, 5f, frame = 0xFFA9ACB2.toInt()),
+            "s9fe" to TabletShape(254.3f, 165.8f, 6f, frame = 0xFF8F9A96.toInt()),
+            "s9" to TabletShape(254.3f, 165.8f, 6f, frame = 0xFF55575C.toInt()),
+            "s11u" to TabletShape(326.3f, 208.5f, 6f, NOTCH, frame = 0xFF62656B.toInt()),
+            "fold" to TabletShape(155.2f, 150.4f, 7f, FOLD, frame = 0xFF7B8694.toInt()),
+            "m10" to TabletShape(251.2f, 158.8f, 5f, keys = SPLIT, frame = 0xFF6F737C.toInt()),
+            "air" to TabletShape(245.1f, 154.8f, 5f, keys = SPLIT, frame = 0xFF8B8E96.toInt()),
+            "hp9" to TabletShape(278.3f, 180.1f, 6f, keys = SPLIT, frame = 0xFF7A7F88.toInt()),
+            "op2" to TabletShape(268.7f, 195.1f, 7f, keys = SPLIT, frame = 0xFF81848A.toInt()),
+            "mi6" to TabletShape(253.95f, 165.18f, 6f, keys = SPLIT, frame = 0xFF7D93A8.toInt()),
+            "a9" to TabletShape(211f, 124.7f, 4f, SHORT_SIDE, frame = 0xFF6D7076.toInt())
         )
     }
 }
@@ -65,11 +73,17 @@ class TabletFrame(c: Context, private val shape: TabletShape, private val unit: 
 
         // power and volume, on the body first so it covers their inner half
         paint.style = Paint.Style.FILL
-        paint.color = METAL
+        paint.color = shape.frame
         fun key(from: Float, long: Float) =
             c.drawRoundRect(RectF(body.right - proud, body.top + from * unit, body.right + proud, body.top + (from + long) * unit), proud, proud, paint)
-        key(16f, 11f)
-        key(31f, 20f)
+        if (shape.keys == TabletShape.SPLIT) {
+            // as measured on the Xiaomi Pad 6
+            key(29.5f, 20f)
+            c.drawRoundRect(RectF(body.right - 23.5f * unit, body.top - proud, body.right - 13.5f * unit, body.top + proud), proud, proud, paint)
+        } else {
+            key(16f, 11f)
+            key(31f, 20f)
+        }
 
         path.reset()
         path.fillType = Path.FillType.EVEN_ODD
@@ -79,8 +93,8 @@ class TabletFrame(c: Context, private val shape: TabletShape, private val unit: 
         c.drawPath(path, paint)
 
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 0.6f * unit
-        paint.color = METAL
+        paint.strokeWidth = 0.9f * unit
+        paint.color = shape.frame
         val edge = paint.strokeWidth / 2f
         c.drawRoundRect(RectF(body.left + edge, body.top + edge, body.right - edge, body.bottom - edge), outer - edge, outer - edge, paint)
 
@@ -110,7 +124,6 @@ class TabletFrame(c: Context, private val shape: TabletShape, private val unit: 
 
     private companion object {
         const val BODY = 0xFF0B0C0E.toInt()
-        const val METAL = 0xFF6A6F79.toInt()
         const val LENS = 0xFF26325A.toInt()
     }
 }

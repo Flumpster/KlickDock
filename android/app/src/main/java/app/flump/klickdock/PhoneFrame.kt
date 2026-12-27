@@ -16,7 +16,8 @@ class PhoneShape(
     val corner: Float,                  // how round the screen's corners are
     val drop: Boolean,                  // a teardrop notch, otherwise a punch hole
     val even: Boolean = false,          // the same bezel above and below, otherwise the rest goes into the chin
-    val keys: Int = VOLUME_FIRST
+    val keys: Int = VOLUME_FIRST,
+    val frame: Int = GRAPHITE            // the colour of the sides and buttons
 ) {
     companion object {
         const val VOLUME_FIRST = 0
@@ -25,22 +26,23 @@ class PhoneShape(
         const val ISLAND = 2
         /** How far the side buttons stick out, in millimetres. */
         const val PROUD = 0.7f
+        const val GRAPHITE = 0xFF6A6F79.toInt()
 
         val ALL = mapOf(
-            "a15" to PhoneShape(160.1f, 76.8f, 5f, true, keys = ISLAND),
-            "a16" to PhoneShape(164.4f, 77.9f, 5f, true, keys = ISLAND),
-            "a07" to PhoneShape(167.4f, 77.4f, 4.5f, true, keys = ISLAND),
-            "r13c" to PhoneShape(168f, 78f, 5f, true),
-            "r14c" to PhoneShape(171.9f, 77.8f, 5.5f, true),
-            "rn13" to PhoneShape(161.1f, 75f, 6f, false),
-            "t4x" to PhoneShape(165.7f, 76.3f, 6f, false),
-            "a3p" to PhoneShape(165.8f, 76.1f, 6f, false),
-            "ce4" to PhoneShape(162.5f, 75.3f, 6f, false),
-            "n6" to PhoneShape(162.5f, 77.5f, 8f, false, even = true),
-            "e60" to PhoneShape(161.2f, 73f, 8f, false),
-            "s24u" to PhoneShape(162.3f, 79f, 1.5f, false, even = true),
-            "s26u" to PhoneShape(163.6f, 78.1f, 6f, false, even = true),
-            "p10" to PhoneShape(152.8f, 72f, 7.5f, false, even = true, keys = POWER_FIRST)
+            "a15" to PhoneShape(160.1f, 76.8f, 5f, true, keys = ISLAND, frame = 0xFF7F90B0.toInt()),
+            "a16" to PhoneShape(164.4f, 77.9f, 5f, true, keys = ISLAND, frame = 0xFF8C9097.toInt()),
+            "a07" to PhoneShape(167.4f, 77.4f, 4.5f, true, keys = ISLAND, frame = 0xFF47666A.toInt()),
+            "r13c" to PhoneShape(168f, 78f, 5f, true, frame = 0xFF39486E.toInt()),
+            "r14c" to PhoneShape(171.9f, 77.8f, 5.5f, true, frame = 0xFF4A6494.toInt()),
+            "rn13" to PhoneShape(161.1f, 75f, 6f, false, frame = 0xFF5A5E68.toInt()),
+            "t4x" to PhoneShape(165.7f, 76.3f, 6f, false, frame = 0xFF46668C.toInt()),
+            "a3p" to PhoneShape(165.8f, 76.1f, 6f, false, frame = 0xFF766894.toInt()),
+            "ce4" to PhoneShape(162.5f, 75.3f, 6f, false, frame = 0xFF6E8F7E.toInt()),
+            "n6" to PhoneShape(162.5f, 77.5f, 8f, false, even = true, frame = 0xFFA2A4A9.toInt()),
+            "e60" to PhoneShape(161.2f, 73f, 8f, false, frame = 0xFF55657A.toInt()),
+            "s24u" to PhoneShape(162.3f, 79f, 1.5f, false, even = true, frame = 0xFF95918B.toInt()),
+            "s26u" to PhoneShape(163.6f, 78.1f, 6f, false, even = true, frame = 0xFF807A99.toInt()),
+            "p10" to PhoneShape(152.8f, 72f, 7.5f, false, even = true, keys = POWER_FIRST, frame = 0xFF5E6AAE.toInt())
         )
     }
 }
@@ -63,12 +65,12 @@ class PhoneFrame(
 
         // the buttons go on first so the body covers their inner half
         paint.style = Paint.Style.FILL
-        paint.color = METAL
+        paint.color = shape.frame
         fun key(from: Float, to: Float, out: Float) =
             c.drawRoundRect(RectF(body.right - proud, body.height() * from, body.right + out, body.height() * to), out, out, paint)
         when (shape.keys) {
             PhoneShape.POWER_FIRST -> { key(0.22f, 0.29f, proud); key(0.33f, 0.46f, proud) }
-            PhoneShape.ISLAND -> { key(0.19f, 0.46f, proud * 0.5f); key(0.21f, 0.34f, proud); key(0.37f, 0.44f, proud) }
+            PhoneShape.ISLAND -> { key(0.125f, 0.47f, proud * 0.5f); key(0.165f, 0.29f, proud); key(0.34f, 0.43f, proud) }
             else -> { key(0.21f, 0.34f, proud); key(0.38f, 0.45f, proud) }
         }
 
@@ -80,8 +82,8 @@ class PhoneFrame(
         c.drawPath(path, paint)
 
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 0.5f * unit
-        paint.color = METAL
+        paint.strokeWidth = 0.7f * unit
+        paint.color = shape.frame
         val edge = paint.strokeWidth / 2f
         c.drawRoundRect(RectF(body.left + edge, body.top + edge, body.right - edge, body.bottom - edge), outer - edge, outer - edge, paint)
 
@@ -111,7 +113,6 @@ class PhoneFrame(
     private companion object {
         const val BODY = 0xFF0B0C0E.toInt()
         const val BLACK = 0xFF000000.toInt()
-        const val METAL = 0xFF6A6F79.toInt()
         const val LENS = 0xFF1B2440.toInt()
     }
 }
