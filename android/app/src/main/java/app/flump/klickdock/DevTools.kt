@@ -611,7 +611,7 @@ object DevTools {
             // the icon goes top left, under the status bar, a tablet's a little further in
             val iconX = (if (real.tablet) 80 else 60) * dp
             val iconY = (if (real.tablet) 94 else 100) * dp
-            Wallpapers.draw(c, w, h, wall, iconX, iconY, 230 * dp)
+            Wallpapers.draw(c, w, h, wall)
             c.drawRect(0f, 0f, w, h, grain)
             if (recents) { paint.color = 0x80000000.toInt(); c.drawPaint(paint) }
             bar.status(c, w / dp)
