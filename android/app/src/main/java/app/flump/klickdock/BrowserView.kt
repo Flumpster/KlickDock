@@ -6336,7 +6336,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val phone = act.resources.displayMetrics.let { it.widthPixels / it.density < 600 }
         val lines = LinearLayout(ctx); lines.orientation = LinearLayout.VERTICAL
         val since = Shield.since(phone)
-        if (since.isNotEmpty()) lines.addView(text("Counting since $since", 12.5f, mutedC))
+        val sinceLine = text("Counting since $since", 12.5f, mutedC)
+        if (since.isNotEmpty()) lines.addView(sinceLine)
         val st = text(AdBlock.status(phone), 12.5f, mutedC); st.setPadding(0, dp(2), 0, 0)
         st.visibility = if (on) View.VISIBLE else View.INVISIBLE
         lines.addView(st)
@@ -6469,6 +6470,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         bhead.setOnClickListener(toggleStats)
         bshow.setOnClickListener(toggleStats)
         val statRows = ArrayList<View>()
+        val statValues = ArrayList<TextView>()
         fun row(label: String, value: String, dot: Int) {
             val r = LinearLayout(ctx)
             r.orientation = LinearLayout.HORIZONTAL
@@ -6477,7 +6479,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val dv = View(ctx); dv.background = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(dot) }
             r.addView(dv, LinearLayout.LayoutParams(dp(9), dp(9)).also { it.rightMargin = dp(10) })
             r.addView(text(label, 15f, inkC), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            r.addView(text(value, 15f, mutedC, true))
+            val count = text(value, 15f, mutedC, true)
+            r.addView(count)
+            statValues.add(count)
             statRows.add(r)
         }
         row("On this page", t.blocked.toString(), mutedC)
@@ -6585,6 +6589,21 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         sc.isVerticalFadingEdgeEnabled = true
         sc.setFadingEdgeLength(dp(100))
         sc.addView(box)
+        // the figures are put right as soon as they are cleared, without drawing the panel again
+        fun recount() {
+            sinceLine.text = "Counting since ${Shield.since(phone)}"
+            big.text = Shield.week().toString()
+            val now = QueryLog.stats(24 * 7)
+            share?.text = "of " + String.format("%,d", now.total) + " requests  \u00B7  " + String.format("%.1f%%", if (now.total > 0) now.blocked * 100.0 / now.total else 0.0)
+            val week = Shield.days()
+            val most = (week.maxOrNull() ?: 0L).coerceAtLeast(1L)
+            for (k in 0..6) {
+                val bar = bars.getChildAt(k)
+                bar.layoutParams = bar.layoutParams.also { it.height = dp(6) + ((week[k].toFloat() / most) * (if (roomy) barBox - dp(6) else dp(36))).toInt() }
+            }
+            // the first row is this page's own count, which clearing leaves alone
+            cats.forEachIndexed { i, c -> statValues[i + 1].text = Shield.total(if (i == 0) Shield.ADS else if (i == 1) Shield.PARAMS else if (i == 2) Shield.POPUPS else if (i == 3) Shield.HTTPS else Shield.PERMS).toString() }
+        }
         var dl: AlertDialog? = null
         val frame = FrameLayout(ctx)
         frame.addView(sc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(32) })   // the list ends just inside the top of the buttons, so the fade is fully gone there and nothing shows through Clear data
@@ -6592,7 +6611,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         btnRow.orientation = LinearLayout.HORIZONTAL
         btnRow.gravity = Gravity.CENTER_VERTICAL
         btnRow.setPadding(dp(20), 0, dp(20), 0)
-        btnRow.addView(pill(ctx, "Clear data", false) { showClearData() })
+        btnRow.addView(pill(ctx, "Clear data", false) { showClearData { recount() } })
         btnRow.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
         frame.addView(btnRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         val outer = LinearLayout(ctx)
@@ -7110,7 +7129,7 @@ else setv(ae,c);
     }
 
     /** part: 0 is everything (the Shield panel), 1 only the browsing data, 2 only Shield's own. The last two are from Settings. */
-    fun showClearData(part: Int = 0) {
+    fun showClearData(part: Int = 0, cleared: () -> Unit = {}) {
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
         val items = arrayOf("Cookies and site data", "Cache", "Browsing history", "Shield statistics", "Query log")
         val on = booleanArrayOf(part != 2, part != 2, false, part == 2, part == 2)
@@ -7139,6 +7158,7 @@ else setv(ae,c);
                 if (on[2]) { QueryLog.clear(); QueryLog.forgetSites() }
                 if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
                 if (on[4]) QueryLog.clear()
+                cleared()
                 act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
             }
             .setNegativeButton("Cancel", null)

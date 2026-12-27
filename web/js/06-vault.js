@@ -129,6 +129,7 @@ async function vaultOpenWith(raw, env){
   // earlier versions kept each login's last few passwords, which nothing showed. Any still there are removed
   if (vDropOld(data.items)) vaultSave();
   vaultPush(); vaultTouch();
+  if (window.syncUnlocked) syncUnlocked();
 }
 async function vaultUnlockPw(pw){
   const env = vaultEnvRead(); if (!env) return false;

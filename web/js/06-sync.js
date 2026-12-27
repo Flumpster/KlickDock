@@ -75,8 +75,19 @@ function syMerge(mine, theirs, base, sig, order, own){
   });
   return out.map(id => keep.get(id));
 }
+// What goes with a link when two copies of it become one. "wins" is for this device's own copy, whose pictures beat the cloud's,
+// otherwise only the gaps are filled.
+function syCarry(to, from, wins){
+  ["pic", "img", "ico", "icon", "cv"].forEach(k => { if (from[k] && (wins || !to[k])) to[k] = from[k]; });
+  if (from.hue != null && (wins || to.hue == null)) to.hue = from.hue;
+  if (from.noimg && (wins || !(to.pic || to.img))) to.noimg = true;
+  if (from.note && !to.note) to.note = from.note;
+  to.tags = [...new Set((to.tags || []).concat(from.tags || []))];
+  to.pin = !!(to.pin || from.pin); to.later = !!(to.later || from.later);
+  to.n = Math.max(to.n || 0, from.n || 0); to.opened = Math.max(to.opened || 0, from.opened || 0);
+}
 // The same folder or link added separately on two devices would show twice, so they become one.
-function syDedupe(folders, links, base){
+function syDedupe(folders, links, base, mine){
   const old = (kind, id) => !!(base && base[kind] && base[kind][id] !== undefined);
   const swap = new Map();
   for (let again = true; again;) {
@@ -89,8 +100,15 @@ function syDedupe(folders, links, base){
     }).map(f => swap.has(f.parent) ? Object.assign({}, f, { parent: swap.get(f.parent) }) : f);
   }
   const to = id => { let i = id, n = 0; while (swap.has(i) && n++ < 20) i = swap.get(i); return i; };
-  const urls = new Set(links.filter(l => old("links", l.id)).map(l => normKey(l.url)));
-  links = links.filter(l => { if (old("links", l.id)) return true; const k = normKey(l.url); if (urls.has(k)) return false; urls.add(k); return true; });
+  const urls = new Map(links.filter(l => old("links", l.id)).map(l => [normKey(l.url), l]));
+  const here = l => !!(mine && mine.has(l.id));
+  links = links.filter(l => {
+    if (old("links", l.id)) return true;
+    const k = normKey(l.url), kept = urls.get(k);
+    if (!kept) { urls.set(k, l); return true; }
+    syCarry(kept, l, here(l) && !here(kept));
+    return false;
+  });
   links.forEach(l => { if (l.folder) l.folder = to(l.folder); l.xf = (l.xf || []).map(to); });
   return { folders, links };
 }
@@ -133,8 +151,9 @@ async function syVault(theirs, st){
       return done(now2, now2);
     }
   }
-  return { env: theirs, write: null, sig: base.vault, items: base.vitems, held: true,
-    note: VAULT.open ? "This device has a different password vault from the cloud copy. Choose which to keep." : "Passwords changed on both devices. Unlock your passwords, then tap Sync now." };
+  // open and still not combined means the two were made separately, which only the person can settle
+  return { env: theirs, write: null, sig: base.vault, items: base.vitems, held: true, split: VAULT.open,
+    note: VAULT.open ? "Your passwords aren’t syncing. This device and Google Drive have two separate sets, so choose which to keep." : "" };
 }
 
 // ---- Google Drive ----
@@ -259,7 +278,7 @@ async function syRun(manual, again){
     // links are copied so that tidying them up can't touch the library before it is applied
     const links = syMerge(mine.links, clean.links, base && base.links, syLinkSig, base && base.order, base && base.own).map(l => Object.assign({}, l));
     links.forEach(l => { const a = mine.links.find(x => x.id === l.id), b = clean.links.find(x => x.id === l.id); if (a && b) { l.n = Math.max(a.n, b.n); l.opened = Math.max(a.opened, b.opened); } });
-    const d = syDedupe(folders, links, base);
+    const d = syDedupe(folders, links, base, new Set(mine.links.map(l => l.id)));
     const tidy = fixData({ folders: d.folders, links: d.links });
     const theirPriv = (theirs.priv || []).map(fixLink).filter(Boolean).map(l => Object.assign(l, { folder: PRIV }));
     const settings = {};
@@ -293,7 +312,7 @@ async function syRun(manual, again){
   const end = syState(); if (!end.on) return;
   const vsig = syVaultSig(await vaultBackupEnv());
   Object.assign(end, {
-    ver, fid, last: now(), err: "", need: "", vnote: vault.note, held: !!vault.held, vforce: "", vgone: false,
+    ver, fid, last: now(), err: "", need: "", vnote: vault.note, held: !!vault.held, split: !!vault.split, vforce: "", vgone: false,
     sent: sySent(out, vsig),
     base: {
       folders: syMap(out.folders, syHash), forder: syHash(out.folders.map(f => f.id)),
@@ -308,20 +327,41 @@ async function syRun(manual, again){
 }
 // called whenever the library or the passwords are saved
 function syncDirty(){ syncSoon(15000); }
+// passwords left waiting are combined as soon as the vault is opened
+function syncUnlocked(){
+  if (!syOn() || !syState().held) return;
+  Promise.resolve(syRunning).then(() => syncNow(true)).then(() => { const st = syState(); if (st.on && !st.held && !st.err) toast("Passwords synced"); });
+}
 function syncVaultGone(){ const st = syState(); if (st.on) { st.vgone = true; sySave(st); } }
 
 // ---- turning it on, and the sync window ----
-async function syTurnOn(){
+let syTurning = false;
+// Google can take a few seconds to answer, so more taps in the meantime do nothing
+async function syTurnOn(btn){
+  if (syTurning) return;
+  syTurning = true;
+  const label = btn && (btn.querySelector("b") || btn), was = label && label.textContent;
+  if (label) { btn.disabled = true; label.textContent = "Signing in…"; }
+  try { await syDoTurnOn(); }
+  finally { syTurning = false; if (label) { btn.disabled = false; label.textContent = was; } }
+}
+async function syDoTurnOn(){
   const tk = await DRIVE.token(true);
   if (!tk || !tk.t) { if (tk && tk.err !== "cancelled") toast(tk.err || "Couldn’t sign in to Google", { ms: 6000 }); return; }
-  let file, raw = null;
-  try { file = await DRIVE.find(); if (file) raw = JSON.parse(await DRIVE.get(file.id)); }
-  catch (e) { toast("Couldn’t reach Google Drive. " + e.message, { ms: 6000 }); return; }
+  let file, fetched = null;
+  const lost = e => { toast("Couldn’t reach Google Drive. " + e.message, { ms: 6000 }); };
+  try { file = await DRIVE.find(); }
+  catch (e) { lost(e); return; }
   let pass = null;
-  if (raw) {
+  if (file) {
+    // the cloud copy comes down while the password is being typed
+    fetched = DRIVE.get(file.id).then(JSON.parse);
+    fetched.catch(() => {});
     for (let tries = 0; ; tries++) {
       pass = await askPass("Open your synced data", tries ? "That password didn’t open it. Try again." : "There’s already a copy in your Google Drive. Type its sync password to bring it to this device.", false, "Turn on sync");
       if (!pass) return;
+      let raw;
+      try { raw = await fetched; } catch (e) { lost(e); return; }
       try { await decryptText(raw, pass); break; } catch (e) {}
     }
   } else pass = await askPass("Choose a sync password", "Everything is locked with it before it leaves this device, so use at least 10 characters. Nobody can recover it if you forget it.", true, "Turn on sync");
@@ -345,17 +385,18 @@ function syncDialog(){
     }
     box.innerHTML = '<p class="muted" style="margin:6px 0 0">' + (syRunning ? "Syncing…" : st.last ? "Last synced " + ago(st.last) + "." : "Not synced yet.") + '</p>' +
       (st.err && !syRunning ? '<p class="err" style="margin:8px 0 0">' + esc(st.err) + '</p>' : "") +
+      (st.held && !st.split ? '<p class="muted" style="margin:8px 0 0">Your passwords will sync next time you open Passwords.</p>' : "") +
       (st.vnote ? '<p class="err" style="margin:8px 0 0">' + esc(st.vnote) + '</p>' : "") +
       '<div class="menu-list" style="margin-top:10px">' +
       (st.need ? item("on", IC.refresh, st.need === "pass" ? "Type the sync password again" : "Sign in again", "Picks up where it left off") : item("now", IC.refresh, "Sync now", "It also syncs on start and after changes")) +
-      (st.held ? item("vmine", VIC.key, "Keep this device’s passwords", "Replaces the passwords in the cloud copy") + item("vcloud", IC.download, "Use the cloud passwords", "Replaces the passwords on this device", " danger") : "") +
+      (st.split ? item("vmine", VIC.key, "Keep this device’s passwords", "Replaces the passwords in the cloud copy") + item("vcloud", IC.download, "Use the cloud passwords", "Replaces the passwords on this device", " danger") : "") +
       item("off", IC.x, "Turn off sync", "Your links stay on this device and the cloud copy stays in Drive") +
       item("wipe", IC.trash, "Delete the cloud copy", "Removes it from Google Drive and turns sync off", " danger") + '</div>';
   };
   box.addEventListener("click", async e => {
     const b = e.target.closest("[data-sy]"); if (!b) return;
     const k = b.dataset.sy;
-    if (k === "on") syTurnOn();
+    if (k === "on") syTurnOn(b);
     else if (k === "now") syncNow(true);
     else if (k === "off") { clearTimeout(syTimer); const st = syState(); sySave({ base: st.base, fid: st.fid }); syNote(); }   // kept so turning it on again picks up where it was
     else if (k === "vmine" || k === "vcloud") {
