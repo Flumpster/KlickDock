@@ -848,7 +848,7 @@ function initFolderReorder(){
     place();
   });
 }
-// Pinching grows or shrinks the cards or launcher icons under your fingers, packed from the left. One that no longer fits glides to the next line.
+// Pinching grows or shrinks the cards or launcher icons under your fingers, packed from the left. One that no longer fits fades in on the next line.
 // Each section keeps the size it was left at, on this device. Picking another view puts it back to normal.
 let kzSize = {};   // by layoutKey(): { cards, grid }
 function kzStore(){ try { localStorage.setItem("kdzoom", JSON.stringify(kzSize)); } catch (e) {} }
@@ -884,15 +884,16 @@ function kzBegin(){
 // at the smallest or largest size the cards are laid out just as they will be left, filling the line
 const kzEnd = (k, size) => size <= k.narrowest + 0.5 || size >= k.widest - 0.5;
 const kzRow = (k, size) => Math.max(1, Math.floor((k.w + k.gap) / ((k.tiles ? kzSlot(size) : size) + k.gap)));
-// gives every card this width. When that changes how many fit on a line, the ones that have to move glide there
+// gives every card this width. When that changes how many fit on a line, the ones staying on their line glide over
+// and the ones changing line fade in where they land, so nothing flies across the other cards
 function kzResize(k, size){
   const row = kzRow(k, size), moved = row !== k.row, box = $("content").getBoundingClientRect();
   const seen = el => { const r = el.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom ? r : null; };
   // the card at the top stays at the top, so the list doesn't run away while things above it grow
   const all = [...document.querySelectorAll("#content [data-id]")];
   const held = all.find(el => { const r = seen(el); return r && r.top >= box.top - 4; }), top = held && held.getBoundingClientRect().top;
-  const was = new Map();
-  if (moved) [...k.grid.children].forEach(el => { const r = seen(el); if (r) was.set(el, r); });
+  const was = new Map(), perRow = k.row;
+  if (moved) [...k.grid.children].forEach((el, i) => { const r = seen(el); if (r) was.set(el, { r, i }); });
   k.size = size; k.row = row;
   k.grid.style.gridTemplateColumns = k.tiles ? "repeat(auto-fill, minmax(" + kzSlot(size) + "px, 1fr))"
     : kzEnd(k, size) ? "repeat(auto-fill, minmax(" + size + "px, 1fr))" : "repeat(auto-fill, " + size + "px)";
@@ -900,10 +901,12 @@ function kzResize(k, size){
   else k.grid.style.setProperty("--kz-ck", kzCk(size));
   if (held && $("content").scrollTop > 0) $("content").scrollBy({ top: held.getBoundingClientRect().top - top, behavior: "instant" });
   if (!was.size || !document.body.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  was.forEach((from, el) => {
+  was.forEach(({ r: from, i }, el) => {
     el.getAnimations().forEach(a => { if (a.id === "kz") a.cancel(); });
     const to = el.getBoundingClientRect(), dx = from.left - to.left, dy = from.top - to.top;
-    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) el.animate([{ transform: "translate(" + dx + "px," + dy + "px)" }, { transform: "none" }], { duration: 230, easing: "cubic-bezier(.25,.8,.25,1)", id: "kz" });
+    if (Math.abs(dx) <= 8 && Math.abs(dy) <= 8) return;
+    const same = Math.floor(i / perRow) === Math.floor(i / row);
+    el.animate(same ? [{ transform: "translate(" + dx + "px," + dy + "px)" }, { transform: "none" }] : [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], { duration: 230, easing: "cubic-bezier(.25,.8,.25,1)", id: "kz" });
   });
 }
 // the fingers are up: cards ease to the size that fills the line, and that is what is kept.
