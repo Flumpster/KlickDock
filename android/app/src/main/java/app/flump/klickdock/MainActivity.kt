@@ -617,7 +617,7 @@ class MainActivity : Activity() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (leaveAskedAt != 0L && now - leaveAskedAt < 2500) { leaveAskedAt = 0L; moveTaskToBack(true); return }
         leaveAskedAt = now
-        toast(if (gestureNav()) "Swipe again to leave" else "Press back again to leave")
+        toast("Go back again to exit")
     }
 
     /** The app is on screen, not behind another one. */

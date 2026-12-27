@@ -1,16 +1,20 @@
 ## What's new
 
-### Menus and windows
-- Every window now closes with a cross at the top right
-- Closing Shield filters with the cross closes Shield too
-- Tidier Shield headings, with the ad blocking switch under its title
-- The browser menu sits a little further below its button
-- Pages without buttons at the bottom only fade at the very edge
+### Sync
+- Joining Google Drive sync keeps your links, pictures and pins as they are
+- Links an earlier sync swapped out are put back on their own
+- Passwords sync as soon as you unlock them
+- Signing in to Google no longer opens two windows, and the sync password is asked for sooner
 
-### About
-- Shows when updates were last checked
-- Made by Flump now links to my page
+### Privacy and passwords
+- The padlock on the Private folder now asks for your passcode again
+- Tap the key in a login box to see your login without the keyboard
 
-### Fixes
-- The ring round a held icon is no longer cut off
-- Holding a pinned icon no longer drags it away
+### Browser
+- Shield figures update as soon as you clear data
+
+### App
+- Back asks you to go back once more before the app closes
+- Restoring your own backup keeps the second copies you saved
+- The closing words on About line up
+- A much smaller download
