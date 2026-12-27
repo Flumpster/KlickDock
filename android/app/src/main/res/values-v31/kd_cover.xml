@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the plain window shown while the screen is changed, the same colour as the cover before and after it -->
+    <style name="KDCoverDark" parent="KDTheme">
+        <item name="android:windowBackground">#FF262E3F</item>
+        <item name="android:windowSplashScreenBackground">#FF262E3F</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+    <style name="KDCoverLight" parent="KDTheme">
+        <item name="android:windowBackground">#FFCFC9BB</item>
+        <item name="android:windowSplashScreenBackground">#FFCFC9BB</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

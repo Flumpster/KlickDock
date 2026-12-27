@@ -90,6 +90,14 @@ class MainActivity : Activity() {
         super.attachBaseContext(DevTools.wrap(base))
     }
 
+    private var quickCover: View? = null
+
+    private fun dropCover() {
+        val c = quickCover ?: return
+        quickCover = null
+        c.animate().alpha(0f).setDuration(200).withEndAction { (c.parent as? ViewGroup)?.removeView(c) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Reset.finishIfPending(this)   // after "Reset everything" the fresh start wipes the old data before anything is read
         super.onCreate(savedInstanceState)
@@ -118,6 +126,17 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(android.content.res.Resources.ID_NULL)
+        // after a change of screen the cover stays on until the page has drawn
+        DevTools.quickWords(this)?.let { words ->
+            val colour = if (dark) 0xFF262E3F.toInt() else 0xFFCFC9BB.toInt()
+            val c = RelaunchActivity.coverView(this, colour, words)
+            c.setBackgroundColor(colour)
+            c.isClickable = true
+            (window.decorView as ViewGroup).addView(c, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            quickCover = c
+            c.postDelayed({ dropCover() }, 4000)   // should the page never ask
+        }
         (root.parent as? View)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> DevTools.box(this, root) }
         // a screen being tried takes the app's own full screen at once, so changing screens doesn't flash the tablet's bars
         if (browser.devMode && DevTools.fakeScreen(this)) setFullscreen(false)
@@ -1499,7 +1518,11 @@ class MainActivity : Activity() {
         fun devMode(): Boolean = browser.devMode
 
         @JavascriptInterface
-        fun quickStart(): Boolean = DevTools.takeQuick(this@MainActivity)
+        fun quickStart(): Boolean {
+            val quick = DevTools.takeQuick(this@MainActivity)
+            if (quick) runOnUiThread { quickCover?.postDelayed({ dropCover() }, 1000) }
+            return quick
+        }
 
         @JavascriptInterface
         fun setDevMode(on: Boolean) {

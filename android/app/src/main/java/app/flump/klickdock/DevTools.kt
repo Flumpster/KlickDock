@@ -1296,6 +1296,9 @@ object DevTools {
     }
 
     /** Closes the app and opens it again, for a change that only takes hold at the start. */
+    /** What the cover over a fresh start should say, or null on an ordinary one. */
+    fun quickWords(c: Context): String? = if (!prefs(c).getBoolean("quickstart", false)) null else if (layout(c).isEmpty()) "Back to your screen" else "Changing screens"
+
     /** True once, for the page that opens after [restart], which goes straight in with no launch animation. */
     fun takeQuick(c: Context): Boolean {
         val on = prefs(c).getBoolean("quickstart", false)
@@ -1309,9 +1312,11 @@ object DevTools {
         // the cover has a task of its own, so clearing the app's doesn't take it away and let the home screen through
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         val cover = if (prefs(act).getBoolean("dark", true)) 0xFF262E3F.toInt() else 0xFFCFC9BB.toInt()
+        // Android shows a plain window while the app starts again, which this gives the cover's colour
+        if (Build.VERSION.SDK_INT >= 33) act.splashScreen.setSplashScreenTheme(if (prefs(act).getBoolean("dark", true)) R.style.KDCoverDark else R.style.KDCoverLight)
         act.startActivity(Intent(act, RelaunchActivity::class.java).putExtra("next", launch).putExtra("cover", cover)
             .putExtra("words", if (layout(act).isEmpty()) "Back to your screen" else "Changing screens")
-            .putExtra("full", prefs(act).getBoolean("full", false)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            .putExtra("full", prefs(act).getBoolean("full", false)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         @Suppress("DEPRECATION") act.overridePendingTransition(0, 0)
         // the app stays put until the cover has drawn over it
         Handler(Looper.getMainLooper()).postDelayed({

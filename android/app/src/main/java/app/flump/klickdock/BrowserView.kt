@@ -6756,7 +6756,7 @@ document.addEventListener('keydown',function(ev){try{if(ev.key==='Enter'&&isPw(e
 var KEY='url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7a8494" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>')+'")';
 function keyable(e){if(isOtp(e))return false;if(isPw(e))return true;if(!isUser(e))return false;return (e.autocomplete||'').toLowerCase().indexOf('username')>=0||[].some.call(document.querySelectorAll('input[type=password]'),function(p){return p.form===e.form&&vis(p)})}
 function mark(e){if(e.__kdk!=null||!vis(e))return;var r=e.getBoundingClientRect();if(r.width<120||r.height<22)return;var s=getComputedStyle(e);if(s.backgroundImage!=='none')return;
-var off=8,hit=document.elementFromPoint(r.right-20,r.top+r.height/2);if(hit&&hit!==e)off=44;
+var off=8,hit=document.elementFromPoint(r.right-20,r.top+r.height/2);if(hit&&hit!==e){var h=hit.getBoundingClientRect();if(h.width<=Math.max(60,r.width*0.3)&&h.height<=r.height*2)off=44}
 function put(k,v){e.style.setProperty(k,v,'important')}
 put('background-image',KEY);put('background-repeat','no-repeat');put('background-position','right '+off+'px center');put('background-size','22px 22px');if(s.boxSizing==='border-box'&&parseFloat(s.paddingRight)<off+28)put('padding-right',(off+28)+'px');e.__kdk=off}
 function scan(){try{var all=[].filter.call(document.querySelectorAll('input'),function(e){return e.__kdk==null&&keyable(e)});if(all.length&&P.can(K))all.forEach(mark)}catch(x){}}
