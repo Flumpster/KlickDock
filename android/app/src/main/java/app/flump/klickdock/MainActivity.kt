@@ -86,6 +86,10 @@ class MainActivity : Activity() {
         return r
     }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(DevTools.wrap(base))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Reset.finishIfPending(this)   // after "Reset everything" the fresh start wipes the old data before anything is read
         super.onCreate(savedInstanceState)
@@ -106,6 +110,7 @@ class MainActivity : Activity() {
         updater = Updater(this)
 
         web = makeLibrary(startC)
+        DevTools.applyLayout(this)   // the web view has just reset the screen's measurements
 
         root = FrameLayout(this)
         root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -113,6 +118,7 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
+        (root.parent as? View)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> DevTools.box(this, root) }
         DevTools.watchCrashes(this) { browser.devMode }
         if (browser.devMode && DevTools.slow(this)) DevTools.applySlow(this, true)
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claimSides() }

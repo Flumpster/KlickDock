@@ -24,6 +24,9 @@ object Reset {
         } catch (e: Exception) { false }
     }
 
+    /** A reset is still to be carried out, so nothing should be read yet. */
+    fun pending(ctx: Context): Boolean = flag(ctx).exists()
+
     /** Step 2: first thing at start-up, before any page or setting is read. Everything the app saved goes, so it opens like a fresh install. */
     fun finishIfPending(ctx: Context) {
         val f = flag(ctx)

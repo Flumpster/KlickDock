@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
@@ -85,21 +86,90 @@ object DevTools {
     fun layout(c: Context): String = prefs(c).getString("forcelayout", "") ?: ""
     fun setLayout(c: Context, v: String) { prefs(c).edit().putString("forcelayout", if (v == "phone" || v == "tablet") v else "").commit() }
 
+    /**
+     * Most Android tablets are 16:10. On a squarer one, a forced tablet layout is drawn in a 16:10 box. This is the
+     * box's short side in pixels, or 0 when there is no box.
+     */
+    private fun boxShort(want: String): Int {
+        if (want != "tablet") return 0
+        val real = Resources.getSystem().displayMetrics
+        val short = min(real.widthPixels, real.heightPixels)
+        val usual = max(real.widthPixels, real.heightPixels) * 10 / 16
+        return if (short / real.density >= 600 && usual < short * 97 / 100) usual else 0
+    }
+
+    /** The short side of a forced screen in dp. A boxed tablet is the everyday 800, a phone passing as one only just fits. */
+    private fun forcedShort(want: String): Int = if (want == "phone") 400 else if (boxShort(want) > 0) 800 else 640
+
+    /** The size a dp has to be for the screen to pass as a phone or a tablet. */
+    private fun forcedDpi(want: String): Int {
+        val real = Resources.getSystem().displayMetrics
+        val box = boxShort(want)
+        return (if (box > 0) box else min(real.widthPixels, real.heightPixels)) * 160 / forcedShort(want)
+    }
+
+    /** The width and height in pixels the forced screen has to draw in. */
+    private fun forcedSize(want: String): Pair<Int, Int> {
+        val real = Resources.getSystem().displayMetrics
+        val box = boxShort(want)
+        val w = real.widthPixels
+        val h = real.heightPixels
+        return if (box == 0) w to h else if (w > h) w to min(h, box) else min(w, box) to h
+    }
+
+    /** Keeps the screen inside the box, with black around it. It sits on the bottom edge, where the pop-up windows come from. */
+    fun box(act: Activity, root: View) {
+        val want = layout(act)
+        val short = boxShort(want)
+        val holder = root.parent as? View ?: return
+        if (short == 0 || holder.width == 0) return
+        holder.setBackgroundColor(Color.BLACK)
+        val across = holder.width > holder.height
+        // the keyboard makes the holder short, which must not be read as the screen having been turned
+        val sideways = across && Resources.getSystem().displayMetrics.let { it.widthPixels > it.heightPixels }
+        val w = if (sideways) ViewGroup.LayoutParams.MATCH_PARENT else min(holder.width, short)
+        val h = if (sideways && holder.height > short) short else ViewGroup.LayoutParams.MATCH_PARENT
+        val lp = root.layoutParams as? FrameLayout.LayoutParams ?: return
+        val g = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        if (lp.width == w && lp.height == h && lp.gravity == g) return
+        lp.width = w; lp.height = h; lp.gravity = g
+        root.post { root.layoutParams = lp }
+    }
+
+    /**
+     * The context the screen is built on while a layout is forced. It is needed as well as [applyLayout]: making the
+     * first web view puts the screen's settings back to the real ones, and only what is built into the context stays.
+     */
+    fun wrap(base: Context): Context {
+        // reading a setting now would bring it back after "Reset everything" had wiped it
+        if (Reset.pending(base)) return base
+        val want = layout(base)
+        if (want.isEmpty()) return base
+        val over = Configuration()
+        over.fontScale = 0f   // left as the phone has it
+        over.densityDpi = forcedDpi(want)
+        over.smallestScreenWidthDp = forcedShort(want)
+        return base.createConfigurationContext(over)
+    }
+
     /** Tells the app its screen is narrower or wider than it is, by changing how big a dp is. Called again on every turn of the screen. */
     fun applyLayout(act: Activity) {
         val want = layout(act)
         if (want.isEmpty()) return
         val real = Resources.getSystem().displayMetrics
-        val dpi = min(real.widthPixels, real.heightPixels) * 160 / (if (want == "phone") 400 else 640)
+        val dpi = forcedDpi(want)
         val res = act.resources
         val conf = Configuration(res.configuration)
         conf.densityDpi = dpi
-        conf.screenWidthDp = real.widthPixels * 160 / dpi
-        conf.screenHeightDp = real.heightPixels * 160 / dpi
+        val (wide, high) = forcedSize(want)
+        conf.screenWidthDp = wide * 160 / dpi
+        conf.screenHeightDp = high * 160 / dpi
         conf.smallestScreenWidthDp = min(conf.screenWidthDp, conf.screenHeightDp)
         val dm = res.displayMetrics
         dm.densityDpi = dpi
         dm.density = dpi / 160f
+        dm.widthPixels = wide
+        dm.heightPixels = high
         @Suppress("DEPRECATION") run {
             dm.scaledDensity = dm.density * conf.fontScale
             res.updateConfiguration(conf, dm)
@@ -107,7 +177,7 @@ object DevTools {
     }
 
     /** The width web pages of the app's own are laid out at while a layout is forced, or 0. */
-    fun webWidth(c: Context): Int = if (layout(c).isEmpty()) 0 else c.resources.configuration.screenWidthDp
+    fun webWidth(c: Context): Int = layout(c).let { if (it.isEmpty()) 0 else forcedSize(it).first * 160 / forcedDpi(it) }
 
     // ---------- slow animations ----------
     fun slow(c: Context): Boolean = prefs(c).getBoolean("slowanim", false)
