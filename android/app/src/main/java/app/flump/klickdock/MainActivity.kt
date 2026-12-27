@@ -472,12 +472,18 @@ class MainActivity : Activity() {
                     if (ev.rawX <= box.left + 32 * d && ev.rawX > 64 * android.content.res.Resources.getSystem().displayMetrics.density) edgeFrom = 5
                     else if (ev.rawX >= box.right - 32 * d) edgeFrom = 6
                 }
+                // full screen on a tried screen: its own top and bottom edges bring its bars out, the frame beside them included
+                if (edgeFrom == 0 && box != null && DevTools.full && ev.rawX >= box.left && ev.rawX <= box.right) {
+                    val d = resources.displayMetrics.density
+                    if (kotlin.math.abs(ev.rawY - box.bottom) <= 32 * d) edgeFrom = 7
+                    else if (kotlin.math.abs(ev.rawY - box.top) <= 32 * d) edgeFrom = 8
+                }
             }
             android.view.MotionEvent.ACTION_MOVE -> if (!edgeTaken && edgeFrom != 0) {
                 val dx = ev.x - edgeX
                 val dy = ev.y - edgeY
-                val inward = when (edgeFrom) { 1 -> dy; 2 -> -dy; 3, 5 -> dx; else -> -dx }
-                val along = kotlin.math.abs(if (edgeFrom <= 2) dx else dy)
+                val inward = when (edgeFrom) { 1, 8 -> dy; 2, 7 -> -dy; 3, 5 -> dx; else -> -dx }
+                val along = kotlin.math.abs(if (edgeFrom <= 2 || edgeFrom >= 7) dx else dy)
                 if (inward > android.view.ViewConfiguration.get(this).scaledTouchSlop / 2f && inward > along) {
                     edgeTaken = true
                     val cancel = android.view.MotionEvent.obtain(ev)
@@ -493,7 +499,11 @@ class MainActivity : Activity() {
             val inward = if (edgeFrom == 3) ev.x - edgeX else edgeX - ev.x
             if (inward >= 60 * resources.displayMetrics.density && edgeFrom != buttonSide()) onBackPressed()
         }
-        if (edgeTaken && ev.actionMasked == android.view.MotionEvent.ACTION_UP && edgeFrom >= 5) {
+        if (edgeTaken && ev.actionMasked == android.view.MotionEvent.ACTION_UP && edgeFrom >= 7) {
+            val inward = if (edgeFrom == 7) edgeY - ev.y else ev.y - edgeY
+            if (inward >= 24 * resources.displayMetrics.density) DevTools.peek(this)
+        }
+        if (edgeTaken && ev.actionMasked == android.view.MotionEvent.ACTION_UP && (edgeFrom == 5 || edgeFrom == 6)) {
             val inward = if (edgeFrom == 5) ev.x - edgeX else edgeX - ev.x
             if (inward >= 40 * resources.displayMetrics.density) onBackPressed()
         }
@@ -506,6 +516,7 @@ class MainActivity : Activity() {
             // on a screen being tried on a tablet the tablet's bars stay, and the pretend one loses its own instead
             val fake = browser.devMode && DevTools.fakeScreen(this)
             DevTools.full = fake && (on || libFull)
+            if (!DevTools.full) DevTools.unpeek()
             var f = window.decorView.systemUiVisibility
             val top = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             val all = top or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION

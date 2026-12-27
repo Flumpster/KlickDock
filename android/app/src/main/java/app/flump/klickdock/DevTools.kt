@@ -325,7 +325,7 @@ object DevTools {
     }
 
     /** The fake phone's screen with its own status bar and buttons, seen whenever the app isn't covering them. */
-    private class PhoneBars(c: Context, private val dp: Float, dark: Boolean, val tablet: Boolean) : View(c) {
+    private class PhoneBars(c: Context, private val dp: Float, dark: Boolean, val tablet: Boolean, val passing: Boolean = false) : View(c) {
         /** How tall the strip with the buttons is. */
         val foot = if (tablet) TAB_FOOT else PHONE_FOOT
 
@@ -334,6 +334,8 @@ object DevTools {
             if (tablet) width / dp / 2 + (i - 1) * 100f else floatArrayOf(118f, 205.5f, 292f)[i] * (width / dp) / 411f
 
         private var ink = if (dark) 0xFFE9EAEE.toInt() else 0xFF2B2E36.toInt()
+        /** The buttons are quieter than the time and battery, as on a real phone. */
+        private val keys = if (passing) 0xFFC8C9CD.toInt() else if (dark) 0xFF9D9EA2.toInt() else 0xFF6B6E76.toInt()
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val path = Path()
         private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -366,9 +368,9 @@ object DevTools {
                     // left lit for a moment, so a quick tap still shows
                     postDelayed(letGo, 140)
                     if (now == first) when (now) {
-                        0 -> away(this, 2)
-                        1 -> away(this, 1)
-                        2 -> (context as? Activity)?.onBackPressed()
+                        0 -> leave(2)
+                        1 -> leave(1)
+                        2 -> { if (passing) linger(); (context as? Activity)?.onBackPressed() }
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> held = -1
@@ -380,7 +382,17 @@ object DevTools {
         override fun onHoverEvent(ev: MotionEvent): Boolean {
             val now = if (ev.actionMasked == MotionEvent.ACTION_HOVER_EXIT) -1 else at(ev.x, ev.y)
             if (now != over) { over = now; invalidate() }
-            return true
+            // bars lying over the app only take the mouse on their buttons
+            return !passing || now >= 0
+        }
+
+        /** Home or recents. Bars lying over the app go first, so they aren't in the picture of it. */
+        private fun leave(what: Int) {
+            if (!passing) { away(this, what); return }
+            val holder = parent as? ViewGroup ?: return
+            val own = (0 until holder.childCount).map { holder.getChildAt(it) }.filterIsInstance<PhoneBars>().firstOrNull { !it.passing } ?: return
+            unpeek()
+            own.postDelayed({ away(own, what) }, 60)
         }
 
         /** The wallpaper over these, which has to redraw the buttons whenever they change. */
@@ -393,16 +405,19 @@ object DevTools {
 
         /** The buttons in white, straight onto a wallpaper. */
         fun buttonsOver(c: Canvas) {
-            val was = ink
-            ink = 0xFFFFFFFF.toInt()
-            buttons(c, width / dp)
-            ink = was
+            buttons(c, width / dp, 0xFFFFFFFF.toInt())
         }
 
         override fun onDraw(c: Canvas) {
             val w = width / dp
+            if (passing) {
+                paint.style = Paint.Style.FILL
+                paint.color = 0x4A000000
+                c.drawRect(0f, 0f, width.toFloat(), (if (tablet) TAB_TOP else PHONE_TOP) * dp, paint)
+                c.drawRect(0f, height - foot * dp, width.toFloat(), height.toFloat(), paint)
+            }
             status(c, w)
-            buttons(c, w)
+            buttons(c, w, keys)
             // keeps the time right
             postInvalidateDelayed(10_000)
         }
@@ -449,7 +464,9 @@ object DevTools {
         }
 
         /** Recent apps, home, back and the accessibility button. */
-        private fun buttons(c: Canvas, w: Float) {
+        private fun buttons(c: Canvas, w: Float, colour: Int) {
+            val was = ink
+            ink = colour
             // spread as they are on a screen 411 wide, a tablet's are gathered in the middle
             val y = height / dp - if (tablet) 24f else 23f
             c.save()
@@ -476,7 +493,7 @@ object DevTools {
             path.moveTo(x - 6f, y); path.lineTo(x + 6f, y - 7.5f); path.lineTo(x + 6f, y + 7.5f); path.close()
             c.drawPath(path, paint)
             // the accessibility button, which only the phone has
-            if (tablet) { c.restore(); return }
+            if (tablet) { c.restore(); ink = was; return }
             x = 357f * w / 411f
             paint.style = Paint.Style.FILL
             c.drawCircle(x, y - 6f, 3f, paint)
@@ -485,6 +502,7 @@ object DevTools {
             path.lineTo(x + 8f, y + 1.5f); path.lineTo(x + 3f, y + 2.5f); path.lineTo(x, y + 9f); path.lineTo(x - 3f, y + 2.5f); path.lineTo(x - 8f, y + 1.5f); path.close()
             c.drawPath(path, paint)
             c.restore()
+            ink = was
         }
     }
 
@@ -508,7 +526,55 @@ object DevTools {
         return true
     }
 
+    /** The bars swiped into view over a full screen app. */
+    private var peekView: PhoneBars? = null
+    private val peekDone = Runnable {
+        val v = peekView ?: return@Runnable
+        peekView = null
+        v.animate().alpha(0f).setDuration(220).withEndAction { (v.parent as? ViewGroup)?.removeView(v) }
+    }
+
+    /** They go by themselves a little after the last touch. */
+    private fun linger() {
+        val v = peekView ?: return
+        v.removeCallbacks(peekDone)
+        v.postDelayed(peekDone, 2300)
+    }
+
+    fun unpeek() {
+        val v = peekView ?: return
+        peekView = null
+        v.removeCallbacks(peekDone)
+        (v.parent as? ViewGroup)?.removeView(v)
+    }
+
+    /** A swipe in from the top or bottom of a full screen app shows the status bar and buttons for a moment, over the app. */
+    fun peek(act: Activity) {
+        if (!full || !fakeScreen(act) || awayView?.parent != null) return
+        if (peekView?.context === act && peekView?.parent != null) { linger(); return }
+        unpeek()
+        val holder = act.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val own = (0 until holder.childCount).map { holder.getChildAt(it) }.filterIsInstance<PhoneBars>().firstOrNull() ?: return
+        val from = IntArray(2)
+        val to = IntArray(2)
+        holder.getLocationOnScreen(from)
+        own.getLocationOnScreen(to)
+        val v = PhoneBars(act, scaleOf(act, layout(act)), true, own.tablet, true)
+        v.tag = "kd-peek"
+        val round = (own.background as? GradientDrawable)?.cornerRadius ?: 0f
+        v.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) { outline.setRoundRect(0, 0, view.width, view.height, round) }
+        }
+        v.clipToOutline = true
+        holder.addView(v, FrameLayout.LayoutParams(own.width, own.height, Gravity.TOP or Gravity.LEFT).also { it.leftMargin = to[0] - from[0]; it.topMargin = to[1] - from[1] })
+        v.alpha = 0f
+        v.animate().alpha(1f).setDuration(140)
+        peekView = v
+        linger()
+    }
+
     private fun dismissAway() {
+        unpeek()
         val v = awayView ?: return
         awayView = null
         v.animate().alpha(0f).setDuration(140).withEndAction { (v.parent as? ViewGroup)?.removeView(v) }
@@ -591,6 +657,8 @@ object DevTools {
         private val target = RectF()
         private var over = false
         private var held = false
+        /** The touch going on belongs to the buttons. */
+        private var onKeys = false
 
         private fun text(c: Canvas, t: String, x: Float, y: Float, size: Float, colour: Int) {
             paint.color = colour
@@ -688,8 +756,9 @@ object DevTools {
 
         @Suppress("ClickableViewAccessibility")
         override fun onTouchEvent(ev: MotionEvent): Boolean {
-            // the buttons underneath answer for their own strip
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN && ev.y >= height - real.foot * dp) return false
+            // the buttons answer for their own strip. Handed over rather than let through, as in full screen the app lies over them
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) onKeys = ev.y >= height - real.foot * dp
+            if (onKeys) return real.onTouchEvent(ev)
             val on = target.contains(ev.x, ev.y)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> held = on
@@ -982,8 +1051,6 @@ object DevTools {
         }
     }
 
-    private var faces: Pair<Typeface, Typeface>? = null
-
     /**
      * The phone's name in the room left of it, where the list comes out, so the open list hides all of it.
      * Null when the phone leaves too little room.
@@ -997,26 +1064,18 @@ object DevTools {
         // the list starts past the rail, and this takes the same place
         val wide = min(px(216), ((holder.width - across) / 2f).toInt() - px(72))
         if (wide < px(110)) return null
-        val (title, small) = faces ?: (Typeface.createFromAsset(act.assets, "fonts/phone-name.ttf") to
-            Typeface.createFromAsset(act.assets, "fonts/phone-make.ttf")).also { faces = it }
-        fun words(t: String, face: Typeface, size: Int, colour: Int, spaced: Float) = TextView(act).also {
-            it.text = t; it.typeface = face; it.setTextColor(colour); it.letterSpacing = spaced
-            it.includeFontPadding = false; it.maxLines = 1; it.gravity = Gravity.CENTER
-            var s = size * d
-            it.paint.textSize = s
-            // a long name is made smaller until it fits on its line
-            while (it.paint.measureText(t) > wide - px(12) && s > 10 * d) { s -= d; it.paint.textSize = s }
-            it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, s)
-        }
         val gold = if (dark) 0xFFFFB224.toInt() else 0xFF8A5A00.toInt()
         val make = m.name.substringBefore(' ')
         val col = LinearLayout(act)
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_HORIZONTAL
         col.tag = "kd-rail-name"
-        col.addView(words(m.name.removePrefix("$make "), title, 46, if (dark) Color.WHITE else 0xFF1B202B.toInt(), 0f), LinearLayout.LayoutParams(wide, px(62)))
+        val room = (wide - px(12)).toFloat()
+        val title = Lettering.Line(act, m.name.removePrefix("$make "), Lettering.NAME, 46 * d, if (dark) Color.WHITE else 0xFF1B202B.toInt(), 0f, room)
+        col.addView(title, LinearLayout.LayoutParams(wide, px(62)))
         col.addView(View(act).also { it.setBackgroundColor(gold) }, LinearLayout.LayoutParams(min(px(110), wide), px(2)).also { it.topMargin = px(6) })
-        col.addView(words(make, small, 16, gold, 0.37f), LinearLayout.LayoutParams(wide, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = px(8) })
+        val maker = Lettering.Line(act, make, Lettering.MAKE, 16 * d, gold, 0.37f, room)
+        col.addView(maker, LinearLayout.LayoutParams(wide, maker.tall).also { it.topMargin = px(8) })
         return col to FrameLayout.LayoutParams(wide, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).also { it.setMargins(px(64), px(40), 0, 0) }
     }
 
