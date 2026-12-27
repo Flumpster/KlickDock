@@ -30,5 +30,5 @@ Flat Color Icons, copyright Icons8, MIT License. https://github.com/icons8/flat-
 
 ## Fonts
 
-Fredoka, Pacifico, Anton and Playfair Display, copyright their project authors, SIL Open Font License 1.1.
+Fredoka, Pacifico, Anton and Rajdhani, copyright their project authors, SIL Open Font License 1.1.
 https://github.com/google/fonts

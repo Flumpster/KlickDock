@@ -474,9 +474,10 @@ class MainActivity : Activity() {
                 }
                 // full screen on a tried screen: its own top and bottom edges bring its bars out, the frame beside them included
                 if (edgeFrom == 0 && box != null && DevTools.full && ev.rawX >= box.left && ev.rawX <= box.right) {
-                    val d = resources.displayMetrics.density
-                    if (kotlin.math.abs(ev.rawY - box.bottom) <= 32 * d) edgeFrom = 7
-                    else if (kotlin.math.abs(ev.rawY - box.top) <= 32 * d) edgeFrom = 8
+                    // in the tablet's own sizes, so every model is as easy to catch. A swipe may start on the body round the screen or past it
+                    val d = android.content.res.Resources.getSystem().displayMetrics.density
+                    if (ev.rawY >= box.bottom - 56 * d && ev.rawY <= box.bottom + 96 * d) edgeFrom = 7
+                    else if (ev.rawY <= box.top + 56 * d && ev.rawY >= box.top - 96 * d) edgeFrom = 8
                 }
             }
             android.view.MotionEvent.ACTION_MOVE -> if (!edgeTaken && edgeFrom != 0) {
@@ -490,6 +491,8 @@ class MainActivity : Activity() {
                     cancel.action = android.view.MotionEvent.ACTION_CANCEL
                     super.dispatchTouchEvent(cancel)
                     cancel.recycle()
+                    // shown as soon as the swipe is clear, not on lifting, which the tablet's own gestures can take away
+                    if (edgeFrom >= 7) DevTools.peek(this)
                 }
             }
         }
@@ -498,10 +501,6 @@ class MainActivity : Activity() {
             // and doing it here too would go back twice. Not from the side a turned phone has its buttons on.
             val inward = if (edgeFrom == 3) ev.x - edgeX else edgeX - ev.x
             if (inward >= 60 * resources.displayMetrics.density && edgeFrom != buttonSide()) onBackPressed()
-        }
-        if (edgeTaken && ev.actionMasked == android.view.MotionEvent.ACTION_UP && edgeFrom >= 7) {
-            val inward = if (edgeFrom == 7) edgeY - ev.y else ev.y - edgeY
-            if (inward >= 24 * resources.displayMetrics.density) DevTools.peek(this)
         }
         if (edgeTaken && ev.actionMasked == android.view.MotionEvent.ACTION_UP && (edgeFrom == 5 || edgeFrom == 6)) {
             val inward = if (edgeFrom == 5) ev.x - edgeX else edgeX - ev.x

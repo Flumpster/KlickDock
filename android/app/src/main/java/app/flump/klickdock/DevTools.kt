@@ -1070,12 +1070,16 @@ object DevTools {
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_HORIZONTAL
         col.tag = "kd-rail-name"
+        // tall letters such as d and l stand a little over their line
+        col.clipChildren = false
         val room = (wide - px(12)).toFloat()
         val title = Lettering.Line(act, m.name.removePrefix("$make "), Lettering.NAME, 46 * d, if (dark) Color.WHITE else 0xFF1B202B.toInt(), 0f, room)
-        col.addView(title, LinearLayout.LayoutParams(wide, px(62)))
-        col.addView(View(act).also { it.setBackgroundColor(gold) }, LinearLayout.LayoutParams(min(px(110), wide), px(2)).also { it.topMargin = px(6) })
         val maker = Lettering.Line(act, make, Lettering.MAKE, 16 * d, gold, 0.37f, room)
-        col.addView(maker, LinearLayout.LayoutParams(wide, maker.tall).also { it.topMargin = px(8) })
+        // measured from the letters themselves, so there is the same space above the rule as below it
+        val gap = px(16)
+        col.addView(title, LinearLayout.LayoutParams(wide, title.tall).also { it.topMargin = gap })
+        col.addView(View(act).also { it.setBackgroundColor(gold) }, LinearLayout.LayoutParams(min(px(110), wide), px(2)).also { it.topMargin = maxOf(0, gap - title.tail) })
+        col.addView(maker, LinearLayout.LayoutParams(wide, maker.tall).also { it.topMargin = gap })
         return col to FrameLayout.LayoutParams(wide, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).also { it.setMargins(px(64), px(40), 0, 0) }
     }
 
