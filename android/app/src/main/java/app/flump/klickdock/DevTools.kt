@@ -975,12 +975,12 @@ object DevTools {
         hide.background = shape(0x14FFFFFF, 10)
         hide.contentDescription = "Hide the bar"
         hide.setOnClickListener { setBare(act, holder, true) }
-        bar.addView(hide, slot().also { if (flat) it.rightMargin = px(8) else it.bottomMargin = px(8) })
+        if (flat) bar.addView(hide, slot().also { it.rightMargin = px(8) })
         val back = words("✕", 18, Color.WHITE)
         back.gravity = Gravity.CENTER
         back.contentDescription = "Real screen"
         back.setOnClickListener { listOpen = ""; specsOpen = false; setLayout(act, ""); restart(act) }
-        bar.addView(back, slot())
+        if (flat) bar.addView(back, slot())
 
         val all = LinearLayout(act)
         if (flat) all.orientation = LinearLayout.VERTICAL
@@ -1036,6 +1036,9 @@ object DevTools {
             side.background = shape(0xFF1B202B.toInt(), 14)
             side.setPadding(0, px(8), 0, px(8))
             side.isClickable = true
+            // the cross in the top right corner, where it is on a tablet held wide
+            side.addView(back, slot().also { it.bottomMargin = px(8) })
+            side.addView(hide, slot().also { it.bottomMargin = px(8) })
             side.addView(info(), slot())
             side.tag = "kd-rail-side"
             side.elevation = px(16).toFloat()
