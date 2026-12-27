@@ -1845,3 +1845,10 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 :root:not([data-theme="light"]) #aboutTour { background: #353c4a; border-color: #5a6478; }
 .dv-pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.5 monospace; user-select: text; -webkit-user-select: text; }
 .dv-none { margin: 0; color: var(--muted); }
+/* Developer options holds more than the other pages, so it sits closer together and fits a tablet held wide */
+@media (min-width: 700px) {
+  .kset-pane[data-pane="dev"] .ksd-h { margin-top: 0; margin-bottom: 4px; }
+  .kset-pane[data-pane="dev"] .fld { margin: 4px 0; }
+  .kset-pane[data-pane="dev"] .fld .hint { line-height: 1.3; margin-top: 2px; }
+  .kset-pane[data-pane="dev"] .ksd-row { padding-top: 5px; padding-bottom: 5px; }
+}

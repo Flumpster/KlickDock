@@ -6744,7 +6744,13 @@ function scan(){try{var all=[].filter.call(document.querySelectorAll('input'),fu
 var due=0;function soon(){if(!due)due=setTimeout(function(){due=0;scan()},400)}
 document.addEventListener('DOMContentLoaded',soon);window.addEventListener('load',soon);document.addEventListener('focusin',soon,true);
 new MutationObserver(soon).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['style','class','type','hidden']});soon();
-document.addEventListener('click',function(ev){var e=ev.target;if(!ev.isTrusted||!e||e.__kdk==null)return;var x=e.getBoundingClientRect().right-e.__kdk;if(ev.clientX>=x-32&&ev.clientX<=x+8){ev.preventDefault();open(e,true)}},true);
+function onKey(ev,e){var x=e.getBoundingClientRect().right-e.__kdk;return ev.clientX>=x-32&&ev.clientX<=x+8}
+// a tap on the key picks the box without bringing the keyboard up, a tap anywhere else in it types as usual
+function quiet(e){if(e.__kdq)return;e.__kdq=1;e.__kdim=e.getAttribute('inputmode');e.setAttribute('inputmode','none')}
+function loud(e){if(!e||!e.__kdq)return;e.__kdq=0;if(e.__kdim==null)e.removeAttribute('inputmode');else e.setAttribute('inputmode',e.__kdim)}
+document.addEventListener('pointerdown',function(ev){var e=ev.target;if(!ev.isTrusted||!e||e.__kdk==null)return;e.__kdt=onKey(ev,e);if(!e.__kdt)loud(e);else if(document.activeElement!==e)quiet(e)},true);
+document.addEventListener('focusout',function(ev){loud(ev.target)},true);
+document.addEventListener('click',function(ev){var e=ev.target;if(!ev.isTrusted||!e||e.__kdk==null)return;if(e.__kdt){ev.preventDefault();open(e,true)}},true);
 }catch(e){}})();"""
 
     /** Puts a login (or, with strong = true, a new password in every password box) into the page. */

@@ -150,10 +150,10 @@ object DevTools {
     private fun railRoom(): Int = (64 * Resources.getSystem().displayMetrics.density).toInt()
 
     // the picture of a phone the screen is shown inside, and where in that picture the screen is
-    private const val FRAME_W = 612
-    private const val FRAME_H = 1293
-    private const val HOLE_X = 26
-    private const val HOLE_Y = 24
+    private const val FRAME_W = 602
+    private const val FRAME_H = 1283
+    private const val HOLE_X = 19
+    private const val HOLE_Y = 17
     private const val HOLE_W = 560
     private const val HOLE_H = 1245
     /** The status and button bars of that phone in dp, which the app isn't drawn under. */

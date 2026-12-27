@@ -1257,6 +1257,10 @@ class MainActivity : Activity() {
             else lockPolicy = if (policy == "always" || policy == "restart") policy else "away"
         }
 
+        /** The padlock was tapped, so the next way in asks for the phone's lock again. */
+        @JavascriptInterface
+        fun privForget() { runOnUiThread { unlockedAt = 0L } }
+
         @JavascriptInterface
         fun setSecure(on: Boolean) { this@MainActivity.setSecure(on) }
 

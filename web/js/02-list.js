@@ -668,7 +668,7 @@ function bindList(){
     const ft = e.target.closest('[data-act="foldTog"]');
     if (ft) { toggleShut(ft.parentElement.dataset.id); renderSide(); return; }
     const pl = e.target.closest('[data-act="lockPrivate"]');
-    if (pl) { lockPriv(); closeDrawer && closeDrawer(); return; }
+    if (pl) { lockPriv(); nat("privForget"); closeDrawer && closeDrawer(); return; }
     const po = e.target.closest('[data-act="openPrivate"]');
     if (po) { openPrivate(); return; }
     const v = e.target.closest("[data-view]");
