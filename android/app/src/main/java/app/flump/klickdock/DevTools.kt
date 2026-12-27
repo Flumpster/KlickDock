@@ -150,12 +150,12 @@ object DevTools {
     private fun railRoom(): Int = (64 * Resources.getSystem().displayMetrics.density).toInt()
 
     // the picture of a phone the screen is shown inside, and where in that picture the screen is
-    private const val FRAME_W = 615
-    private const val FRAME_H = 1334
-    private const val HOLE_X = 25
-    private const val HOLE_Y = 25
+    private const val FRAME_W = 612
+    private const val FRAME_H = 1293
+    private const val HOLE_X = 26
+    private const val HOLE_Y = 24
     private const val HOLE_W = 560
-    private const val HOLE_H = 1279
+    private const val HOLE_H = 1245
     /** The status and button bars of that phone in dp, which the app isn't drawn under. */
     private const val PHONE_TOP = 39
     private const val PHONE_FOOT = 47
@@ -255,7 +255,7 @@ object DevTools {
         if (holder.findViewWithTag<View>(tag) == null) {
             val screen = PhoneBars(act, scale, dark)
             screen.tag = "$tag back"
-            screen.background = GradientDrawable().also { it.setColor(if (dark) 0xFF0F1115.toInt() else 0xFFE8E4DA.toInt()); it.cornerRadius = 56 * sx }
+            screen.background = GradientDrawable().also { it.setColor(if (dark) 0xFF0F1115.toInt() else 0xFFE8E4DA.toInt()); it.cornerRadius = 62 * sx }
             val over = ImageView(act)
             over.tag = tag
             over.setImageResource(R.drawable.frame_f6p)
