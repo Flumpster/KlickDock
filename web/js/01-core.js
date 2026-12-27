@@ -516,9 +516,6 @@ function toast(msg, o){
 
 // ---- dialogs ----
 const modals = [];
-// A page opened from another page gets a back arrow to it. The X still closes the lot.
-let pageBack = null;
-function goDeeper(open, back){ pageBack = back; try { open(); } finally { pageBack = null; } }
 // every popup window has a tile beside its title with an icon to suit it
 function kwIcon(t){
   const rules = [[/^(delete|wipe)/i,"trash"], [/^move/i,"moveto"], [/^“/,"link"], [/couldn|can.t|failed|not ready|discard|^reset/i,"alert"], [/password|vault|recovery|private|one more step/i,"lock"],
@@ -529,15 +526,15 @@ function kwIcon(t){
   return IC[r ? r[1] : "info"] || IC.info;
 }
 // A closed window leaves a copy behind that slides down. The window itself is gone at once, so nothing else has to wait for it.
-let sfOpened = 0, sfShutAt = -1, sfFrom = null;
+let sfOpened = 0, sfShutAt = -1;
 function sfLeave(wrap){
-  if (["km-wrap", "iex-wrap", "m-over", "ep-out"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
+  if (["km-wrap", "iex-wrap", "sf-own", "ep-out"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
   const ghost = wrap.cloneNode(true), top = wrap.querySelector(".sh-body").scrollTop, opened = sfOpened;
   ghost.querySelectorAll("[id]").forEach(x => x.removeAttribute("id"));
   ghost.classList.remove("ep-win", "ep-back", "ep-wait"); ghost.classList.add("sf-gone"); ghost.setAttribute("aria-hidden", "true");
   wrap.before(ghost); ghost.querySelector(".sh-body").scrollTop = top;
-  // another window straight after means this one was only swapped, so there is nothing to slide away
-  queueMicrotask(() => { if (sfOpened !== opened) ghost.remove(); else setTimeout(() => ghost.remove(), 210); });
+  // with another window straight after, that one keeps the shade and this one only slides away behind it
+  queueMicrotask(() => { if (sfOpened !== opened) ghost.classList.add("sf-under"); setTimeout(() => ghost.remove(), 210); });
 }
 // the end of a long window fades out while there is more below
 function sfFade(body){
@@ -556,22 +553,20 @@ function tuckUnder(m, under){
     wrap.style.paddingTop = top + "px"; sheet.style.maxWidth = (up.offsetWidth - 24) + "px";
     return top + sheet.offsetHeight + 8 <= wrap.clientHeight;
   };
-  wrap.classList.add("m-tuck");
-  if (!place()) { wrap.classList.remove("m-tuck"); wrap.style.paddingTop = sheet.style.maxWidth = ""; return; }
-  wrap.classList.remove("ov-in"); under.classList.remove("ov-dim");
+  wrap.classList.add("m-over", "m-tuck");
+  if (!place()) { wrap.classList.remove("m-over", "m-tuck"); wrap.style.paddingTop = sheet.style.maxWidth = ""; return; }
   window.addEventListener("resize", place);
   const shut = m.close; m.close = v => { window.removeEventListener("resize", place); shut(v); };
 }
-// one window swapped for another: it grows or shrinks from the old size while the new page fades in
-function sfGlide(sheet, was){
-  if (!sheet.isConnected || !sheet.animate) return;
-  const size = (w, h) => ({ width: w + "px", maxWidth: w + "px", height: h + "px" });
-  const ease = { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" };
-  sheet.animate([size(was.w, was.h), size(sheet.offsetWidth, sheet.offsetHeight)], ease);
-  [...sheet.children].forEach(c => c.animate([{ opacity: 0 }, { opacity: 1 }], ease));
+// Every window over another rises in front of it. There is one shade, and the one underneath steps back into it.
+function sfStack(){
+  const L = modals.filter(x => !x.el.classList.contains("km-wrap")).map(x => x.el), own = e => !e || e.classList.contains("sf-own");
+  L.forEach((el, i) => {
+    el.classList.toggle("sf-over", i > 0 && !own(el));
+    el.classList.toggle("ov-dim", !own(L[i + 1]) && !L[i + 1].classList.contains("m-tuck"));
+  });
 }
 function modal(o){
-  const from = pageBack; pageBack = null;
   sfOpened++;
   const wrap = document.createElement("div");
   wrap.className = "modal";
@@ -586,7 +581,7 @@ function modal(o){
   const body = wrap.querySelector(".sh-body"), foot = wrap.querySelector(".sh-foot");
   if (typeof o.body === "string") body.innerHTML = o.body; else if (o.body) body.appendChild(o.body);
   const m = { el: wrap, body, foot, closed: false };
-  m.close = v => { if (m.closed) return; m.closed = true; sfShutAt = sfOpened; const s = wrap.querySelector(".sheet"); sfFrom = { menu: wrap.classList.contains("km-wrap"), w: s.offsetWidth, h: s.offsetHeight }; queueMicrotask(() => { sfShutAt = -1; }); const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); sfLeave(wrap); wrap.remove(); if (o.onClose) o.onClose(v); };
+  m.close = v => { if (m.closed) return; m.closed = true; sfShutAt = sfOpened; queueMicrotask(() => { sfShutAt = -1; }); const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); sfLeave(wrap); wrap.remove(); sfStack(); if (o.onClose) o.onClose(v); const top = modals[modals.length - 1]; if (top && top.again) top.again(); };
   m.setActions = list => {
     foot.innerHTML = "";
     // the cross at the top does the closing, so a button that only closes is left out
@@ -602,25 +597,18 @@ function modal(o){
   wrap.querySelector("[data-x]").onclick = () => m.close(o.cancelValue);
   m.setBack = fn => { m.back = fn || null; wrap.querySelector("[data-kb]").hidden = !fn; };
   wrap.querySelector("[data-kb]").onclick = () => { if (m.back) m.back(); };
-  if (from) m.setBack(() => { m.close(o.cancelValue); from(); });
   wrap.addEventListener("pointerdown", e => { if (e.target === wrap && !o.sticky) { m._down = true; } else m._down = false; });
   wrap.addEventListener("click", e => { if (e.target === wrap && m._down && !o.sticky) m.close(o.cancelValue); });
-  // "over": it takes the place of the window underneath, which comes back when this one closes, so the two never show through each other
-  if (o.over && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); };
-    // it rises and slides down like any other window. The picture editor's windows look after their own
-    // The one underneath stays where it is, dimmed, so nothing flashes or pops back
-    if (!o.ownSlide) { wrap.classList.add("ov-in"); under.classList.replace("m-under", "ov-dim"); slideShut(m);
-      const go = m.close; m.close = v => { under.classList.remove("ov-dim"); go(v); };
-    }
-  }
+  // the picture editor's windows look after themselves: the one underneath is hidden while they are up
+  if (o.ownSlide) wrap.classList.add("sf-own");
+  if (o.over && o.ownSlide && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }
   try { const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur(); } catch (e) {}
-  // a menu isn't a window, so what it opens still rises like any other
-  const was = sfShutAt === sfOpened - 1 && !o.menu && sfFrom && !sfFrom.menu ? sfFrom : null;
-  if (was) wrap.classList.add("sf-swap");
+  if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
+  if (o.drop) wrap.classList.add("km-wrap");   // set before the shading is worked out, a drop-down shades nothing
   $("layer").appendChild(wrap);
-  if (was) queueMicrotask(() => sfGlide(wrap.querySelector(".sheet"), was));
   modals.push(m);
-  if (o.tuck && wrap.classList.contains("m-over")) tuckUnder(m, modals[modals.length - 2].el);
+  if (o.tuck && modals.length > 1) tuckUnder(m, modals[modals.length - 2].el);
+  sfStack();
   sfFade(body);
   return m;
 }
@@ -649,10 +637,9 @@ function promptBox(title, label, value, okLabel, hint){
 // A list of actions in a sheet: items are { icon, label, fn, danger, small } or "-" for a divider.
 // With "at" (a button) it drops down from that button like the browser's menu, with lines between the sections and no title.
 function menuSheet(title, items, sub, at, from){
-  const m = modal({ title, menu: true, icon: IC.list, body: (sub ? '<div class="lnk-head">' + esc(sub) + '</div>' : "") + '<div class="menu-list"></div>' });
+  const m = modal({ title, menu: true, drop: !!at, icon: IC.list, body: (sub ? '<div class="lnk-head">' + esc(sub) + '</div>' : "") + '<div class="menu-list"></div>' });
   if (at) {
     const r = at.getBoundingClientRect();
-    m.el.classList.add("km-wrap");
     m.el.style.setProperty("--km-top", Math.round(r.bottom + 2) + "px");
     m.el.style.setProperty("--km-right", Math.max(6, Math.round(innerWidth - r.right)) + "px");
     m.el.querySelector(".sheet").setAttribute("aria-label", title);
@@ -682,14 +669,23 @@ function pickFromSelect(sel){
   Array.from(sel.options).forEach(o => {
     if (o.disabled || o.hidden) return;
     const on = o.value === sel.value;
-    const eng = o.dataset.eng;   // search engines carry their icon, so their tick moves to the end of the row
-    items.push({ icon: eng ? engIcon(eng) : on ? IC.check : '<span class="mi-gap"></span>', small: eng && on ? "✓" : "", label: o.textContent.replace(/\u00a0/g, " ").trim() || o.value, fn: () => {
+    const eng = o.dataset.eng;   // search engines carry their icon. The tick sits at the end of the row
+    items.push({ icon: eng ? engIcon(eng) : "", small: on ? "✓" : "", label: o.textContent.replace(/\u00a0/g, " ").trim() || o.value, fn: () => {
       if (sel.value === o.value) return;
       sel.value = o.value;
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     } });
   });
-  menuSheet(lab, items);
+  // it drops from the box itself, lined up with its left edge, never narrower than the box or than its longest name. Upwards when there is more room there
+  const box = sel.closest(".kse-box") || sel, m = menuSheet(lab, items, "", box), sheet = m.el.querySelector(".sheet");
+  const r = box.getBoundingClientRect(), below = innerHeight - r.bottom - 10, above = r.top - 10;
+  m.el.classList.add("km-drop");
+  sheet.style.width = "max-content"; sheet.style.minWidth = Math.round(r.width) + "px";
+  sheet.style.left = Math.round(Math.max(6, Math.min(r.left, innerWidth - sheet.offsetWidth - 6))) + "px"; sheet.style.right = "auto";
+  const h = sheet.querySelector(".sh-body").scrollHeight + 2;
+  const up = h > below && above > below, room = up ? above : below;
+  sheet.style.maxHeight = Math.round(room) + "px";
+  if (up) { sheet.style.top = Math.round(r.top - 2 - Math.min(h, room)) + "px"; sheet.style.transformOrigin = "bottom right"; }
 }
 ["mousedown", "click"].forEach(t => document.addEventListener(t, e => {
   const sel = e.target && e.target.closest && e.target.closest("select");

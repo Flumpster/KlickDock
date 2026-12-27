@@ -136,19 +136,19 @@ function settingsDialog(start){
   }
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-s]"); if (!b) return;
-    if (b.dataset.s === "backup") { m.close(); goDeeper(backupDialog, () => settingsDialog("data")); }
-    else if (b.dataset.s === "clear") nat("clearBrowsing");
-    else if (b.dataset.s === "dvlog") { m.close(); goDeeper(dvLogDialog, () => settingsDialog("dev")); }
-    else if (b.dataset.s === "dvdevice") { m.close(); goDeeper(dvDeviceDialog, () => settingsDialog("dev")); }
-    else if (b.dataset.s === "dverr") { m.close(); goDeeper(dvErrorDialog, () => settingsDialog("dev")); }
-    else if (b.dataset.s === "shield") nat("clearShield");
+    if (b.dataset.s === "backup") backupDialog();
+    else if (b.dataset.s === "clear") clearDataDialog(false);
+    else if (b.dataset.s === "dvlog") dvLogDialog();
+    else if (b.dataset.s === "dvdevice") dvDeviceDialog();
+    else if (b.dataset.s === "dverr") dvErrorDialog();
+    else if (b.dataset.s === "shield") clearDataDialog(true);
     else if (b.dataset.s === "trash") {
       if (!(db.trash || []).length) return toast("The trash is already empty");
       await trashAct("emptyAll"); b.querySelector("i").textContent = inTrash(); b.disabled = !(db.trash || []).length;
     }
     else if (b.dataset.s === "pwexp") vaultExportAsk();
     else if (b.dataset.s === "pwdel") vaultDeleteAsk();
-    else if (b.dataset.s === "sync") { m.close(); goDeeper(syncDialog, () => settingsDialog("data")); }
+    else if (b.dataset.s === "sync") syncDialog();
     else if (b.dataset.s === "wipe") {
       const pn = KD.privateCount();
       if (!(await confirmBox("Reset KlickDock?", "This puts the app back to how it was when you installed it: all " + plural(db.links.filter(l => !isPrivLink(l)).length, "link") + " and " + plural(db.folders.filter(f => f.id !== PRIV).length, "folder") + (pn ? ", the " + plural(pn, "private link") : "") + (vaultExists() ? ", the password vault" : "") + ", the browser tabs, Shield rules and every setting. The app will close. Make a backup first if you might want anything back.", "Reset everything", true))) return;
@@ -164,6 +164,15 @@ function settingsDialog(start){
       setTimeout(() => { try { maybeIntro(); } catch (e) {} }, 600);
     }
   });
+}
+// what Android should remove, one digit for each thing it knows about
+function clearDataDialog(shield){
+  const rows = shield ? [[3, "Shield statistics", true], [4, "Query log", true]] : [[0, "Cookies and site data", true], [1, "Cache", true], [2, "Browsing history", false]];
+  const on = [0, 0, 0, 0, 0];
+  rows.forEach(([i, , v]) => { on[i] = v ? 1 : 0; });
+  const m = modal({ title: shield ? "Clear Shield data" : "Clear browsing data", icon: IC.trash, body: rows.map(([i, t, v]) => toggleHtml("cd-" + i, t, "", v)).join(""),
+    actions: [{ label: "Cancel" }, { label: "Clear", cls: "pri", id: "cdGo", fn: () => { nat("clearData", on.join("")); } }] });
+  rows.forEach(([i]) => bindToggle(m.body, "cd-" + i, v => { on[i] = v ? 1 : 0; m.foot.querySelector("#cdGo").disabled = !on.includes(1); }));
 }
 function aboutDialog(){
   const m = modal({ title: "About", body: '<div id="aboutBox"></div>', actions: [{ label: "Done", cls: "pri" }] });

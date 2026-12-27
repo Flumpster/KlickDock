@@ -351,7 +351,6 @@ textarea.field { min-height: 84px; resize: vertical; }
 input::-webkit-calendar-picker-indicator { display: none !important; }
 .seg.full button { white-space: nowrap; padding: 0 8px; }
 
-.mi-gap { width: 22px; height: 22px; flex: none; }
 
 html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
@@ -1398,8 +1397,7 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 #layer .modal:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
 /* only the shade behind fades, never the window itself, so nothing shows through it */
 #layer .modal:not(.km-wrap):not(.iex-wrap) { animation: sfDim .2s ease-out; }
-#layer .modal.sf-swap:not(.km-wrap):not(.iex-wrap),
-#layer .modal.sf-swap:not(.km-wrap):not(.iex-wrap) > .sheet { animation: none; }
+#layer .modal.sf-swap:not(.km-wrap):not(.iex-wrap) { animation: none; }
 #layer .modal.sf-gone:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .2s ease-in forwards; }
 #layer .modal.sf-gone:not(.km-wrap):not(.iex-wrap) { pointer-events: none; animation: sfUndim .2s ease-in forwards; }
 @keyframes sfDim { from { background-color: transparent; } }
@@ -1411,8 +1409,8 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 #layer .modal.ep-win.ep-out > .sheet { animation: epDown .2s ease-in forwards; pointer-events: none; }
 #layer .modal.ep-win.ep-out { background: transparent; transition: background .2s; }
 #layer .modal.ep-wait > .sheet { animation: epDown .22s ease-in forwards; pointer-events: none; }
-#layer .modal.ep-back > .sheet, #layer .modal.m-over.ep-in > .sheet, #layer .modal.m-over.ov-in > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
-#layer .modal.m-over.ep-in.ep-out > .sheet, #layer .modal.m-over.ov-in.ep-out > .sheet { animation: epDown .2s ease-in forwards; }
+#layer .modal.ep-back > .sheet, #layer .modal.m-over.ep-in > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
+#layer .modal.m-over.ep-in.ep-out > .sheet { animation: epDown .2s ease-in forwards; }
 @media (min-width: 600px) { #layer .modal.ep-in > .sheet { max-width: 544px; } }
 @keyframes epUp { from { transform: translateY(100vh); } to { transform: none; } }
 @keyframes epDown { from { visibility: visible; transform: none; } to { visibility: hidden; transform: translateY(100vh); } }
@@ -1878,6 +1876,17 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 @keyframes tkIn { from { transform: none; clip-path: inset(-8px -40px -40px -40px); } to { visibility: hidden; transform: translateY(calc(-100% - 8px)); clip-path: inset(calc(100% + 8px) -40px -40px -40px); } }
 
 /* a window over another: one shade behind both, and the lower one steps back into it */
-#layer .modal.m-over.ov-in:not(.km-wrap) { background: transparent; animation: none; }
+#layer .modal.sf-over:not(.km-wrap) { background: transparent; animation: none; }
 #layer .modal > .sheet { transition: filter .25s ease; }
 #layer .modal.ov-dim > .sheet { filter: brightness(.45); }
+/* one swapped for another slides away behind it */
+#layer .modal.sf-gone.sf-under:not(.km-wrap):not(.iex-wrap) { background: transparent; animation: none; }
+#layer .modal.m-over.m-tuck.sf-gone:not(.km-wrap) > .sheet { animation: tkIn .2s ease-in forwards; }
+
+/* a drop-down's names stay on one line, with the tick a little way off */
+.km-drop .mi > span { white-space: nowrap; }
+.km-drop .mi > small { margin-left: auto; padding-left: 14px; }
+.km-drop .mi { gap: 10px; padding-left: 12px; padding-right: 12px; }
+.km-drop .mi > small { padding-left: 4px; }
+/* the sort box stays one size whatever is picked, so every name fits in it and in the list under it */
+@media (min-width: 720px) { .head:not(.two) .sortsel { width: 156px; flex: none; } }

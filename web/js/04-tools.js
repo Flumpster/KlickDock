@@ -391,12 +391,10 @@ function backupChoice(send){
   note();
 }
 function backupDialog(){
-  const last = db.settings.lastBackup;
-  const up = pageBack;   // where this window's own back arrow goes, if it has one
-  const here = () => goDeeper(backupDialog, up);
+  const sum = () => { const last = db.settings.lastBackup; return plural(db.links.length, "link") + ' and ' + plural(db.folders.length, "folder") + '. ' + (last ? "Last backup " + ago(last) + "." : "You haven’t made a backup yet."); };
   const kept = keptRaw(), keptN = countOf(kept);
   const m = modal({ title: "Backup and restore", body:
-    '<p class="muted" style="margin:6px 0 0">' + plural(db.links.length, "link") + ' and ' + plural(db.folders.length, "folder") + '. ' + (last ? "Last backup " + ago(last) + "." : "You haven’t made a backup yet.") + '</p>' +
+    '<p class="muted" style="margin:6px 0 0" id="bkSum">' + sum() + '</p>' +
     '<div class="menu-list" style="margin-top:10px">' +
     (keptN ? '<button class="mi tall" data-b="kept">' + IC.upload + '<span class="mt"><b>Restore safety copy (' + plural(keptN, "link") + ')</b><i>Set aside when your library came up empty. Links you have added since are kept.</i></span></button>' +
       '<button class="mi tall" data-b="keptdel">' + IC.trash + '<span class="mt"><b>Delete safety copy</b><i>Removes only the set aside copy. Your library is not touched.</i></span></button>' : "") +
@@ -406,15 +404,16 @@ function backupDialog(){
     '<button class="mi tall" data-b="html">' + IC.download + '<span class="mt"><b>Export as browser bookmarks</b><i>Links and folders only, as an .html file for Chrome, Firefox or Edge. No notes, pictures or private folder.</i></span></button>' +
     '<button class="mi tall" data-b="restore">' + IC.upload + '<span class="mt"><b>Import or restore a file</b><i>A KlickDock backup (encrypted or not), a bookmarks file or a list of links.</i></span></button></div>',
     actions: [{ label: "Close" }] });
+  m.again = () => { m.body.querySelector("#bkSum").textContent = sum(); };   // what was done on top of it shows when it comes back
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-b]"); if (!b) return;
     if (b.dataset.b === "kept") { if (restoreCopy(kept)) m.close(); }
-    else if (b.dataset.b === "keptdel") { if (await confirmBox("Delete safety copy?", "The set aside copy with " + plural(keptN, "link") + " will be gone for good.", "Delete", true)) { keptWrite(""); m.close(); goDeeper(backupDialog, up); } }
-    else if (b.dataset.b === "sync") { m.close(); goDeeper(syncDialog, here); }
-    else if (b.dataset.b === "save") { m.close(); goDeeper(() => backupChoice(false), here); }
-    else if (b.dataset.b === "cloud") { m.close(); goDeeper(() => backupChoice(true), here); }
+    else if (b.dataset.b === "keptdel") { if (await confirmBox("Delete safety copy?", "The set aside copy with " + plural(keptN, "link") + " will be gone for good.", "Delete", true)) { keptWrite(""); m.close(); backupDialog(); } }
+    else if (b.dataset.b === "sync") syncDialog();
+    else if (b.dataset.b === "save") backupChoice(false);
+    else if (b.dataset.b === "cloud") backupChoice(true);
     else if (b.dataset.b === "html") { const n = await saveTextFile("KlickDock-bookmarks-" + stamp() + ".html", "text/html", exportHtml()); if (n) { toast("Bookmarks exported"); m.close(); } }
-    else { m.close(); goDeeper(importDialog, here); }
+    else importDialog();
   });
 }
 

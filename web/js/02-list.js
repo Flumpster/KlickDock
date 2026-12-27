@@ -6,8 +6,8 @@ let shown = 120;
 const sel = new Set();
 let selecting = false, selManual = false;
 
-const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Recently opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder" };
-const SORTS = { new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Recently opened", mine: "My order" };
+const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Last opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder" };
+const SORTS = { new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Last opened", mine: "My order" };
 let reordering = false, folderReordering = false;
 const GRIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>';
 const byName = new Intl.Collator(undefined, { sensitivity: "base" });   // one sorter for the lot, far quicker than asking each time
@@ -91,7 +91,7 @@ function viewTitle(){
   if (view.t === "tag") return "#" + view.id;
   return VIEW_NAMES[view.t] || "All links";
 }
-// cards, list or launcher is remembered for each section and each folder. Recently opened starts as a list.
+// cards, list or launcher is remembered for each section and each folder. Last opened starts as a list.
 function layoutKey(){ return view.t === "vault" ? "vault:" + (query ? "search" : VAULT.tab) : query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t; }
 // "vault" alone is the one choice all password lists used to share, still the start for any not yet picked
 function layoutMode(){ const k = layoutKey(), v = db.settings.views || {}; return v[k] || (k.startsWith("vault:") && v.vault) || (k === "recent" ? "list" : db.settings.view); }
@@ -131,7 +131,7 @@ function renderSide(){
   h += sideItem("all", "", IC.layers, "All links", L.length);
   h += sideItem("pinned", "", IC.pin, "Pinned", L.filter(l => l.pin).length);
   h += sideItem("later", "", IC.later, "Reading list", unread ? unread + " new" : L.filter(l => l.later).length);
-  h += sideItem("recent", "", IC.clock, "Recently opened", L.filter(l => l.opened).length);
+  h += sideItem("recent", "", IC.clock, "Last opened", L.filter(l => l.opened).length);
   if (db.folders.length) h += sideItem("inbox", "", IC.inbox, "No folder", L.filter(l => !l.folder).length);
   if (dead) h += sideItem("dead", "", IC.alert, "Dead links", dead, " bad");
   if (moved) h += sideItem("moved", "", IC.link, "Address changed", moved);
@@ -1250,7 +1250,7 @@ function listAct(a){
   if (a === "add") openEditor(null);
   else if (a === "import") importDialog();
   else if (a === "newFolder") newFolderFlow();
-  else if (a === "clearRecent") withUndo("Recently opened cleared", () => db.links.forEach(l => { if (l.opened) l.opened = 0; }));
+  else if (a === "clearRecent") withUndo("Last opened cleared", () => db.links.forEach(l => { if (l.opened) l.opened = 0; }));
   else if (a === "editTags") tagsDialog();
   else if (a === "updateAll") updateAllMoved(visibleLinks().filter(isMoved));
   else if (a === "reorder") toggleReorder();

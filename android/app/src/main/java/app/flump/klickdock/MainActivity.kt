@@ -1594,10 +1594,7 @@ class MainActivity : Activity() {
         fun setShowTouches(on: Boolean) { getSharedPreferences("kd_native", 0).edit().putBoolean("showtouch", on).apply() }
 
         @JavascriptInterface
-        fun clearBrowsing() { runOnUiThread { browser.showClearData(1) } }
-
-        @JavascriptInterface
-        fun clearShield() { runOnUiThread { browser.showClearData(2) } }
+        fun clearData(what: String) { runOnUiThread { browser.clearData(BooleanArray(5) { what.getOrNull(it) == '1' }, if (what.startsWith("000")) 2 else 1) } }
 
         @JavascriptInterface
         fun setEngine(template: String) {

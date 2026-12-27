@@ -7153,7 +7153,29 @@ else setv(ae,c);
         }
     }
 
-    /** part: 0 is everything (the Shield panel), 1 only the browsing data, 2 only Shield's own. The last two are from Settings. */
+    /** on: cookies and site data, cache, browsing history, Shield statistics, query log. */
+    fun clearData(on: BooleanArray, part: Int) {
+        if (on[0]) {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            clearSiteStorage()
+        }
+        if (on[1]) {
+            (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
+            // every ordinary web view shares one cache, so with no tab open any of them will do
+            if (normalTabs.isEmpty()) try { WebView(act).let { it.clearCache(true); it.destroy() } } catch (e: Exception) { }
+        }
+        if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); past.edit().remove("visited").remove("history").remove("downloads").apply() }
+        // the remembered tab icons show which sites were visited, so they go with any of these
+        if (on[0] || on[1] || on[2]) forgetIcons()
+        // the Shield's busiest sites include the ones that were opened, so they go with the history. The totals stay
+        if (on[2]) { QueryLog.clear(); QueryLog.forgetSites() }
+        if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
+        if (on[4]) QueryLog.clear()
+        act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
+    }
+
+    /** part: 0 is everything (the Shield panel), 1 only the browsing data, 2 only Shield's own. Settings has its own window for the last two. */
     fun showClearData(part: Int = 0, cleared: () -> Unit = {}) {
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
         val items = arrayOf("Cookies and site data", "Cache", "Browsing history", "Shield statistics", "Query log")
@@ -7165,27 +7187,7 @@ else setv(ae,c);
         val choices = rows.map { i -> winToggle(ctx, items[i], on[i]) { v -> on[i] = v; win?.let { offerClear(it) } } }
         AlertDialog.Builder(ctx).setTitle(if (part == 2) "Clear Shield data" else "Clear browsing data")
             .setView(winCard(ctx, choices))
-            .setPositiveButton("Clear") { _, _ ->
-                if (on[0]) {
-                    CookieManager.getInstance().removeAllCookies(null)
-                    CookieManager.getInstance().flush()
-                    clearSiteStorage()
-                }
-                if (on[1]) {
-                    (normalTabs + privateTabs).forEach { try { it.web.clearCache(true) } catch (e: Exception) { } }
-                    // every ordinary web view shares one cache, so with no tab open any of them will do
-                    if (normalTabs.isEmpty()) try { WebView(act).let { it.clearCache(true); it.destroy() } } catch (e: Exception) { }
-                }
-                if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); past.edit().remove("visited").remove("history").remove("downloads").apply() }
-                // the remembered tab icons show which sites were visited, so they go with any of these
-                if (on[0] || on[1] || on[2]) forgetIcons()
-                // the Shield's busiest sites include the ones that were opened, so they go with the history. The totals stay
-                if (on[2]) { QueryLog.clear(); QueryLog.forgetSites() }
-                if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
-                if (on[4]) QueryLog.clear()
-                cleared()
-                act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
-            }
+            .setPositiveButton("Clear") { _, _ -> clearData(on, part); cleared() }
             .setNegativeButton("Cancel", null)
             .create().also { win = it; it.show(); themeDialog(it); offerClear(it) }
     }

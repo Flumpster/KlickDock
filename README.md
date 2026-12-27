@@ -190,7 +190,7 @@ Tap the **+** button (or share a link to KlickDock from any app), and the link i
 - **Pin your favourites.** Pinned links get a row of cards at the top of each folder. A setting in Settings switches them to small icon tiles.
 - **Reorder** links and folders by dragging, and drag links in or out of the Pinned row. The card you carry follows your finger as a small copy of itself.
 - **Search** covers titles, addresses, tags, notes and folders as you type.
-- **Sort** by newest, oldest, A to Z, most opened or recently opened.
+- **Sort** by newest, oldest, A to Z, most opened or last opened.
 - **Cards, list or launcher.** The buttons next to Sort switch the layout. It remembers your choice.
 - **Select several links** (long-press one) to move, tag, pin, add to the reading list, delete or open them together.
 
