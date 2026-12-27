@@ -549,12 +549,15 @@ function sfFade(body){
 function tuckUnder(m, under){
   const wrap = m.el, sheet = wrap.querySelector(".sheet"), up = under.querySelector(".sheet");
   const place = () => {
-    const top = up.offsetTop + up.offsetHeight + 8;
+    const top = up.offsetTop + up.offsetHeight - 3;   // just under its edge, so the rounded corners leave no gap
     wrap.style.paddingTop = top + "px"; sheet.style.maxWidth = (up.offsetWidth - 24) + "px";
-    return top + sheet.offsetHeight + 8 <= wrap.clientHeight;
+    // a little short of room: it closes up its own spacing before giving up on sliding out
+    wrap.classList.remove("m-tight");
+    if (top + sheet.offsetHeight > wrap.clientHeight) wrap.classList.add("m-tight");
+    return top + sheet.offsetHeight <= wrap.clientHeight;
   };
   wrap.classList.add("m-over", "m-tuck");
-  if (!place()) { wrap.classList.remove("m-over", "m-tuck"); wrap.style.paddingTop = sheet.style.maxWidth = ""; return; }
+  if (!place()) { wrap.classList.remove("m-over", "m-tuck", "m-tight"); wrap.style.paddingTop = sheet.style.maxWidth = ""; return; }
   window.addEventListener("resize", place);
   const shut = m.close; m.close = v => { window.removeEventListener("resize", place); shut(v); };
 }

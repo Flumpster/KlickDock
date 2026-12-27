@@ -661,7 +661,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
                 noMenuUntil = android.os.SystemClock.uptimeMillis() + 150   // no copy/paste menu over the keyboard on the first tap (short, so a double tap shows its menu at once)
                 address.setText(current?.url ?: "")
                 address.post { address.selectAll(); showKeyboard(); address.postDelayed({ if (address.hasFocus()) showKeyboard() }, 150) }
-            } else { hideSuggest(); showAddress() }
+            } else { hideSuggest(); showAddress(); postDelayed({ dropIdleKeys() }, 350L) }
             updateNav()   // while typing, back, forward and reload give way to the search engine button, like on a new tab
         }
         column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
@@ -3351,6 +3351,42 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         (act.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(windowToken, 0)
     }
 
+    private fun keysUp(): Boolean {
+        val root = act.window.decorView
+        if (android.os.Build.VERSION.SDK_INT >= 30) return root.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+        val seen = android.graphics.Rect()
+        root.getWindowVisibleDisplayFrame(seen)
+        return root.height - seen.bottom > dp(150)
+    }
+
+    /** Tapping the page leaves the address bar but not the keyboard, so it is closed unless there is something to type into. */
+    private fun dropIdleKeys() {
+        if (!isOpen || address.hasFocus() || !keysUp()) return
+        val f = act.currentFocus
+        if (f is android.widget.EditText) return
+        if (f !is WebView) { hideKeyboard(); return }
+        f.evaluateJavascript("(function(){var e=document.activeElement;while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;" +
+            "return !!e&&(e.isContentEditable||e.tagName==='TEXTAREA'||e.tagName==='IFRAME'||" +
+            "e.tagName==='INPUT'&&!/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(e.type))})()") { typing ->
+            if (typing == "false" && !address.hasFocus()) hideKeyboard()
+        }
+    }
+
+    private var keysWaiting = false
+    /** Closes the keyboard and runs this once it has gone. A second tap while waiting does nothing. */
+    private fun afterKeys(run: () -> Unit) {
+        if (keysWaiting) return
+        keysWaiting = true
+        hideKeyboard()
+        val until = android.os.SystemClock.uptimeMillis() + 600
+        fun look() {
+            if (keysUp() && android.os.SystemClock.uptimeMillis() < until) { postDelayed({ look() }, 16L); return }
+            // the keyboard is still sliding out when the phone first says it has gone
+            postDelayed({ keysWaiting = false; if (isOpen) run() }, 220L)
+        }
+        postDelayed({ look() }, 16L)
+    }
+
     // ---------- back ----------
 
     fun handleBack() {
@@ -3788,6 +3824,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** A menu in the app's colours, so it matches the light and dark switch (the stock popup can't be themed). */
     private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false, tiles: Boolean = false) {
+        // a menu that takes focus closes the keyboard, and one opened while it is still closing is squashed above it
+        // and then jumps as the window grows back. So the keyboard goes first and the menu follows it
+        if (!keepFocus && anchor !== engBtn && keysUp()) {
+            if (anchor === moreBtn) markMore()
+            afterKeys { showThemedMenu(anchor, endAlign, items, title, center, keepFocus, at, mid, tiles) }
+            return
+        }
         val col = LinearLayout(context)
         col.orientation = if (mid) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         if (mid) col.setPadding(dp(6), 0, dp(6), 0) else col.setPadding(0, dp(6), 0, dp(6))

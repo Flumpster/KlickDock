@@ -590,7 +590,7 @@ class MainActivity : Activity() {
         getSharedPreferences("kd_native", 0).edit().putBoolean("dark", isDark).apply()
         val c = barColour()
         window.statusBarColor = statusOverride ?: c
-        window.navigationBarColor = navOverride ?: c
+        window.navigationBarColor = previewNav ?: navOverride ?: c
         var flags = window.decorView.systemUiVisibility
         flags = if (!dark) flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
         if (Build.VERSION.SDK_INT >= 26) {
@@ -612,7 +612,7 @@ class MainActivity : Activity() {
         privBars = on
         val c = barColour()
         window.statusBarColor = statusOverride ?: c
-        window.navigationBarColor = navOverride ?: c
+        window.navigationBarColor = previewNav ?: navOverride ?: c
         paintBehind(c)
         web.setBackgroundColor(c)
     }
@@ -633,7 +633,15 @@ class MainActivity : Activity() {
     fun setNavBar(c: Int?) {
         if (navOverride == c) return
         navOverride = c
-        window.navigationBarColor = c ?: barColour()
+        window.navigationBarColor = previewNav ?: c ?: barColour()
+    }
+
+    private var previewNav: Int? = null
+    /** Round a previewed screen the phone's bottom bar takes the backdrop's colour, whatever is open inside. */
+    fun setPreviewNav(c: Int?) {
+        if (previewNav == c) return
+        previewNav = c
+        window.navigationBarColor = c ?: navOverride ?: barColour()
     }
 
     // ---------- back, pause, resume ----------

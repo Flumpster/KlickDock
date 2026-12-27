@@ -819,10 +819,12 @@ object DevTools {
 
     /** Keeps the screen inside the box on a soft backdrop. It sits in the middle, and the pop-up windows are lifted to meet its bottom edge. */
     fun box(act: Activity, root: View) {
+        val backdrop = if (prefs(act).getBoolean("dark", true)) 0xFF262E3F.toInt() else 0xFFCFC9BB.toInt()
+        (act as? MainActivity)?.setPreviewNav(if (boxOf(act, layout(act)) != null) backdrop else null)
         val (wide, high) = boxOf(act, layout(act)) ?: return
         val holder = root.parent as? ViewGroup ?: return
         if (holder.width == 0) return
-        holder.setBackgroundColor(if (prefs(act).getBoolean("dark", true)) 0xFF262E3F.toInt() else 0xFFCFC9BB.toInt())
+        holder.setBackgroundColor(backdrop)
         val want = layout(act)
         val phone = want == "phone"
         val frame = framed(act, want)
