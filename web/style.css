@@ -1869,3 +1869,15 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
   .kset-pane[data-pane="look"] .fld { margin: 7px 0; }
   .kset-pane[data-pane="look"] > .fld:last-child { margin-bottom: 0; }
 }
+
+/* a window that slides out from under the one before it. The clip moves with it, so it never shows above that window's bottom edge */
+#layer .modal.m-over.m-tuck:not(.km-wrap) { background: transparent; animation: none; align-items: flex-start; }
+#layer .modal.m-over.m-tuck > .sheet { animation: tkOut .3s cubic-bezier(.2,.8,.2,1); }
+#layer .modal.m-over.m-tuck.ep-out > .sheet { animation: tkIn .2s ease-in forwards; }
+@keyframes tkOut { from { transform: translateY(calc(-100% - 8px)); clip-path: inset(calc(100% + 8px) -40px -40px -40px); } to { transform: none; clip-path: inset(-8px -40px -40px -40px); } }
+@keyframes tkIn { from { transform: none; clip-path: inset(-8px -40px -40px -40px); } to { visibility: hidden; transform: translateY(calc(-100% - 8px)); clip-path: inset(calc(100% + 8px) -40px -40px -40px); } }
+
+/* a window over another: one shade behind both, and the lower one steps back into it */
+#layer .modal.m-over.ov-in:not(.km-wrap) { background: transparent; animation: none; }
+#layer .modal > .sheet { transition: filter .25s ease; }
+#layer .modal.ov-dim > .sheet { filter: brightness(.45); }

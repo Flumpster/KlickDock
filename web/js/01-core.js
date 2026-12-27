@@ -529,7 +529,7 @@ function kwIcon(t){
   return IC[r ? r[1] : "info"] || IC.info;
 }
 // A closed window leaves a copy behind that slides down. The window itself is gone at once, so nothing else has to wait for it.
-let sfOpened = 0, sfShutAt = -1;
+let sfOpened = 0, sfShutAt = -1, sfFrom = null;
 function sfLeave(wrap){
   if (["km-wrap", "iex-wrap", "m-over", "ep-out"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
   const ghost = wrap.cloneNode(true), top = wrap.querySelector(".sh-body").scrollTop, opened = sfOpened;
@@ -547,6 +547,29 @@ function sfFade(body){
   new MutationObserver(look).observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style"] });
   requestAnimationFrame(look);
 }
+// A short window can slide out from underneath the one that opened it, which stays put.
+// Where there isn't room below, it opens over it like the others do.
+function tuckUnder(m, under){
+  const wrap = m.el, sheet = wrap.querySelector(".sheet"), up = under.querySelector(".sheet");
+  const place = () => {
+    const top = up.offsetTop + up.offsetHeight + 8;
+    wrap.style.paddingTop = top + "px"; sheet.style.maxWidth = (up.offsetWidth - 24) + "px";
+    return top + sheet.offsetHeight + 8 <= wrap.clientHeight;
+  };
+  wrap.classList.add("m-tuck");
+  if (!place()) { wrap.classList.remove("m-tuck"); wrap.style.paddingTop = sheet.style.maxWidth = ""; return; }
+  wrap.classList.remove("ov-in"); under.classList.remove("ov-dim");
+  window.addEventListener("resize", place);
+  const shut = m.close; m.close = v => { window.removeEventListener("resize", place); shut(v); };
+}
+// one window swapped for another: it grows or shrinks from the old size while the new page fades in
+function sfGlide(sheet, was){
+  if (!sheet.isConnected || !sheet.animate) return;
+  const size = (w, h) => ({ width: w + "px", maxWidth: w + "px", height: h + "px" });
+  const ease = { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" };
+  sheet.animate([size(was.w, was.h), size(sheet.offsetWidth, sheet.offsetHeight)], ease);
+  [...sheet.children].forEach(c => c.animate([{ opacity: 0 }, { opacity: 1 }], ease));
+}
 function modal(o){
   const from = pageBack; pageBack = null;
   sfOpened++;
@@ -563,7 +586,7 @@ function modal(o){
   const body = wrap.querySelector(".sh-body"), foot = wrap.querySelector(".sh-foot");
   if (typeof o.body === "string") body.innerHTML = o.body; else if (o.body) body.appendChild(o.body);
   const m = { el: wrap, body, foot, closed: false };
-  m.close = v => { if (m.closed) return; m.closed = true; sfShutAt = sfOpened; queueMicrotask(() => { sfShutAt = -1; }); const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); sfLeave(wrap); wrap.remove(); if (o.onClose) o.onClose(v); };
+  m.close = v => { if (m.closed) return; m.closed = true; sfShutAt = sfOpened; const s = wrap.querySelector(".sheet"); sfFrom = { menu: wrap.classList.contains("km-wrap"), w: s.offsetWidth, h: s.offsetHeight }; queueMicrotask(() => { sfShutAt = -1; }); const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); sfLeave(wrap); wrap.remove(); if (o.onClose) o.onClose(v); };
   m.setActions = list => {
     foot.innerHTML = "";
     // the cross at the top does the closing, so a button that only closes is left out
@@ -585,12 +608,19 @@ function modal(o){
   // "over": it takes the place of the window underneath, which comes back when this one closes, so the two never show through each other
   if (o.over && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); };
     // it rises and slides down like any other window. The picture editor's windows look after their own
-    if (!o.ownSlide) { wrap.classList.add("ov-in"); slideShut(m); }
+    // The one underneath stays where it is, dimmed, so nothing flashes or pops back
+    if (!o.ownSlide) { wrap.classList.add("ov-in"); under.classList.replace("m-under", "ov-dim"); slideShut(m);
+      const go = m.close; m.close = v => { under.classList.remove("ov-dim"); go(v); };
+    }
   }
   try { const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur(); } catch (e) {}
-  if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
+  // a menu isn't a window, so what it opens still rises like any other
+  const was = sfShutAt === sfOpened - 1 && !o.menu && sfFrom && !sfFrom.menu ? sfFrom : null;
+  if (was) wrap.classList.add("sf-swap");
   $("layer").appendChild(wrap);
+  if (was) queueMicrotask(() => sfGlide(wrap.querySelector(".sheet"), was));
   modals.push(m);
+  if (o.tuck && wrap.classList.contains("m-over")) tuckUnder(m, modals[modals.length - 2].el);
   sfFade(body);
   return m;
 }
