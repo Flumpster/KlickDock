@@ -3,5 +3,7 @@
   var j=JSON.parse(localStorage.getItem("kd1")||"null"),s=(j&&j.settings)||{},d=document.documentElement;
   var t=s.theme||"system"; if(t==="system") t=window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
   if(t==="light"||t==="dark") d.setAttribute("data-theme",t);
-  if(j&&s.splash!=="off"&&!(s.splashUntil&&Date.now()<s.splashUntil)&&(s.introDone||(j.links&&j.links.length))){d.classList.add("pre");setTimeout(function(){d.classList.remove("pre")},2500);}
+  // set when the app has only reloaded itself, which needs no launch animation
+  window.__quick=!!(window.Android&&Android.quickStart&&Android.quickStart());
+  if(!window.__quick&&j&&s.splash!=="off"&&!(s.splashUntil&&Date.now()<s.splashUntil)&&(s.introDone||(j.links&&j.links.length))){d.classList.add("pre");setTimeout(function(){d.classList.remove("pre")},2500);}
 }catch(e){}})();

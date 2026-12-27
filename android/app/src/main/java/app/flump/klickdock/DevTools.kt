@@ -94,7 +94,15 @@ object DevTools {
 
     // ---------- force phone or tablet layout ----------
     fun layout(c: Context): String = prefs(c).getString("forcelayout", "") ?: ""
-    fun setLayout(c: Context, v: String) { prefs(c).edit().putString("forcelayout", if (v == "phone" || v == "tablet") v else "").commit() }
+    fun setLayout(c: Context, v: String) {
+        val kind = if (v == "phone" || v == "tablet") v else ""
+        val edit = prefs(c).edit().putString("forcelayout", kind)
+        if (kind.isNotEmpty()) edit.putString("lastlayout", kind)
+        edit.commit()
+    }
+
+    /** What the one button in Settings opens: the kind looked at last. A phone only has room to try a tablet's layout. */
+    fun previewKind(c: Context): String = if (!onTablet()) "tablet" else prefs(c).getString("lastlayout", "phone") ?: "phone"
 
     /**
      * A screen to try the app at: its pixels and pixels per inch, and [short], the width in dp of the narrower side
@@ -744,7 +752,15 @@ object DevTools {
     }
 
     /** Closes the app and opens it again, for a change that only takes hold at the start. */
+    /** True once, for the page that opens after [restart], which goes straight in with no launch animation. */
+    fun takeQuick(c: Context): Boolean {
+        val on = prefs(c).getBoolean("quickstart", false)
+        if (on) prefs(c).edit().remove("quickstart").commit()
+        return on
+    }
+
     fun restart(act: Activity) {
+        prefs(act).edit().putBoolean("quickstart", true).commit()
         val launch = act.packageManager.getLaunchIntentForPackage(act.packageName) ?: return
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         act.startActivity(Intent(act, RelaunchActivity::class.java).putExtra("next", launch))

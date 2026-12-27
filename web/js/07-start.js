@@ -136,7 +136,7 @@ function boot(){
   bindList();
   checkSafety();
   // the very first start has the welcome slides, so it plays the launch sound on its own without the animation
-  if (!window.__DEMO) { if (db.settings.introDone || db.links.length) { if (splashWanted()) showSplash(); } else if (splashWanted() && db.settings.splashSound !== false) splashLoadSound().then(s => { if (s) splashPlay(s); }); maybeIntro(); }
+  if (!window.__DEMO) { if (window.__quick) { } else if (db.settings.introDone || db.links.length) { if (splashWanted()) showSplash(); } else if (splashWanted() && db.settings.splashSound !== false) splashLoadSound().then(s => { if (s) splashPlay(s); }); maybeIntro(); }
   document.documentElement.classList.remove("pre");   // a first run goes straight to the welcome slides, with no flash of the empty library
   render();
   setTimeout(warmPictures, 600);

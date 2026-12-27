@@ -82,7 +82,7 @@ function settingsDialog(start){
     ["dev", "Developer options", "Testing tools", IC.alert, dvOn() && SHOW_NAT ? toggleHtml("dv-touch", "Show touches", "Draws where your fingers are and where they’ve been, for screen recordings.", nat("showTouches") === true) + toggleHtml("dv-report", "Page report", "Adds Page report to a browser tab’s menu.", nat("pageReportOn") !== false) +
       toggleHtml("dv-gesture", "Gesture log", "Says at the top whether a touch was a tap, hold or drag, and what it landed on. Pop-up menus aren’t covered.", nat("gestureLog") === true) +
       toggleHtml("dv-slow", "Slow animations", "Runs app animations at a fifth of the speed, so flashes and jumps are easier to film. Web pages aren’t slowed.", nat("slowAnimations") === true) +
-      '<div class="fld"><span class="lbl">Layout</span>' + segHtml("dv-layout", [["", "Real"], ["phone", "Phone"], ["tablet", "Tablet"]], nat("forceLayout") || "") + '<span class="hint">Restarts KlickDock. Close to the other device, but not exactly the same.</span></div>' +
+      '<div class="fld"><span class="lbl">Layout</span>' + segHtml("dv-layout", [["", "Real"], ["preview", "Phones / Tablets"]], nat("forceLayout") ? "preview" : "") + '<span class="hint">Restarts KlickDock. Close to the other device, but not exactly the same.</span></div>' +
       '<div class="ksd-list">' + row("dvlog", IC.alert, "Crash and error log", "The last crash and the last error") + row("dvdevice", IC.globe, "Device details", "Screen, Android and WebView versions") + row("dverr", IC.ext, "Error page preview", "Open each “can’t load” page") + '</div>' : ""]
   ].filter(x => x[4]);
   const html = '<div class="kset"><div class="kset-nav">' +

@@ -1475,6 +1475,9 @@ class MainActivity : Activity() {
         fun devMode(): Boolean = browser.devMode
 
         @JavascriptInterface
+        fun quickStart(): Boolean = DevTools.takeQuick(this@MainActivity)
+
+        @JavascriptInterface
         fun setDevMode(on: Boolean) {
             val forced = !on && DevTools.layout(this@MainActivity).isNotEmpty()
             if (!on) {
@@ -1510,8 +1513,9 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun setForceLayout(v: String) {
-            if (!browser.devMode || v == DevTools.layout(this@MainActivity)) return
-            DevTools.setLayout(this@MainActivity, v)
+            val want = if (v == "preview") DevTools.previewKind(this@MainActivity) else v
+            if (!browser.devMode || want == DevTools.layout(this@MainActivity)) return
+            DevTools.setLayout(this@MainActivity, want)
             runOnUiThread { DevTools.restart(this@MainActivity) }
         }
 
