@@ -1536,9 +1536,12 @@ class MainActivity : Activity() {
         fun forceLayout(): String = DevTools.layout(this@MainActivity)
 
         @JavascriptInterface
+        fun canPreview(): Boolean = DevTools.canPreview()
+
+        @JavascriptInterface
         fun setForceLayout(v: String) {
             val want = if (v == "preview") DevTools.previewKind(this@MainActivity) else v
-            if (!browser.devMode || want == DevTools.layout(this@MainActivity)) return
+            if (!browser.devMode || !DevTools.canPreview() || want == DevTools.layout(this@MainActivity)) return
             DevTools.setLayout(this@MainActivity, want)
             runOnUiThread { DevTools.restart(this@MainActivity) }
         }

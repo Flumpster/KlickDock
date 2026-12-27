@@ -99,7 +99,10 @@ object DevTools {
     }
 
     // ---------- force phone or tablet layout ----------
-    fun layout(c: Context): String = prefs(c).getString("forcelayout", "") ?: ""
+    /** Always the real screen on a phone, which has no room for another one inside it, even if one was picked there before. */
+    fun layout(c: Context): String = if (!onTablet()) "" else prefs(c).getString("forcelayout", "") ?: ""
+
+    fun canPreview(): Boolean = onTablet()
     fun setLayout(c: Context, v: String) {
         val kind = if (v == "phone" || v == "tablet") v else ""
         val edit = prefs(c).edit().putString("forcelayout", kind)
@@ -107,8 +110,8 @@ object DevTools {
         edit.commit()
     }
 
-    /** What the one button in Settings opens: the kind looked at last. A phone only has room to try a tablet's layout. */
-    fun previewKind(c: Context): String = if (!onTablet()) "tablet" else prefs(c).getString("lastlayout", "phone") ?: "phone"
+    /** What the one button in Settings opens: the kind looked at last. */
+    fun previewKind(c: Context): String = prefs(c).getString("lastlayout", "phone") ?: "phone"
 
     /**
      * A screen to try the app at: its pixels and pixels per inch, and [short], the width in dp of the narrower side
