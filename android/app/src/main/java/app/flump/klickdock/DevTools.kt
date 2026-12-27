@@ -7,7 +7,6 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Canvas
-import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -23,7 +22,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -166,13 +164,35 @@ object DevTools {
     /** The app is being tried as a phone on a tablet. */
     fun fakePhone(c: Context): Boolean = layout(c) == "phone" && onTablet()
 
-    private fun framed(c: Context, want: String): Boolean = want == "phone" && onTablet() && model(c, want).id == "f6p"
+    private fun framed(c: Context, want: String): Boolean = want.isNotEmpty() && onTablet()
+
+    /** How big a phone's whole body is and where its screen sits in it, all in the screen's own dp. */
+    private class Body(val unit: Float, val side: Float, val above: Float, val below: Float)
+
+    /** Worked out from the body's size in millimetres. Null for the POCO, which has a picture of its own. */
+    private fun bodyOf(m: Model): Body? {
+        val s = PhoneShape.ALL[m.id] ?: return null
+        val across = m.wide * 25.4f / m.ppi
+        val unit = m.short / across
+        val side = (s.wide - across) / 2f
+        val spare = s.high - m.high * 25.4f / m.ppi
+        val above = if (s.even) spare / 2f else min(side, spare / 2f)
+        return Body(unit, (side + PhoneShape.PROUD) * unit, above * unit, (spare - above) * unit)
+    }
 
     /** The tablet's height less its own bars. */
     private fun standing(): Int {
         val res = Resources.getSystem()
         fun bar(name: String): Int = res.getIdentifier(name, "dimen", "android").let { if (it > 0) res.getDimensionPixelSize(it) else 0 }
         return res.displayMetrics.heightPixels - bar("status_bar_height") - bar("navigation_bar_height")
+    }
+
+    /** A tablet's bezels beside and above its screen as held upright, in the screen's own dp. */
+    private fun rim(m: Model): Triple<Float, Float, Float>? {
+        val s = TabletShape.ALL[m.id] ?: return null
+        val across = m.wide * 25.4f / m.ppi
+        val unit = m.short / across
+        return Triple(unit, (s.wide - across) / 2f * unit, (s.high - m.high * 25.4f / m.ppi) / 2f * unit)
     }
 
     /**
@@ -190,13 +210,18 @@ object DevTools {
             val ppi = real.xdpi.let { if (it > 100f && it < 700f) it else real.densityDpi.toFloat() }
             val truth = min(m.wide.toFloat() / m.ppi * ppi / m.short, short * 0.93f / m.long)
             // with its frame round it the whole phone has to fit, so it is shrunk if it must be
-            val tall = if (m.id == "f6p") m.long * FRAME_H.toFloat() / HOLE_H else m.long.toFloat()
+            val body = bodyOf(m)
+            val tall = if (body != null) m.long + body.above + body.below else m.long * FRAME_H.toFloat() / HOLE_H
             return min(truth, (min(short.toInt(), standing()) - 8 * real.density) / tall)
         }
         // held wide the rail lies along the top and the screen fills nearly all the width. Upright it is down the side, with the same strip on the other so the screen stays in the middle
         val room = railRoom()
-        val sideways = min(long * 0.96f / m.long, (short * 0.95f - room) / m.short)
-        val upright = min((short - 2 * room) / m.short, long * 0.93f / m.long)
+        // the body round the screen has to fit too
+        val r = rim(m)
+        val across = m.short + if (r != null) 2 * (r.second + TabletShape.PROUD * r.first) else 0f
+        val down = m.long + if (r != null) 2 * (r.third + TabletShape.PROUD * r.first) else 0f
+        val sideways = min(long * 0.96f / down, (short * 0.95f - room) / across)
+        val upright = min((short - 2 * room) / across, long * 0.93f / down)
         return min(sideways, upright)
     }
 
@@ -234,7 +259,7 @@ object DevTools {
     }
 
     /**
-     * Puts the phone's screen behind the app, with the POCO's frame over the top, and gives back how far down the app starts.
+     * Puts the phone's screen behind the app, with its frame over the top, and gives back how far down the app starts.
      */
     private fun surround(act: Activity, holder: ViewGroup, want: String): Int {
         val m = model(act, want)
@@ -244,27 +269,31 @@ object DevTools {
         val frame = framed(act, want)
         val sx = sw / HOLE_W
         val sy = sh / HOLE_H
-        val wide = if (frame) (FRAME_W * sx).toInt() else sw.toInt()
-        val high = if (frame) (FRAME_H * sy).toInt() else sh.toInt()
+        val body = bodyOf(m)
+        val wide = if (!frame) sw.toInt() else if (body != null) (sw + 2 * body.side * scale).toInt() else (FRAME_W * sx).toInt()
+        val high = if (!frame) sh.toInt() else if (body != null) (sh + (body.above + body.below) * scale).toInt() else (FRAME_H * sy).toInt()
         // the room between the tablet's own bars, which the keyboard doesn't change
         val bars = if (Build.VERSION.SDK_INT >= 30) act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars()) else null
         val room = if (bars != null) act.window.decorView.height - bars.top - bars.bottom else holder.height
         val top = maxOf(0, (room - high) / 2)
         val dark = prefs(act).getBoolean("dark", true)
-        val tag = "kd-frame $wide $high $top $dark"
-        val inside = top + if (frame) (HOLE_Y * sy).toInt() else 0
-        val corner = if (frame) 62 * sx else 18 * Resources.getSystem().displayMetrics.density
+        val tag = "kd-frame ${m.id} $wide $high $top $dark"
+        val inside = top + if (!frame) 0 else if (body != null) (body.above * scale).toInt() else (HOLE_Y * sy).toInt()
+        val shape = PhoneShape.ALL[m.id]
+        val corner = if (!frame) 18 * Resources.getSystem().displayMetrics.density else if (body != null && shape != null) shape.corner * body.unit * scale else 62 * sx
         if (holder.findViewWithTag<View>(tag) == null) {
             val screen = PhoneBars(act, scale, dark)
             screen.tag = if (frame) "$tag back" else tag
             screen.background = GradientDrawable().also { it.setColor(if (dark) 0xFF0F1115.toInt() else 0xFFE8E4DA.toInt()); it.cornerRadius = corner }
-            val over = if (frame) ImageView(act).also {
+            val over: View? = if (!frame) null else if (body != null && shape != null)
+                PhoneFrame(act, shape, body.unit * scale, sw, sh, body.above * scale, body.below * scale).also { it.tag = tag }
+            else ImageView(act).also {
                 it.tag = tag
                 it.setImageResource(R.drawable.frame_f6p)
                 it.scaleType = ImageView.ScaleType.FIT_XY
                 // the screen isn't quite in the middle of the picture
                 it.translationX = wide / 2f - (HOLE_X + HOLE_W / 2f) * sx
-            } else null
+            }
             holder.post {
                 (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-frame") == true }.forEach { holder.removeView(it) }
                 holder.addView(screen, 0, FrameLayout.LayoutParams(sw.toInt(), sh.toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = inside })
@@ -392,16 +421,8 @@ object DevTools {
         val want = layout(act)
         val phone = want == "phone"
         val frame = framed(act, want)
-        val round = 18 * Resources.getSystem().displayMetrics.density
-        if (!frame && !root.clipToOutline) {
-            root.outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, round) }
-            }
-            root.clipToOutline = true
-            root.elevation = round / 2
-        }
-        // with a phone's bars showing, the app is in the middle of its screen and has square corners
-        if (!frame && phone) { root.clipToOutline = full; root.elevation = 0f }
+        // a frame covers the screen's corners itself
+        if (frame) { root.clipToOutline = false; root.elevation = 0f }
         val w = min(holder.width, wide)
         var top = 0
         if (phone) top = surround(act, holder, want)
@@ -409,7 +430,10 @@ object DevTools {
         val h = if (phone) min(high, holder.height - top) else if (holder.height > high) high else ViewGroup.LayoutParams.MATCH_PARENT
         // a tablet held wide has the rail along the top, so it is centred in what is left under that
         val real = Resources.getSystem().displayMetrics
-        if (want == "tablet" && real.widthPixels > real.heightPixels && h > 0) top = min(railRoom(), maxOf(0, holder.height - h)) / 2
+        val tablet = if (phone) null else tabletFrame(act, holder, w, h)
+        val outside = tablet?.second ?: h
+        if (want == "tablet" && real.widthPixels > real.heightPixels && h > 0) top = min(railRoom(), maxOf(0, holder.height - outside)) / 2
+        if (!phone) place(act, holder, tablet, top)
         val lp = root.layoutParams as? FrameLayout.LayoutParams ?: return
         val g = (if (phone) Gravity.TOP else Gravity.CENTER_VERTICAL) or Gravity.CENTER_HORIZONTAL
         if (lp.width != w || lp.height != h || lp.gravity != g || lp.topMargin != top) {
@@ -417,6 +441,39 @@ object DevTools {
             root.post { root.layoutParams = lp }
         }
         rail(act, holder)
+    }
+
+    /** How big the tablet's frame is round a screen of this size, or null while there isn't room for it, as with the keyboard up. */
+    private fun tabletFrame(act: Activity, holder: ViewGroup, w: Int, h: Int): Pair<Int, Int>? {
+        val m = model(act, layout(act))
+        val r = rim(m) ?: return null
+        if (!onTablet() || h <= 0) return null
+        val scale = scaleOf(act, layout(act))
+        val real = Resources.getSystem().displayMetrics
+        val lying = real.widthPixels > real.heightPixels
+        val proud = TabletShape.PROUD * r.first
+        val x = (2 * ((if (lying) r.third else r.second) + proud) * scale).toInt()
+        val y = (2 * ((if (lying) r.second else r.third) + proud) * scale).toInt()
+        return (w + x) to (h + y)
+    }
+
+    /** Puts the tablet's frame over the screen, or takes it away. */
+    private fun place(act: Activity, holder: ViewGroup, size: Pair<Int, Int>?, top: Int) {
+        val m = model(act, layout(act))
+        val tag = if (size == null) "" else "kd-frame ${m.id} ${size.first} ${size.second} $top"
+        val old = (0 until holder.childCount).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-frame") == true }
+        if (old.size == (if (size == null) 0 else 1) && old.all { it.tag == tag }) return
+        val r = rim(m)
+        val shape = TabletShape.ALL[m.id]
+        val scale = scaleOf(act, layout(act))
+        holder.post {
+            (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-frame") == true }.forEach { holder.removeView(it) }
+            if (size != null && r != null && shape != null) {
+                val over = TabletFrame(act, shape, r.first * scale, r.second * scale, r.third * scale)
+                over.tag = tag
+                holder.addView(over, FrameLayout.LayoutParams(size.first, size.second, Gravity.CENTER).also { it.topMargin = top })
+            }
+        }
     }
 
     /** A thin rail with a button for phones and one for tablets, down the left, or along the top for a tablet held wide. Their list comes out from it. */
@@ -462,7 +519,7 @@ object DevTools {
             it.background = shape(0, 3, if (on) 0xFF15120A.toInt() else Color.WHITE)
         }
         button("phone", outline("phone"), 14, 26)
-        button("tablet", outline("tablet"), 22, 28)
+        button("tablet", outline("tablet"), 28, 20)
         bar.addView(View(act), if (flat) LinearLayout.LayoutParams(0, 1, 1f) else LinearLayout.LayoutParams(1, 0, 1f))
         val back = words("✕", 18, Color.WHITE)
         back.gravity = Gravity.CENTER
