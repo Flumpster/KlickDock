@@ -826,7 +826,7 @@ function itemView(it){
   h += '<div class="vvfoot">Last edited: ' + new Date(it.updated).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) + (it.created ? '<br>Created: ' + new Date(it.created).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "") + '</div>';
   const wrap = document.createElement("div");
   wrap.className = "vedit"; wrap.vItem = it; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
-  wrap.innerHTML = '<div class="vedh"><button type="button" class="icon-btn" id="edX" aria-label="Close">' + IC.x + '</button><h2>View ' + V_TYPES[T].toLowerCase() + '</h2><button type="button" class="icon-btn" id="vvMenu" aria-label="More">' + IC.dots + '</button></div><div class="vedb"><div class="vedin">' + h + '</div></div><button type="button" class="vfab vvedit" id="vvEdit" aria-label="Edit">' + IC.edit + '</button>';
+  wrap.innerHTML = '<div class="vedh"><h2>View ' + V_TYPES[T].toLowerCase() + '</h2><button type="button" class="icon-btn" id="vvMenu" aria-label="More">' + IC.dots + '</button><button type="button" class="icon-btn" id="edX" aria-label="Close">' + IC.x + '</button></div><div class="vedb"><div class="vedin">' + h + '</div></div><button type="button" class="vfab vvedit" id="vvEdit" aria-label="Edit">' + IC.edit + '</button>';
   $("layer").appendChild(wrap);
   const close = () => { clearInterval(timer); wrap.remove(); };
   wrap.querySelector("#edX").onclick = close;
@@ -890,11 +890,12 @@ function itemEdit(it, isNew){
   h += head("Custom fields") + '<div id="edFields"></div><div class="vedrow"><button type="button" class="vedadd" id="edAddF">Add field</button>' + (isNew ? "" : '<button type="button" class="vedadd vdanger" id="edDel">' + IC.trash + 'Delete item</button>') + '</div>';
   const wrap = document.createElement("div");
   wrap.className = "vedit"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
-  wrap.innerHTML = '<div class="vedh"><button type="button" class="icon-btn" id="edX" aria-label="Close">' + IC.x + '</button><h2>' + (isNew ? "Add " : "Edit ") + V_TYPES[T].toLowerCase() + '</h2><button type="button" class="vedsave" id="edSave">Save</button></div><div class="vedb"><div class="vedin">' + h + '</div></div>';
+  wrap.innerHTML = '<div class="vedh"><h2>' + (isNew ? "Add " : "Edit ") + V_TYPES[T].toLowerCase() + '</h2><button type="button" class="vedsave" id="edSave">Save</button><button type="button" class="icon-btn" id="edX" aria-label="Close">' + IC.x + '</button></div><div class="vedb"><div class="vedin">' + h + '</div></div>';
   $("layer").appendChild(wrap);
   const q = x => wrap.querySelector(x), val = x => (q("#" + x) || {}).value || "";
   const close = () => wrap.remove();
-  q("#edX").onclick = close;
+  // the cross asks before throwing away something typed, the same as Back
+  q("#edX").onclick = () => { if (wrap.dirty && wrap.dirty()) askDiscard().then(ok => { if (ok) close(); }); else close(); };
   // favourite star
   let fav = !!it.fav; const star = q("#ieFav"); const paintStar = () => { star.classList.toggle("on", fav); }; paintStar(); star.onclick = () => { fav = !fav; paintStar(); };
   // folder

@@ -87,7 +87,7 @@ function syCarry(to, from, wins){
   to.n = Math.max(to.n || 0, from.n || 0); to.opened = Math.max(to.opened || 0, from.opened || 0);
 }
 // The same folder or link added separately on two devices would show twice, so they become one.
-function syDedupe(folders, links, base, mine, theirs){
+function syDedupe(folders, links, base, mine, theirs, lossless){
   const old = (kind, id) => !!(base && base[kind] && base[kind][id] !== undefined);
   const swap = new Map();
   for (let again = true; again;) {
@@ -112,6 +112,8 @@ function syDedupe(folders, links, base, mine, theirs){
     const i = all.findIndex(l => l.title === c.title), l = all.splice(i < 0 ? 0 : i, 1)[0];
     // the newer edit counts when both have something, and a gap never replaces anything
     const wins = syWhen(l) >= syWhen(c);
+    // the Private folder has no Trash to hold the other copy, so two that say different things both stay
+    if (lossless && ["title", "note"].some(k => l[k] && c[k] && l[k] !== c[k])) return;
     syCarry(c, l, wins);
     if (wins) { c.folder = l.folder; c.xf = (l.xf || []).slice(); }
     gone.add(l.id);
@@ -303,7 +305,18 @@ async function syRun(manual, again){
       const v = syPick(mine.settings[k], (theirs.settings || {})[k], base && base.settings && base.settings[k], fresh);
       if (v !== undefined) settings[k] = v;
     });
-    out = { same: d.same, folders: tidy.folders, links: tidy.links, priv: mine.priv ? syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig, null, base && base.pown) : theirPriv,
+    // the same private link saved separately on both becomes one too
+    let priv = theirPriv;
+    if (mine.priv) {
+      const both = syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig, null, base && base.pown).map(l => Object.assign({}, l));
+      priv = syDedupe([], both, base && { links: base.priv }, new Set(mine.priv.map(l => l.id)), new Set(theirPriv.map(l => l.id)), true).links;
+      if (!base) {
+        const at = new Map(mine.priv.map((l, i) => [normKey(l.url), i]));
+        const place = l => at.has(normKey(l.url)) ? at.get(normKey(l.url)) : at.size;
+        priv.sort((a, b) => place(a) - place(b));
+      }
+    }
+    out = { same: d.same, folders: tidy.folders, links: tidy.links, priv,
       settings, shield: syPick(mine.shield, theirs.shield, base ? base.shield : undefined, fresh) };
     syApply(out, mine);
   }

@@ -28,8 +28,7 @@ function onBack(){
   if (closePops()) return true;
   if (modals.length) { closeTopModal(); return true; }
   const ved = document.querySelector(".vedit"); if (ved) {
-    const shut = () => ved.querySelector("#edX").click();
-    if (ved.dirty && ved.dirty()) askDiscard().then(ok => { if (ok) shut(); }); else shut();
+    ved.querySelector("#edX").click();   // the cross itself asks when there is something to lose
     return true;
   }
   const vb = view.t === "vault" && document.querySelector("#content [data-v=back]"); if (vb) { vb.click(); return true; }
