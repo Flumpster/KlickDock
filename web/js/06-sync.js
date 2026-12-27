@@ -75,19 +75,19 @@ function syMerge(mine, theirs, base, sig, order, own){
   });
   return out.map(id => keep.get(id));
 }
-// What goes with a link when two copies of it become one. "wins" is for this device's own copy, whose pictures beat the cloud's,
-// otherwise only the gaps are filled.
+// Two copies of one link become one. "wins" is for this device's own copy, which keeps everything about it as it was here.
+// Otherwise it only fills the gaps.
+const SY_OWN = ["title", "desc", "pic", "img", "ico", "icon", "cv", "note", "openIn", "added"];
 function syCarry(to, from, wins){
-  ["pic", "img", "ico", "icon", "cv"].forEach(k => { if (from[k] && (wins || !to[k])) to[k] = from[k]; });
+  SY_OWN.forEach(k => { if (from[k] && (wins || !to[k])) to[k] = from[k]; });
   if (from.hue != null && (wins || to.hue == null)) to.hue = from.hue;
-  if (from.noimg && (wins || !(to.pic || to.img))) to.noimg = true;
-  if (from.note && !to.note) to.note = from.note;
+  if (wins) to.noimg = !!from.noimg;
   to.tags = [...new Set((to.tags || []).concat(from.tags || []))];
   to.pin = !!(to.pin || from.pin); to.later = !!(to.later || from.later);
   to.n = Math.max(to.n || 0, from.n || 0); to.opened = Math.max(to.opened || 0, from.opened || 0);
 }
 // The same folder or link added separately on two devices would show twice, so they become one.
-function syDedupe(folders, links, base, mine){
+function syDedupe(folders, links, base, mine, theirs){
   const old = (kind, id) => !!(base && base[kind] && base[kind][id] !== undefined);
   const swap = new Map();
   for (let again = true; again;) {
@@ -100,17 +100,27 @@ function syDedupe(folders, links, base, mine){
     }).map(f => swap.has(f.parent) ? Object.assign({}, f, { parent: swap.get(f.parent) }) : f);
   }
   const to = id => { let i = id, n = 0; while (swap.has(i) && n++ < 20) i = swap.get(i); return i; };
-  const urls = new Map(links.filter(l => old("links", l.id)).map(l => [normKey(l.url), l]));
-  const here = l => !!(mine && mine.has(l.id));
-  links = links.filter(l => {
-    if (old("links", l.id)) return true;
-    const k = normKey(l.url), kept = urls.get(k);
-    if (!kept) { urls.set(k, l); return true; }
-    syCarry(kept, l, here(l) && !here(kept));
-    return false;
+  // Only the same address added separately on the two sides is one link: one copy known only here and one known only in the cloud.
+  // Two copies saved on the same device were meant to be two.
+  const side = l => old("links", l.id) || !mine || !theirs ? "" : mine.has(l.id) ? (theirs.has(l.id) ? "" : "here") : "there";
+  const waiting = new Map();
+  links.forEach(l => { if (side(l) !== "here") return; const k = normKey(l.url); if (!waiting.has(k)) waiting.set(k, []); waiting.get(k).push(l); });
+  const gone = new Set(), same = new Set();
+  links.forEach(c => {
+    if (side(c) !== "there") return;
+    const all = waiting.get(normKey(c.url)); if (!all || !all.length) return;
+    const i = all.findIndex(l => l.title === c.title), l = all.splice(i < 0 ? 0 : i, 1)[0];
+    // the newer edit counts when both have something, and a gap never replaces anything
+    const wins = syWhen(l) >= syWhen(c);
+    syCarry(c, l, wins);
+    if (wins) { c.folder = l.folder; c.xf = (l.xf || []).slice(); }
+    gone.add(l.id);
+    // nothing of this copy is missing from the one that stays, so it doesn't need keeping in Trash
+    if (["title", "desc", "note", "pic"].every(k => !l[k] || l[k] === c[k])) same.add(l.id);
   });
+  links = links.filter(l => !gone.has(l.id));
   links.forEach(l => { if (l.folder) l.folder = to(l.folder); l.xf = (l.xf || []).map(to); });
-  return { folders, links };
+  return { folders, links, same };
 }
 // one value: whoever changed it since last time, this device when both did
 function syPick(l, r, b, fresh){
@@ -208,7 +218,7 @@ function syApply(out, mine){
   const was = new Map(db.links.map(l => [l.id, l]));
   const own = l => was.has(l.id) ? Object.assign(was.get(l.id), l) : l;
   const stays = new Set(out.links.map(l => l.id)), privStays = new Set((out.priv || []).map(l => l.id));
-  trashLinks(mine.links.filter(l => !stays.has(l.id) && !privStays.has(l.id)));
+  trashLinks(mine.links.filter(l => !stays.has(l.id) && !privStays.has(l.id) && !(out.same && out.same.has(l.id))));
   let priv = db.links.filter(isPrivLink);
   if (out.priv && mine.priv && syStable(out.priv) !== syStable(mine.priv)) {
     if (privOpen) priv = out.priv.map(own);
@@ -278,7 +288,13 @@ async function syRun(manual, again){
     // links are copied so that tidying them up can't touch the library before it is applied
     const links = syMerge(mine.links, clean.links, base && base.links, syLinkSig, base && base.order, base && base.own).map(l => Object.assign({}, l));
     links.forEach(l => { const a = mine.links.find(x => x.id === l.id), b = clean.links.find(x => x.id === l.id); if (a && b) { l.n = Math.max(a.n, b.n); l.opened = Math.max(a.opened, b.opened); } });
-    const d = syDedupe(folders, links, base, new Set(mine.links.map(l => l.id)));
+    const d = syDedupe(folders, links, base, new Set(mine.links.map(l => l.id)), new Set(clean.links.map(l => l.id)));
+    // joining for the first time, this device's order stays and only what is new goes after it
+    if (!base) {
+      const at = new Map(mine.links.map((l, i) => [normKey(l.url), i]));
+      const place = l => at.has(normKey(l.url)) ? at.get(normKey(l.url)) : at.size;
+      d.links.sort((a, b) => place(a) - place(b));
+    }
     const tidy = fixData({ folders: d.folders, links: d.links });
     const theirPriv = (theirs.priv || []).map(fixLink).filter(Boolean).map(l => Object.assign(l, { folder: PRIV }));
     const settings = {};
@@ -287,7 +303,7 @@ async function syRun(manual, again){
       const v = syPick(mine.settings[k], (theirs.settings || {})[k], base && base.settings && base.settings[k], fresh);
       if (v !== undefined) settings[k] = v;
     });
-    out = { folders: tidy.folders, links: tidy.links, priv: mine.priv ? syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig, null, base && base.pown) : theirPriv,
+    out = { same: d.same, folders: tidy.folders, links: tidy.links, priv: mine.priv ? syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig, null, base && base.pown) : theirPriv,
       settings, shield: syPick(mine.shield, theirs.shield, base ? base.shield : undefined, fresh) };
     syApply(out, mine);
   }
@@ -412,4 +428,51 @@ function syncDialog(){
   });
   syNote();
 }
-function syncStart(){ if (syOn()) syncSoon(2500); }
+// An earlier version could swap this device's links for the cloud's when joining sync, leaving the originals in Trash.
+// They are put back as they were, once, without anyone having to do anything.
+function syMend(){
+  const MENDED = "kdmend1";
+  if (dbUnsafe || lsGet(MENDED, "")) return 0;   // a library that couldn't be read is tried again next time
+  // only a great many links trashed in the same moment, nearly all still saved under another id, are that fault
+  const T = (db.trash || []).slice(), batches = [];
+  T.sort((a, b) => b.at - a.at).forEach(x => {
+    const last = batches[batches.length - 1];
+    if (last && last[last.length - 1].at - x.at < 2000) last.push(x); else batches.push([x]);
+  });
+  const live = new Map();
+  db.links.filter(l => !isPrivLink(l)).forEach(l => { const k = normKey(l.url); if (!live.has(k)) live.set(k, []); live.get(k).push(l); });
+  const pairs = [], used = new Set();
+  batches.filter(b => b.length >= 20).forEach(b => {
+    const found = [];
+    // Trash holds them in the order they had here
+    db.trash.filter(x => b.includes(x)).forEach(x => {
+      const all = (live.get(normKey(x.l.url)) || []).filter(l => !used.has(l.id) && l.id !== x.l.id);
+      const l = all.find(y => y.title === x.l.title) || all[0];
+      if (l) { used.add(l.id); found.push({ x, l }); }
+    });
+    if (found.length >= b.length * 0.8) pairs.push(...found);
+  });
+  if (pairs.length) {
+    // the old folder ids are gone, so each old folder is taken to be the one most of its links are in now
+    const votes = new Map();
+    pairs.forEach(p => { const f = p.x.l.folder; if (!f) return; if (!votes.has(f)) votes.set(f, new Map()); const v = votes.get(f); v.set(p.l.folder, (v.get(p.l.folder) || 0) + 1); });
+    const now_ = new Map([...votes].map(([f, v]) => [f, [...v].sort((a, b) => b[1] - a[1])[0][0]]));
+    pairs.forEach(p => {
+      const old = p.x.l, folder = folderById(old.folder) ? old.folder : now_.get(old.folder);
+      syCarry(p.l, old, true);
+      p.l.pin = !!old.pin; p.l.later = !!old.later; p.l.read = !!old.read;
+      if (folder && folderById(folder)) { p.l.folder = folder; p.l.xf = (p.l.xf || []).filter(x => x !== folder); }
+      p.l.mt = now();
+    });
+    const at = new Map(pairs.map((p, i) => [p.l.id, i]));
+    const place = l => at.has(l.id) ? at.get(l.id) : at.size;
+    db.links.sort((a, b) => place(a) - place(b));
+    const done = new Set(pairs.map(p => p.x));
+    db.trash = db.trash.filter(x => !done.has(x));
+    sySeed(); persist(); render();
+    toast("Your links are back as they were");
+  }
+  lsKeep(MENDED, "1");
+  return pairs.length;
+}
+function syncStart(){ syMend(); if (syOn()) syncSoon(2500); }

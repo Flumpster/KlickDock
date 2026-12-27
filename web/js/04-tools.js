@@ -191,11 +191,15 @@ function mergeImport(data, replace){
   fresh.sort((a, b) => rank.get(a.id) - rank.get(b.id)).forEach((f, k) => { db.folders[slots[k]] = f; });
   let added = 0, skipped = 0;
   const seen = new Set(db.links.map(l => normKey(l.url)));
+  // links from your own backup stay the same links, so sync doesn't see them as removed and added again
+  const taken = new Set(db.links.map(l => l.id).concat((db.trash || []).map(x => x.l.id)));
   clean.links.forEach(l => {
     const k = normKey(l.url);
-    if (seen.has(k)) { skipped++; return; }
+    // putting your own backup back exactly keeps the second copies you saved on purpose
+    if (seen.has(k) && !(replace && data.own)) { skipped++; return; }
     seen.add(k);
-    l.id = uid();
+    if (!data.own || taken.has(l.id)) l.id = uid();
+    taken.add(l.id);
     setFolders(l, fids(l).map(mapFolder));
     db.links.push(l); added++;
   });

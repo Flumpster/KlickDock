@@ -313,7 +313,6 @@ function dayLabel(t){ try { return new Date(t).toLocaleDateString(undefined, { d
 function renderTrash(){
   const T = (db.trash || []).slice().sort((a, b) => b.at - a.at);
   let h = '<div class="head thead"><div><h1>Trash</h1><div class="sub">' + (T.length ? plural(T.length, "link") + ', the last 1,000 deleted links are kept' : "Nothing deleted") + '</div></div><div class="grow"></div>';
-  if (trashTwins().length) h += '<button class="btn openall" data-tact="pictures">' + IC.refresh + 'Put my pictures back</button>';
   if (T.length) h += '<button class="btn openall" data-tact="restoreAll">' + IC.refresh + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Delete all</button>';
   h += '</div><div id="clipHost"></div>';
   if (!T.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links you delete wait here until you restore them or delete them for good.</p></div>';
@@ -321,28 +320,9 @@ function renderTrash(){
   $("content").innerHTML = h; lastPinSig = "";
   document.body.classList.remove("reordering");
 }
-// Trashed copies of links that are still in the library, holding a picture the library's copy doesn't have. A sync can leave these.
-function trashTwins(){
-  const live = new Map();
-  db.links.forEach(l => { const k = normKey(l.url); if (!live.has(k)) live.set(k, []); live.get(k).push(l); });
-  const used = new Set(), out = [];
-  (db.trash || []).slice().sort((a, b) => b.at - a.at).forEach(x => {
-    const old = x.l, all = (live.get(normKey(old.url)) || []).filter(l => !used.has(l.id));
-    const l = all.find(y => y.title === old.title) || all[0];
-    if (!l || !["pic", "img", "ico"].some(k => old[k] && old[k] !== l[k])) return;
-    used.add(l.id); out.push({ x, l });
-  });
-  return out;
-}
 async function trashAct(a, id){
   const T = db.trash || [];
-  if (a === "pictures") {
-    const twins = trashTwins();
-    twins.forEach(t => { syCarry(t.l, t.x.l, true); t.l.mt = now(); });
-    const done = new Set(twins.map(t => t.x));
-    db.trash = T.filter(x => !done.has(x));
-    toast("Put back " + plural(twins.length, "picture"));
-  } else if (a === "restore") {
+  if (a === "restore") {
     const i = T.findIndex(x => x.l.id === id); if (i < 0) return;
     const l = T[i].l; setFolders(l, fids(l).filter(folderById));
     db.links.push(l); T.splice(i, 1); toast("Restored");
