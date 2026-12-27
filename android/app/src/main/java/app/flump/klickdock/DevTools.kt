@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -142,6 +143,26 @@ object DevTools {
     /** The strip kept clear for the rail of screens, in pixels. */
     private fun railRoom(): Int = (64 * Resources.getSystem().displayMetrics.density).toInt()
 
+    // the picture of a phone the screen is shown inside, and where in that picture the screen is
+    private const val FRAME_W = 615
+    private const val FRAME_H = 1334
+    private const val HOLE_X = 25
+    private const val HOLE_Y = 25
+    private const val HOLE_W = 560
+    private const val HOLE_H = 1279
+    /** The status and button bars of that phone in dp, which the app isn't drawn under. */
+    private const val PHONE_TOP = 39
+    private const val PHONE_FOOT = 47
+
+    private fun framed(c: Context, want: String): Boolean = want == "phone" && onTablet() && model(c, want).id == "f6p"
+
+    /** The tablet's height less its own bars. */
+    private fun standing(): Int {
+        val res = Resources.getSystem()
+        fun bar(name: String): Int = res.getIdentifier(name, "dimen", "android").let { if (it > 0) res.getDimensionPixelSize(it) else 0 }
+        return res.displayMetrics.heightPixels - bar("status_bar_height") - bar("navigation_bar_height")
+    }
+
     /**
      * Pixels for each dp of the screen being tried. The same whichever way the tablet is held.
      * Phones are drawn the size they are in the hand, so a bigger one looks bigger. Tablets are fitted to what is free.
@@ -155,7 +176,10 @@ object DevTools {
         if (m.phone) {
             // some tablets report a nonsense figure here, the screen's density is near enough then
             val ppi = real.xdpi.let { if (it > 100f && it < 700f) it else real.densityDpi.toFloat() }
-            return min(m.wide.toFloat() / m.ppi * ppi / m.short, short * 0.93f / m.long)
+            val truth = min(m.wide.toFloat() / m.ppi * ppi / m.short, short * 0.93f / m.long)
+            // with its frame round it the whole phone has to fit, so it is shrunk if it must be
+            if (m.id != "f6p") return truth
+            return min(truth, (min(short.toInt(), standing()) - 8 * real.density) / (m.long * FRAME_H.toFloat() / HOLE_H))
         }
         // held wide the rail lies along the top and the screen fills nearly all the width. Upright it is down the side, with the same strip on the other so the screen stays in the middle
         val room = railRoom()
@@ -174,7 +198,8 @@ object DevTools {
         val m = model(c, want)
         val scale = scaleOf(c, want)
         val across = !m.phone && real.widthPixels > real.heightPixels
-        return ((if (across) m.long else m.short) * scale).toInt() to ((if (across) m.short else m.long) * scale).toInt()
+        val bars = if (framed(c, want)) PHONE_TOP + PHONE_FOOT else 0
+        return ((if (across) m.long else m.short) * scale).toInt() to (((if (across) m.short else m.long) - bars) * scale).toInt()
     }
 
     /** The short side of the forced screen in dp. */
@@ -196,6 +221,48 @@ object DevTools {
         return Rect(at[0], at[1], at[0] + root.width, at[1] + root.height)
     }
 
+    /**
+     * Puts the phone's screen behind the app and its frame over the top, and gives back how far down the app starts.
+     */
+    private fun surround(act: Activity, holder: ViewGroup, want: String): Int {
+        val m = model(act, want)
+        val scale = scaleOf(act, want)
+        val sw = m.short * scale
+        val sh = m.long * scale
+        val sx = sw / HOLE_W
+        val sy = sh / HOLE_H
+        val wide = (FRAME_W * sx).toInt()
+        val high = (FRAME_H * sy).toInt()
+        val top = maxOf(0, (standing() - high) / 2)
+        val dark = prefs(act).getBoolean("dark", true)
+        val tag = "kd-frame $wide $high $top $dark"
+        val inside = top + (HOLE_Y * sy).toInt()
+        if (holder.findViewWithTag<View>(tag) == null) {
+            val screen = View(act)
+            screen.tag = "$tag back"
+            screen.background = GradientDrawable().also { it.setColor(if (dark) 0xFF0F1115.toInt() else 0xFFE8E4DA.toInt()); it.cornerRadius = 56 * sx }
+            val over = ImageView(act)
+            over.tag = tag
+            over.setImageResource(R.drawable.frame_f6p)
+            over.scaleType = ImageView.ScaleType.FIT_XY
+            // the screen isn't quite in the middle of the picture
+            over.translationX = wide / 2f - (HOLE_X + HOLE_W / 2f) * sx
+            holder.post {
+                (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-frame") == true }.forEach { holder.removeView(it) }
+                holder.addView(screen, 0, FrameLayout.LayoutParams(sw.toInt(), sh.toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = inside })
+                holder.addView(over, FrameLayout.LayoutParams(wide, high, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = top })
+            }
+        }
+        return inside + (PHONE_TOP * scale).toInt()
+    }
+
+    /** How far up the bottom windows have to sit to stay on a framed phone's screen, or 0. */
+    fun lift(act: Activity): Int {
+        if (!framed(act, layout(act))) return 0
+        val box = boxOnScreen(act) ?: return 0
+        return maxOf(0, act.window.decorView.height - box.bottom)
+    }
+
     /** Which list is out beside the rail: "phone", "tablet" or nothing. */
     private var listOpen = ""
 
@@ -205,8 +272,10 @@ object DevTools {
         val holder = root.parent as? ViewGroup ?: return
         if (holder.width == 0) return
         holder.setBackgroundColor(if (prefs(act).getBoolean("dark", true)) 0xFF262E3F.toInt() else 0xFFCFC9BB.toInt())
+        val want = layout(act)
+        val frame = framed(act, want)
         val round = 18 * Resources.getSystem().displayMetrics.density
-        if (!root.clipToOutline) {
+        if (!frame && !root.clipToOutline) {
             root.outlineProvider = object : ViewOutlineProvider() {
                 // only the top corners show, the bottom ones are pushed off the edge
                 override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height + round.toInt(), round) }
@@ -215,12 +284,14 @@ object DevTools {
             root.elevation = round / 2
         }
         val w = min(holder.width, wide)
+        var top = 0
+        if (frame) top = surround(act, holder, want)
         // shorter than the box, as with the keyboard up, it takes what there is
-        val h = if (holder.height > high) high else ViewGroup.LayoutParams.MATCH_PARENT
+        val h = if (frame) min(high, holder.height - top) else if (holder.height > high) high else ViewGroup.LayoutParams.MATCH_PARENT
         val lp = root.layoutParams as? FrameLayout.LayoutParams ?: return
-        val g = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        if (lp.width != w || lp.height != h || lp.gravity != g) {
-            lp.width = w; lp.height = h; lp.gravity = g
+        val g = (if (frame) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+        if (lp.width != w || lp.height != h || lp.gravity != g || lp.topMargin != top) {
+            lp.width = w; lp.height = h; lp.gravity = g; lp.topMargin = top
             root.post { root.layoutParams = lp }
         }
         rail(act, holder)

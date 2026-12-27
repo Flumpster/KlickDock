@@ -36,11 +36,15 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // unused code and resources are left out, names are kept so crash logs still read properly
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
     buildFeatures { buildConfig = true }
+    packaging { resources { excludes += listOf("kotlin/**", "DebugProbesKt.bin", "kotlin-tooling-metadata.json") } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

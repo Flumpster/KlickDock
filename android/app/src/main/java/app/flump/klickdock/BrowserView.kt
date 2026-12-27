@@ -5020,7 +5020,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         w.setLayout(width, height)
         // the window is placed above the system bar, so it is pushed down by the bar's height and its colour reaches the screen edge
         val inset = if (android.os.Build.VERSION.SDK_INT >= 30) (act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0) else 0
-        w.attributes = w.attributes.also { it.y = -(if (inset > 0) inset else navH()) }
+        val lift = if (devMode) DevTools.lift(act) else 0
+        w.attributes = w.attributes.also { it.y = lift - (if (inset > 0) inset else navH()) }
     }
 
     /** A window's background with the gold line along the top, as on the menus. [foot] rounds the bottom corners. */
