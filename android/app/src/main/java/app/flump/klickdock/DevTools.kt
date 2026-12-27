@@ -190,8 +190,8 @@ object DevTools {
             val ppi = real.xdpi.let { if (it > 100f && it < 700f) it else real.densityDpi.toFloat() }
             val truth = min(m.wide.toFloat() / m.ppi * ppi / m.short, short * 0.93f / m.long)
             // with its frame round it the whole phone has to fit, so it is shrunk if it must be
-            if (m.id != "f6p") return truth
-            return min(truth, (min(short.toInt(), standing()) - 8 * real.density) / (m.long * FRAME_H.toFloat() / HOLE_H))
+            val tall = if (m.id == "f6p") m.long * FRAME_H.toFloat() / HOLE_H else m.long.toFloat()
+            return min(truth, (min(short.toInt(), standing()) - 8 * real.density) / tall)
         }
         // held wide the rail lies along the top and the screen fills nearly all the width. Upright it is down the side, with the same strip on the other so the screen stays in the middle
         val room = railRoom()
@@ -280,6 +280,15 @@ object DevTools {
 
         private fun solid() { paint.style = Paint.Style.FILL; paint.color = ink }
 
+        /** The Back triangle is the one button that does anything. */
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION", "ClickableViewAccessibility")
+        override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+            val back = 292f * (width / dp) / 411f * dp
+            val onBack = kotlin.math.abs(ev.x - back) <= 40 * dp && ev.y >= height - 47 * dp
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && onBack) (context as? Activity)?.onBackPressed()
+            return onBack || ev.actionMasked == android.view.MotionEvent.ACTION_UP
+        }
+
         override fun onDraw(c: Canvas) {
             val w = width / dp
             status(c, w)
@@ -361,9 +370,9 @@ object DevTools {
         }
     }
 
-    /** How far up the bottom windows have to sit to stay on a framed phone's screen, or 0. */
+    /** How far up the bottom windows have to sit to stay on the screen being tried, or 0. */
     fun lift(act: Activity): Int {
-        if (!framed(act, layout(act))) return 0
+        if (!onTablet()) return 0
         val box = boxOnScreen(act) ?: return 0
         return maxOf(0, act.window.decorView.height - box.bottom)
     }
@@ -371,7 +380,7 @@ object DevTools {
     /** Which list is out beside the rail: "phone", "tablet" or nothing. */
     private var listOpen = ""
 
-    /** Keeps the screen inside the box on a soft backdrop. It sits on the bottom edge, where the pop-up windows come from. */
+    /** Keeps the screen inside the box on a soft backdrop. It sits in the middle, and the pop-up windows are lifted to meet its bottom edge. */
     fun box(act: Activity, root: View) {
         val (wide, high) = boxOf(act, layout(act)) ?: return
         val holder = root.parent as? ViewGroup ?: return
@@ -382,8 +391,7 @@ object DevTools {
         val round = 18 * Resources.getSystem().displayMetrics.density
         if (!frame && !root.clipToOutline) {
             root.outlineProvider = object : ViewOutlineProvider() {
-                // only the top corners show, the bottom ones are pushed off the edge
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height + round.toInt(), round) }
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, round) }
             }
             root.clipToOutline = true
             root.elevation = round / 2
@@ -393,8 +401,11 @@ object DevTools {
         if (frame) top = surround(act, holder, want)
         // shorter than the box, as with the keyboard up, it takes what there is
         val h = if (frame) min(high, holder.height - top) else if (holder.height > high) high else ViewGroup.LayoutParams.MATCH_PARENT
+        // a tablet held wide has the rail along the top, so it is centred in what is left under that
+        val real = Resources.getSystem().displayMetrics
+        if (want == "tablet" && real.widthPixels > real.heightPixels && h > 0) top = min(railRoom(), maxOf(0, holder.height - h)) / 2
         val lp = root.layoutParams as? FrameLayout.LayoutParams ?: return
-        val g = (if (frame) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+        val g = (if (frame) Gravity.TOP else Gravity.CENTER_VERTICAL) or Gravity.CENTER_HORIZONTAL
         if (lp.width != w || lp.height != h || lp.gravity != g || lp.topMargin != top) {
             lp.width = w; lp.height = h; lp.gravity = g; lp.topMargin = top
             root.post { root.layoutParams = lp }

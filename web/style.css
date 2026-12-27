@@ -495,6 +495,8 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 .ab-link.ab-who { text-decoration: none; font-weight: 700; }
 .ab-foot { text-align: center; }
 .ab-sign { display: block; margin-top: 10px; }
+/* the capital M and the last s sit a hair to the right of the line above, measured from the letters themselves */
+@media (min-width: 600px) { .ab-sign { transform: translateX(-.76px); } }
 /* a full stop at the end of a line takes no room, so the words themselves are what gets centred */
 .ab-end { white-space: nowrap; }
 .ab-stop:not(.ab-stop-p) { display: inline-block; width: 0; }

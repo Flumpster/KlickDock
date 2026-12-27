@@ -399,7 +399,7 @@ class MainActivity : Activity() {
     // that starts at such an edge and heads inwards is kept from the page. Taps and movement along the edge go through as usual.
     private var topHidden = false
     private var navHidden = false
-    private var edgeFrom = 0   // 0 none, 1 top, 2 bottom, 3 left, 4 right
+    private var edgeFrom = 0   // 0 none, 1 top, 2 bottom, 3 left, 4 right, 5 and 6 the sides of a tried phone
     private var edgeTaken = false
     private var edgeX = 0f
     private var edgeY = 0f
@@ -463,11 +463,17 @@ class MainActivity : Activity() {
                     navHidden && ev.x >= w - edge -> 4
                     else -> 0
                 }
+                // the phone tried on a tablet has its own two sides, well in from the tablet's where Android listens
+                val box = if (edgeFrom == 0 && browser.devMode && DevTools.fakePhone(this)) DevTools.boxOnScreen(this) else null
+                if (box != null && ev.rawY >= box.top && ev.rawY <= box.bottom) {
+                    if (kotlin.math.abs(ev.rawX - box.left) <= edge) edgeFrom = 5
+                    else if (kotlin.math.abs(ev.rawX - box.right) <= edge) edgeFrom = 6
+                }
             }
             android.view.MotionEvent.ACTION_MOVE -> if (!edgeTaken && edgeFrom != 0) {
                 val dx = ev.x - edgeX
                 val dy = ev.y - edgeY
-                val inward = when (edgeFrom) { 1 -> dy; 2 -> -dy; 3 -> dx; else -> -dx }
+                val inward = when (edgeFrom) { 1 -> dy; 2 -> -dy; 3, 5 -> dx; else -> -dx }
                 val along = kotlin.math.abs(if (edgeFrom <= 2) dx else dy)
                 if (inward > android.view.ViewConfiguration.get(this).scaledTouchSlop / 2f && inward > along) {
                     edgeTaken = true
@@ -483,6 +489,10 @@ class MainActivity : Activity() {
             // and doing it here too would go back twice. Not from the side a turned phone has its buttons on.
             val inward = if (edgeFrom == 3) ev.x - edgeX else edgeX - ev.x
             if (inward >= 60 * resources.displayMetrics.density && edgeFrom != buttonSide()) onBackPressed()
+        }
+        if (edgeTaken && ev.actionMasked == android.view.MotionEvent.ACTION_UP && edgeFrom >= 5) {
+            val inward = if (edgeFrom == 5) ev.x - edgeX else edgeX - ev.x
+            if (inward >= 40 * resources.displayMetrics.density) onBackPressed()
         }
         return if (edgeTaken) true else super.dispatchTouchEvent(ev)
     }
