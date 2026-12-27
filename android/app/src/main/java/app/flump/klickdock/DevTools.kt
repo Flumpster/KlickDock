@@ -6,10 +6,16 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
+import android.graphics.Canvas
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -247,7 +253,7 @@ object DevTools {
         val tag = "kd-frame $wide $high $top $dark"
         val inside = top + (HOLE_Y * sy).toInt()
         if (holder.findViewWithTag<View>(tag) == null) {
-            val screen = View(act)
+            val screen = PhoneBars(act, scale, dark)
             screen.tag = "$tag back"
             screen.background = GradientDrawable().also { it.setColor(if (dark) 0xFF0F1115.toInt() else 0xFFE8E4DA.toInt()); it.cornerRadius = 56 * sx }
             val over = ImageView(act)
@@ -263,6 +269,96 @@ object DevTools {
             }
         }
         return inside + if (full) 0 else (PHONE_TOP * scale).toInt()
+    }
+
+    /** The fake phone's screen with its own status bar and buttons, seen whenever the app isn't covering them. */
+    private class PhoneBars(c: Context, private val dp: Float, dark: Boolean) : View(c) {
+        private val ink = if (dark) 0xFFE9EAEE.toInt() else 0xFF2B2E36.toInt()
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+        private fun solid() { paint.style = Paint.Style.FILL; paint.color = ink }
+
+        override fun onDraw(c: Canvas) {
+            val w = width / dp
+            status(c, w)
+            buttons(c, w)
+            // keeps the time right
+            postInvalidateDelayed(10_000)
+        }
+
+        /** Everything here is measured in the phone's own dp. */
+        private fun status(c: Canvas, w: Float) {
+            c.save()
+            c.scale(dp, dp)
+            c.translate(0f, 19f)
+            solid()
+            paint.textSize = 14.5f
+            paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            paint.textAlign = Paint.Align.LEFT
+            c.drawText(clock.format(Date()), 27f, 5f, paint)
+
+            val power = (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+            // battery
+            paint.textSize = 12.5f
+            paint.textAlign = Paint.Align.RIGHT
+            c.drawText("$power%", w - 24f, 4.5f, paint)
+            val right = w - 24f - paint.measureText("$power%") - 4f
+            val left = right - 20f
+            c.drawRect(left + 2f, -3f, left + 2f + 14f * power / 100f, 3f, paint)
+            c.drawRect(right - 1.5f, -2f, right, 2f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.3f
+            c.drawRoundRect(RectF(left, -5f, right - 2f, 5f), 2.5f, 2.5f, paint)
+            // wifi
+            val wx = left - 13f
+            for (r in floatArrayOf(10f, 6.5f)) c.drawArc(RectF(wx - r, 5f - r, wx + r, 5f + r), 225f, 90f, false, paint)
+            paint.style = Paint.Style.FILL
+            c.drawArc(RectF(wx - 3.5f, 1.5f, wx + 3.5f, 8.5f), 225f, 90f, true, paint)
+            // signal
+            val sx = wx - 24f
+            for (i in 0..3) c.drawRect(sx + i * 3.6f, 3f - i * 3f, sx + i * 3.6f + 2.4f, 5f, paint)
+            // bluetooth
+            val bx = sx - 9f
+            paint.style = Paint.Style.STROKE
+            path.reset()
+            path.moveTo(bx - 3.5f, -3f); path.lineTo(bx + 3.5f, 3.5f); path.lineTo(bx, 6.5f)
+            path.lineTo(bx, -6.5f); path.lineTo(bx + 3.5f, -3.5f); path.lineTo(bx - 3.5f, 3f)
+            c.drawPath(path, paint)
+            c.restore()
+        }
+
+        /** Recent apps, home, back and the accessibility button. */
+        private fun buttons(c: Canvas, w: Float) {
+            val y = height / dp - 23f
+            // spread as they are on a screen 411 wide
+            val step = w / 411f
+            c.save()
+            c.scale(dp, dp)
+            solid()
+            var x = 118f * step
+            c.drawRoundRect(RectF(x - 7f, y - 7f, x + 7f, y + 7f), 1.5f, 1.5f, paint)
+            x = 205.5f * step
+            c.drawCircle(x, y, 5.5f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            c.drawCircle(x, y, 8.7f, paint)
+            x = 292f * step
+            paint.style = Paint.Style.FILL_AND_STROKE
+            paint.strokeJoin = Paint.Join.ROUND
+            path.reset()
+            path.moveTo(x - 6f, y); path.lineTo(x + 6f, y - 7.5f); path.lineTo(x + 6f, y + 7.5f); path.close()
+            c.drawPath(path, paint)
+            x = 357f * step
+            paint.style = Paint.Style.FILL
+            c.drawCircle(x, y - 6f, 3f, paint)
+            path.reset()
+            path.moveTo(x - 9f, y - 2f); path.lineTo(x - 3.5f, y - 0.5f); path.lineTo(x + 3.5f, y - 0.5f); path.lineTo(x + 9f, y - 2f)
+            path.lineTo(x + 8f, y + 1.5f); path.lineTo(x + 3f, y + 2.5f); path.lineTo(x, y + 9f); path.lineTo(x - 3f, y + 2.5f); path.lineTo(x - 8f, y + 1.5f); path.close()
+            c.drawPath(path, paint)
+            c.restore()
+        }
     }
 
     /** How far up the bottom windows have to sit to stay on a framed phone's screen, or 0. */
