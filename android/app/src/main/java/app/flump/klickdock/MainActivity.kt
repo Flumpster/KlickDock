@@ -490,6 +490,9 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     fun setFullscreen(on: Boolean) {
         runOnUiThread {
+            // on a phone being tried on a tablet the tablet's bars stay, and the fake phone loses its own instead
+            val fake = browser.devMode && DevTools.fakePhone(this)
+            DevTools.full = fake && (on || libFull)
             var f = window.decorView.systemUiVisibility
             val top = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             val all = top or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -497,8 +500,9 @@ class MainActivity : Activity() {
             f = f and (all or under).inv()
             // With gesture navigation, hiding the bottom too makes Android ask for a second swipe before Back works, so the app's own
             // full screen leaves it alone there. Videos still take the whole screen.
-            if (on || libFull) f = f or (if (!on && gestureNav()) top else all)
-            topHidden = on || libFull
+            val hide = (on || libFull) && !fake
+            if (hide) f = f or (if (!on && gestureNav()) top else all)
+            topHidden = hide
             navHidden = topHidden && (on || !gestureNav())
             claimSides()
             // the share sheet and other system boxes bring hidden bars back for a moment. Laid out underneath them, the app stays
@@ -510,10 +514,11 @@ class MainActivity : Activity() {
             window.decorView.systemUiVisibility = f
             if (Build.VERSION.SDK_INT >= 28) {
                 val lp = window.attributes
-                lp.layoutInDisplayCutoutMode = if (on || libFull) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                lp.layoutInDisplayCutoutMode = if (hide) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
                 window.attributes = lp
             }
-            requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            requestedOrientation = if (on && !fake) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (fake && ::root.isInitialized) { DevTools.applyLayout(this); DevTools.box(this, root) }
         }
     }
 

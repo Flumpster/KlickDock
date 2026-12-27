@@ -154,6 +154,12 @@ object DevTools {
     private const val PHONE_TOP = 39
     private const val PHONE_FOOT = 47
 
+    /** Full screen is on, which on a forced phone is the phone's to answer and not the tablet's. */
+    var full = false
+
+    /** The app is being tried as a phone on a tablet. */
+    fun fakePhone(c: Context): Boolean = layout(c) == "phone" && onTablet()
+
     private fun framed(c: Context, want: String): Boolean = want == "phone" && onTablet() && model(c, want).id == "f6p"
 
     /** The tablet's height less its own bars. */
@@ -198,7 +204,7 @@ object DevTools {
         val m = model(c, want)
         val scale = scaleOf(c, want)
         val across = !m.phone && real.widthPixels > real.heightPixels
-        val bars = if (framed(c, want)) PHONE_TOP + PHONE_FOOT else 0
+        val bars = if (framed(c, want) && !full) PHONE_TOP + PHONE_FOOT else 0
         return ((if (across) m.long else m.short) * scale).toInt() to (((if (across) m.short else m.long) - bars) * scale).toInt()
     }
 
@@ -233,7 +239,10 @@ object DevTools {
         val sy = sh / HOLE_H
         val wide = (FRAME_W * sx).toInt()
         val high = (FRAME_H * sy).toInt()
-        val top = maxOf(0, (standing() - high) / 2)
+        // the room between the tablet's own bars, which the keyboard doesn't change
+        val bars = if (Build.VERSION.SDK_INT >= 30) act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars()) else null
+        val room = if (bars != null) act.window.decorView.height - bars.top - bars.bottom else holder.height
+        val top = maxOf(0, (room - high) / 2)
         val dark = prefs(act).getBoolean("dark", true)
         val tag = "kd-frame $wide $high $top $dark"
         val inside = top + (HOLE_Y * sy).toInt()
@@ -253,7 +262,7 @@ object DevTools {
                 holder.addView(over, FrameLayout.LayoutParams(wide, high, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = top })
             }
         }
-        return inside + (PHONE_TOP * scale).toInt()
+        return inside + if (full) 0 else (PHONE_TOP * scale).toInt()
     }
 
     /** How far up the bottom windows have to sit to stay on a framed phone's screen, or 0. */
