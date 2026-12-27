@@ -49,11 +49,13 @@ function updView(o){
   if (m._sig !== sig) {
     m._sig = sig;
     const acts = [];
-    if (o.no) acts.push({ label: o.no, keep: true, fn: () => { if (o.onNo) o.onNo(); } });
+    if (o.no && o.no !== "Close") acts.push({ label: o.no, keep: true, fn: () => { if (o.onNo) o.onNo(); } });
     if (o.ok) acts.push({ label: o.ok, cls: "pri", keep: true, fn: () => { if (o.onOk) o.onOk(); } });
     m.setActions(acts);
   }
   m._o = o;
+  // the cross does what this view's Close would have, so an install carrying on doesn't bring the window back
+  m.el.querySelector("[data-x]").onclick = () => { const cur = m._o; if (cur.onNo) cur.onNo(); else m.close(); };
   // the buttons call whichever handlers belong to the latest view
   [...m.foot.children].forEach((b, i) => { const isOk = o.ok && i === m.foot.children.length - 1; b.onclick = () => { const cur = m._o; if (isOk) { if (cur.onOk) cur.onOk(); } else if (cur.onNo) cur.onNo(); }; });
 }

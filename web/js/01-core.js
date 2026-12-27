@@ -561,7 +561,8 @@ function modal(o){
   m.close = v => { if (m.closed) return; m.closed = true; sfShutAt = sfOpened; queueMicrotask(() => { sfShutAt = -1; }); const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); sfLeave(wrap); wrap.remove(); if (o.onClose) o.onClose(v); };
   m.setActions = list => {
     foot.innerHTML = "";
-    (list || []).forEach(a => {
+    // the cross at the top does the closing, so a button that only closes is left out
+    (list || []).filter(a => a.fn || a.keep || a.value !== undefined || !/^(Close|Done)$/.test(a.label)).forEach(a => {
       const b = document.createElement("button");
       b.className = "btn " + (a.cls || ""); b.innerHTML = (a.icon || "") + "<span>" + esc(a.label) + "</span>";
       b.onclick = () => { const r = a.fn ? a.fn(m, b) : undefined; Promise.resolve(r).then(v => { if (v === false) return; if (!a.keep) m.close(a.value); }); };

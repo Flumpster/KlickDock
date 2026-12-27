@@ -3743,7 +3743,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val left = menuLastXY[0] - w - dp(6)
         val right = menuLastXY[0] + menu.width + dp(6)
         val x = if (left >= dp(8)) left else if (right + w <= sw - dp(8)) right else menuLastXY[0] + dp(6)
-        val y = (at[1] + from.height / 2 - h / 2).coerceAtMost(sh - h - dp(8)).coerceAtLeast(dp(8))
+        // never hanging below the menu it came from
+        val y = (at[1] + from.height / 2 - h / 2).coerceAtMost(minOf(menuLastXY[1] + menu.height, sh - dp(8)) - h).coerceAtLeast(dp(8))
         p.contentView = frame
         p.width = w
         p.height = h
@@ -4010,8 +4011,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (anchor === moreBtn && title == null && !center && at == null) {
             val spot = IntArray(2)
             anchor.getLocationOnScreen(spot)
-            val below = spot[1] + anchor.height + dp(4)
-            val room = if (sideMode()) spot[1] - dp(6) - dp(8) else sh - below - dp(8)
+            val below = spot[1] + anchor.height + dp(12)
+            val room = if (sideMode()) spot[1] - dp(12) - dp(8) else sh - below - dp(8)
             if (h > room && heads.isNotEmpty()) {
                 // headings go first when there isn't room for them
                 heads.forEach { it.visibility = View.GONE }
@@ -4031,7 +4032,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 }
                 h = minOf(h, room)
             }
-            clearY = if (sideMode()) spot[1] - h - dp(6) else below
+            clearY = if (sideMode()) spot[1] - h - dp(12) else below
         }
         val p = android.widget.PopupWindow(frame, w, h, !keepFocus)
         p.isOutsideTouchable = true
@@ -4062,7 +4063,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             var x = if (endAlign) loc[0] + aw - w else if (at != null && mid) loc[0] + aw / 2 - w / 2 else if (at != null) loc[0] + aw / 2 else loc[0]
             // the wide phone menu keeps only a thin gap at the right
             x = if (wideMenu) sw - w - dp(6) else x.coerceIn(dp(8), sw - w - dp(8))
-            var y = loc[1] + ah + dp(4)
+            // the menus off the menu button stand clear of its box and the toolbar edge, when there is room
+            val gap = if (anchor === moreBtn && at == null && loc[1] + ah + dp(12) + h <= sh - dp(8)) dp(12) else dp(4)
+            var y = loc[1] + ah + gap
             if (y + h > sh - dp(8)) y = (loc[1] - h - dp(4)).coerceAtLeast(dp(8))
             if (clearY >= 0) y = clearY
             menuLastXY[0] = x; menuLastXY[1] = y
@@ -5417,6 +5420,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         styleSwitch(sw)
         sw.isChecked = adsOn
         head.addView(sw)
+        head.addView(cross(ctx) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.leftMargin = dp(6); it.rightMargin = -dp(10) })
+        // a phone hasn't room for the picture as well as the cross
+        if (resources.displayMetrics.widthPixels / resources.displayMetrics.density < 600) shield.visibility = View.GONE
         root.addView(head)
         fun refreshHead() {
             swState.text = if (adsOn) "On" else "Off"
@@ -5438,11 +5444,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         scroll.isVerticalScrollBarEnabled = false
         scroll.isVerticalFadingEdgeEnabled = true
         scroll.setFadingEdgeLength(dp(100))
-        // the list runs down to the bottom of the window and fades out behind the Done button, with room left at its end so the last card can be scrolled clear
+        // the list runs down to the bottom of the window and fades out behind the tab's button, with room left at its end so the last card can be scrolled clear
         val holder = FrameLayout(ctx)
         holder.setPadding(0, 0, 0, dp(70))   // padding on the scrolling content, not the scroll view, so the fade reaches the true bottom
         scroll.addView(holder)
-        // the content fades out above the Done button instead of ending on a hard line
+        // the content fades out above that button instead of ending on a hard line
         val scrollBox = FrameLayout(ctx)
         scrollBox.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         attachHandle(ctx, scrollBox, scroll, 6)
@@ -5451,17 +5457,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         pinned.setPadding(dp(20), dp(14), dp(20), 0)
         pinned.visibility = View.GONE
         root.addView(pinned)
-        root.addView(scrollBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).also { it.bottomMargin = dp(16) + navH() })   // the list ends level with the bottom of the Done button
-        // a Done bar so the window can always be closed
+        root.addView(scrollBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).also { it.bottomMargin = dp(16) + navH() })   // the list ends level with the bottom of that button
+        // where a tab's own button goes
         val doneRow = LinearLayout(ctx)
         doneRow.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         doneRow.setPadding(dp(20), dp(4), dp(20), 0)
-        // a tab's own button sits beside Done at the same size, filled with the window colour so the list doesn't show through it
+        // filled with the window colour so the list doesn't show through it
         val footBtn = pill(ctx, "", false) {}
         footBtn.background = roundBg(sheetC, 22, tint(accent, 0x8C))
         footBtn.visibility = View.GONE
         doneRow.addView(footBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
-        doneRow.addView(pill(ctx, "Done", true) { dlg.dismiss() })
         scrollBox.addView(doneRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
         // message strip at the bottom
         val snack = txt(ctx, "", 14f, inkC, true)
@@ -5515,6 +5520,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun roomToPin(): Boolean = resources.displayMetrics.heightPixels / resources.displayMetrics.density >= 520
 
     /** A small window over the Shield filters window, in the same cards-and-pills look. [onPrimary] gets the window and decides when to close it. */
+    /** The cross at the top right of every window. */
+    private fun cross(ctx: Context, onClick: () -> Unit): View {
+        val x = ImageButton(ctx)
+        x.setImageResource(R.drawable.ic_close); x.setColorFilter(inkC); x.background = softRipple()
+        x.setPadding(dp(10), dp(10), dp(10), dp(10)); x.scaleType = ImageView.ScaleType.FIT_CENTER
+        x.contentDescription = "Close"
+        x.setOnClickListener { onClick() }
+        return x
+    }
+
     private fun sheet(ctx: Context, title: String, sub: String, body: View, primary: String?, tall: Boolean = false, narrow: Boolean = false, head: View? = null, dock: Boolean = false, onPrimary: (android.app.Dialog) -> Unit = {}): android.app.Dialog {
         val dlg = android.app.Dialog(ctx, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar else android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
         val root = LinearLayout(ctx)
@@ -5531,20 +5546,20 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val names = LinearLayout(ctx); names.orientation = LinearLayout.VERTICAL
         names.addView(txt(ctx, title, 20f, inkC, true))
         if (sub.isNotEmpty()) names.addView(txt(ctx, sub, 13.5f, mutedC).also { it.setPadding(0, dp(4), 0, 0) })
-        if (docked) {
-            val top = LinearLayout(ctx); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
-            top.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            top.addView(pill(ctx, "Close", false) { dlg.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
-            if (primary != null) top.addView(pill(ctx, primary, true) { onPrimary(dlg) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
-            root.addView(top)
-        } else root.addView(names)
+        val top = LinearLayout(ctx); top.orientation = LinearLayout.HORIZONTAL; top.gravity = Gravity.CENTER_VERTICAL
+        top.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (docked && primary != null) top.addView(pill(ctx, primary, true) { onPrimary(dlg) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
+        top.addView(cross(ctx) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.leftMargin = dp(8); it.topMargin = -dp(6); it.bottomMargin = -dp(6); it.rightMargin = -dp(8) })
+        root.addView(top)
+        // only a window with something to do has buttons at the bottom
+        val buttons = primary != null && !docked
         // a long list fades out at its end, into the window itself
         val sc = object : android.widget.ScrollView(ctx) { override fun getTopFadingEdgeStrength(): Float = 0f }
         sc.isVerticalScrollBarEnabled = false
         if (long) { sc.isVerticalFadingEdgeEnabled = true; sc.setFadingEdgeLength(dp(100)) }
         // the scrolling part reaches into the window's right margin, so the scroll handle sits there and not on the words
         val holder = FrameLayout(ctx)
-        holder.setPadding(0, 0, dp(side), if (!long) 0 else dp(if (docked) 24 else 70))
+        holder.setPadding(0, 0, dp(side), if (!long) 0 else dp(if (buttons) 70 else 24))
         sc.addView(holder)
         val pin = if (roomToPin()) head else null
         // the list runs up behind a pinned search box by its corner radius, so rows go out of sight under its curve with no gap
@@ -5568,13 +5583,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         row.setPadding(0, dp(if (long) 4 else 16), 0, 0)
-        val shut = pill(ctx, if (primary == null) "Close" else "Cancel", false) { dlg.dismiss() }
-        // filled with the window colour, so the fading list doesn't show through it
-        if (long) shut.background = roundBg(sheetC, 22, tint(accent, 0x8C))
-        row.addView(shut)
+        // Cancel sits beside the action, except for a plain Copy, which leaves nothing to cancel
+        if (primary != null && primary != "Copy") {
+            val shut = pill(ctx, "Cancel", false) { dlg.dismiss() }
+            // filled with the window colour, so the fading list doesn't show through it
+            if (long) shut.background = roundBg(sheetC, 22, tint(accent, 0x8C))
+            row.addView(shut)
+        }
         if (primary != null) row.addView(pill(ctx, primary, true) { onPrimary(dlg) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
         // on a long window the buttons sit over the end of the list, which fades out behind them
-        if (!docked) {
+        if (buttons) {
             if (long) scBox.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).also { it.rightMargin = dp(side) })
             else root.addView(row)
         }
@@ -6280,6 +6298,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         showState(on)
         head.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
         head.addView(mainSw)
+        head.addView(cross(ctx) { shieldDlg?.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.leftMargin = dp(6); it.rightMargin = -dp(12); it.topMargin = -dp(4); it.bottomMargin = -dp(4) })
+        if (act.resources.displayMetrics.let { it.widthPixels / it.density < 600 }) ic.visibility = View.GONE
         // lowered so "AD BLOCKING" starts level with the title, as in the filters window. Nothing below moves
         swLbl.translationY = dp(8).toFloat(); mainSw.translationY = dp(8).toFloat()
         head.clipChildren = false; box.clipChildren = false
@@ -6528,14 +6548,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         sc.addView(box)
         var dl: AlertDialog? = null
         val frame = FrameLayout(ctx)
-        frame.addView(sc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(32) })   // the list ends just inside the top of the buttons, so the fade is fully gone there and nothing shows through Clear data or Done
+        frame.addView(sc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(32) })   // the list ends just inside the top of the buttons, so the fade is fully gone there and nothing shows through Clear data
         val btnRow = LinearLayout(ctx)
         btnRow.orientation = LinearLayout.HORIZONTAL
         btnRow.gravity = Gravity.CENTER_VERTICAL
         btnRow.setPadding(dp(20), 0, dp(20), 0)
         btnRow.addView(pill(ctx, "Clear data", false) { showClearData() })
         btnRow.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-        btnRow.addView(pill(ctx, "Done", true) { dl?.dismiss() })
         frame.addView(btnRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
