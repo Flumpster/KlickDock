@@ -210,7 +210,7 @@ object DevTools {
         val m = model(c, want)
         val scale = scaleOf(c, want)
         val across = !m.phone && real.widthPixels > real.heightPixels
-        val bars = if (framed(c, want) && !full) PHONE_TOP + PHONE_FOOT else 0
+        val bars = if (m.phone && !full) PHONE_TOP + PHONE_FOOT else 0
         return ((if (across) m.long else m.short) * scale).toInt() to (((if (across) m.short else m.long) - bars) * scale).toInt()
     }
 
@@ -234,38 +234,41 @@ object DevTools {
     }
 
     /**
-     * Puts the phone's screen behind the app and its frame over the top, and gives back how far down the app starts.
+     * Puts the phone's screen behind the app, with the POCO's frame over the top, and gives back how far down the app starts.
      */
     private fun surround(act: Activity, holder: ViewGroup, want: String): Int {
         val m = model(act, want)
         val scale = scaleOf(act, want)
         val sw = m.short * scale
         val sh = m.long * scale
+        val frame = framed(act, want)
         val sx = sw / HOLE_W
         val sy = sh / HOLE_H
-        val wide = (FRAME_W * sx).toInt()
-        val high = (FRAME_H * sy).toInt()
+        val wide = if (frame) (FRAME_W * sx).toInt() else sw.toInt()
+        val high = if (frame) (FRAME_H * sy).toInt() else sh.toInt()
         // the room between the tablet's own bars, which the keyboard doesn't change
         val bars = if (Build.VERSION.SDK_INT >= 30) act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars()) else null
         val room = if (bars != null) act.window.decorView.height - bars.top - bars.bottom else holder.height
         val top = maxOf(0, (room - high) / 2)
         val dark = prefs(act).getBoolean("dark", true)
         val tag = "kd-frame $wide $high $top $dark"
-        val inside = top + (HOLE_Y * sy).toInt()
+        val inside = top + if (frame) (HOLE_Y * sy).toInt() else 0
+        val corner = if (frame) 62 * sx else 18 * Resources.getSystem().displayMetrics.density
         if (holder.findViewWithTag<View>(tag) == null) {
             val screen = PhoneBars(act, scale, dark)
-            screen.tag = "$tag back"
-            screen.background = GradientDrawable().also { it.setColor(if (dark) 0xFF0F1115.toInt() else 0xFFE8E4DA.toInt()); it.cornerRadius = 62 * sx }
-            val over = ImageView(act)
-            over.tag = tag
-            over.setImageResource(R.drawable.frame_f6p)
-            over.scaleType = ImageView.ScaleType.FIT_XY
-            // the screen isn't quite in the middle of the picture
-            over.translationX = wide / 2f - (HOLE_X + HOLE_W / 2f) * sx
+            screen.tag = if (frame) "$tag back" else tag
+            screen.background = GradientDrawable().also { it.setColor(if (dark) 0xFF0F1115.toInt() else 0xFFE8E4DA.toInt()); it.cornerRadius = corner }
+            val over = if (frame) ImageView(act).also {
+                it.tag = tag
+                it.setImageResource(R.drawable.frame_f6p)
+                it.scaleType = ImageView.ScaleType.FIT_XY
+                // the screen isn't quite in the middle of the picture
+                it.translationX = wide / 2f - (HOLE_X + HOLE_W / 2f) * sx
+            } else null
             holder.post {
                 (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-frame") == true }.forEach { holder.removeView(it) }
                 holder.addView(screen, 0, FrameLayout.LayoutParams(sw.toInt(), sh.toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = inside })
-                holder.addView(over, FrameLayout.LayoutParams(wide, high, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = top })
+                if (over != null) holder.addView(over, FrameLayout.LayoutParams(wide, high, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = top })
             }
         }
         return inside + if (full) 0 else (PHONE_TOP * scale).toInt()
@@ -387,6 +390,7 @@ object DevTools {
         if (holder.width == 0) return
         holder.setBackgroundColor(if (prefs(act).getBoolean("dark", true)) 0xFF262E3F.toInt() else 0xFFCFC9BB.toInt())
         val want = layout(act)
+        val phone = want == "phone"
         val frame = framed(act, want)
         val round = 18 * Resources.getSystem().displayMetrics.density
         if (!frame && !root.clipToOutline) {
@@ -396,16 +400,18 @@ object DevTools {
             root.clipToOutline = true
             root.elevation = round / 2
         }
+        // with a phone's bars showing, the app is in the middle of its screen and has square corners
+        if (!frame && phone) { root.clipToOutline = full; root.elevation = 0f }
         val w = min(holder.width, wide)
         var top = 0
-        if (frame) top = surround(act, holder, want)
+        if (phone) top = surround(act, holder, want)
         // shorter than the box, as with the keyboard up, it takes what there is
-        val h = if (frame) min(high, holder.height - top) else if (holder.height > high) high else ViewGroup.LayoutParams.MATCH_PARENT
+        val h = if (phone) min(high, holder.height - top) else if (holder.height > high) high else ViewGroup.LayoutParams.MATCH_PARENT
         // a tablet held wide has the rail along the top, so it is centred in what is left under that
         val real = Resources.getSystem().displayMetrics
         if (want == "tablet" && real.widthPixels > real.heightPixels && h > 0) top = min(railRoom(), maxOf(0, holder.height - h)) / 2
         val lp = root.layoutParams as? FrameLayout.LayoutParams ?: return
-        val g = (if (frame) Gravity.TOP else Gravity.CENTER_VERTICAL) or Gravity.CENTER_HORIZONTAL
+        val g = (if (phone) Gravity.TOP else Gravity.CENTER_VERTICAL) or Gravity.CENTER_HORIZONTAL
         if (lp.width != w || lp.height != h || lp.gravity != g || lp.topMargin != top) {
             lp.width = w; lp.height = h; lp.gravity = g; lp.topMargin = top
             root.post { root.layoutParams = lp }

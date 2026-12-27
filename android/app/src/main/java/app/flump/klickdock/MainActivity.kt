@@ -466,8 +466,11 @@ class MainActivity : Activity() {
                 // the phone tried on a tablet has its own two sides, well in from the tablet's where Android listens
                 val box = if (edgeFrom == 0 && browser.devMode && DevTools.fakePhone(this)) DevTools.boxOnScreen(this) else null
                 if (box != null && ev.rawY >= box.top && ev.rawY <= box.bottom) {
-                    if (kotlin.math.abs(ev.rawX - box.left) <= edge) edgeFrom = 5
-                    else if (kotlin.math.abs(ev.rawX - box.right) <= edge) edgeFrom = 6
+                    // a thumb starts out on the frame or past it, as it would on a real phone, so the outside reach is the longer one
+                    val d = resources.displayMetrics.density
+                    // anywhere beside it counts, clear of the rail
+                    if (ev.rawX <= box.left + 32 * d && ev.rawX > 64 * android.content.res.Resources.getSystem().displayMetrics.density) edgeFrom = 5
+                    else if (ev.rawX >= box.right - 32 * d) edgeFrom = 6
                 }
             }
             android.view.MotionEvent.ACTION_MOVE -> if (!edgeTaken && edgeFrom != 0) {
@@ -603,8 +606,18 @@ class MainActivity : Activity() {
         if (picSearch.goBack()) return
         // The library gets the first go: it closes a dialog, the selection or a search. Otherwise the app goes to the background.
         web.evaluateJavascript("(function(){try{return window.__onBack?window.__onBack():false}catch(e){return false}})()") { r ->
-            if (r != "true") moveTaskToBack(true)
+            if (r != "true") leaveOnSecondBack()
         }
+    }
+
+    private var leaveAskedAt = 0L
+
+    /** The last Back would leave the app, so it takes two within a couple of seconds. */
+    private fun leaveOnSecondBack() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (leaveAskedAt != 0L && now - leaveAskedAt < 2500) { leaveAskedAt = 0L; moveTaskToBack(true); return }
+        leaveAskedAt = now
+        toast(if (gestureNav()) "Swipe again to leave" else "Press back again to leave")
     }
 
     /** The app is on screen, not behind another one. */
