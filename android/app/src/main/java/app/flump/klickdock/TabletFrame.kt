@@ -117,6 +117,9 @@ class TabletFrame(c: Context, private val shape: TabletShape, private val unit: 
         }
         paint.color = LENS
         c.drawCircle(x, y, 1.1f * unit, paint)
+        // a real lens is all but black, with a small glint off its coating
+        paint.color = GLINT
+        c.drawCircle(x - 0.35f * unit, y - 0.35f * unit, 0.25f * unit, paint)
         c.restore()
     }
 
@@ -124,6 +127,7 @@ class TabletFrame(c: Context, private val shape: TabletShape, private val unit: 
 
     private companion object {
         const val BODY = 0xFF0B0C0E.toInt()
-        const val LENS = 0xFF26325A.toInt()
+        const val LENS = 0xFF08090D.toInt()
+        const val GLINT = 0x66505C8C
     }
 }

@@ -108,11 +108,15 @@ class PhoneFrame(
         if (!shape.drop) c.drawCircle(mid, at, 1.9f * unit, paint)
         paint.color = LENS
         c.drawCircle(mid, at, 0.8f * unit, paint)
+        // a real lens is all but black, with a small glint off its coating
+        paint.color = GLINT
+        c.drawCircle(mid - 0.25f * unit, at - 0.25f * unit, 0.2f * unit, paint)
     }
 
     private companion object {
         const val BODY = 0xFF0B0C0E.toInt()
         const val BLACK = 0xFF000000.toInt()
-        const val LENS = 0xFF1B2440.toInt()
+        const val LENS = 0xFF08090D.toInt()
+        const val GLINT = 0x66505C8C
     }
 }
