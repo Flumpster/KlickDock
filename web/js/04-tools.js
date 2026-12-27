@@ -256,6 +256,7 @@ async function restorePrivate(list, replace){
   if (!r || !r.ok) { toast("Not unlocked, so the private links weren’t restored"); return 0; }
   const was = privOpen;
   unlockPriv();
+  if (privBad && window.syForgetPriv) syForgetPriv();
   privBad = false;   // restoring from a backup replaces whatever this phone couldn't read
   if (replace) db.links = db.links.filter(l => !isPrivLink(l));
   const seen = new Set(db.links.filter(isPrivLink).map(l => normKey(l.url)));
@@ -292,7 +293,8 @@ async function runImport(text, name, m){
     data = parseAnyImport(text, name);
   } catch (e) { toast("No links found in that file"); return; }
   if (!data.links.length && !data.vault && !(data.priv || []).length && !data.shield) { toast("No links found in that file"); return; }
-  if (!data.links.length) {
+  const bare = data.own && !db.links.length && !db.folders.length && ((data.folders || []).length || data.settings);
+  if (!data.links.length && !bare) {
     if (m && !m.closed) m.close();
     const pn = data.own && (data.priv || []).length ? await restorePrivate(data.priv, false) : 0;
     const v = data.own && data.vault ? await vaultRestore(data.vault) : "";

@@ -26,6 +26,7 @@ object Shield {
     private val handler = Handler(Looper.getMainLooper())
     private var flushQueued = false
     private val httpOk = HashSet<String>()
+    private val privHttpOk = HashSet<String>()
 
     fun init(c: Context) {
         if (::prefs.isInitialized) return
@@ -161,17 +162,19 @@ object Shield {
     // ---------- HTTPS-only ----------
 
     /** The https twin of a plain http address, or null when it should stay as it is (home network, odd ports, https already). */
-    fun upgrade(url: String): String? {
+    fun upgrade(url: String, inPrivate: Boolean = false): String? {
         if (!url.startsWith("http://", true)) return null
         return try {
             val u = Uri.parse(url)
             val host = u.host ?: return null
-            if (Net.isPrivateHost(host) || httpAllowed(host)) return null
+            if (Net.isPrivateHost(host) || httpAllowed(host, inPrivate)) return null
             if (u.port != -1) return null
             "https://" + url.substring(7)
         } catch (e: Exception) { null }
     }
 
-    @Synchronized fun allowHttp(host: String) { httpOk.add(host.lowercase().removePrefix("www.")) }
-    @Synchronized fun httpAllowed(host: String): Boolean = httpOk.contains(host.lowercase().removePrefix("www."))
+    /** "Continue over http" in a private tab counts for private tabs only. */
+    @Synchronized fun allowHttp(host: String, inPrivate: Boolean = false) { (if (inPrivate) privHttpOk else httpOk).add(host.lowercase().removePrefix("www.")) }
+    @Synchronized fun httpAllowed(host: String, inPrivate: Boolean = false): Boolean { val h = host.lowercase().removePrefix("www."); return httpOk.contains(h) || (inPrivate && privHttpOk.contains(h)) }
+    @Synchronized fun forgetPrivateHttp() { privHttpOk.clear() }
 }

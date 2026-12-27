@@ -44,7 +44,7 @@ class AddrSuggest {
 
     fun clearVisited() { synchronized(this) { vis.clear() } }
 
-    /** The page without its query and fragment, so search words are never kept. */
+    /** The page without its query and fragment. Its port is part of which site it is. */
     private fun norm(url: String): String? {
         return try {
             val u = java.net.URI(url)
@@ -53,12 +53,17 @@ class AddrSuggest {
             val h = (u.host ?: return null).lowercase()
             var p = u.rawPath ?: ""
             if (p.isEmpty()) p = "/"
-            "$sc://$h$p"
+            val port = if (u.port == -1 || u.port == (if (sc == "http") 80 else 443)) "" else ":" + u.port
+            "$sc://$h$port$p"
         } catch (e: Exception) { null }
     }
 
+    private fun query(url: String): String = try { java.net.URI(url).rawQuery ?: "" } catch (e: Exception) { "" }
+
     fun visit(url: String, title: String) {
         val k = norm(url) ?: return
+        // what comes after "?" is never kept, so search words aren't. Without it most such pages would open blank, so only a front page is remembered
+        if (query(url).isNotEmpty() && java.net.URI(k).rawPath != "/") return
         val title = if (title.startsWith("data:") || title.startsWith("about:")) "" else title   // an error page is named after its own data address
         synchronized(this) {
             val v = vis[k]
@@ -69,6 +74,13 @@ class AddrSuggest {
                 old.forEach { vis.remove(it) }
             }
         }
+    }
+
+    /** A page removed from History stops being suggested, unless another History entry is the same page. */
+    fun forget(url: String, stillThere: List<String>) {
+        val k = norm(url) ?: return
+        if (stillThere.any { norm(it) == k }) return
+        synchronized(this) { vis.remove(k) }
     }
 
     // ---- matching ----
@@ -133,7 +145,7 @@ class AddrSuggest {
         }
         val out = ArrayList<Hit>()
         for (h in scored.sortedByDescending { it.score }) {
-            val k = norm(h.url) ?: h.url
+            val k = (norm(h.url) ?: h.url) + "?" + query(h.url)
             if (seen.add(k)) out.add(h)
             if (out.size >= max) break
         }

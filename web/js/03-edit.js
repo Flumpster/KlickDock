@@ -451,7 +451,7 @@ function unlockPriv(){
     if (!folderById(PRIV)) db.folders.push({ id: PRIV, name: "Private", parent: null });
     const have = new Set(db.links.map(l => l.id));
     loadPriv().forEach(l => { if (!have.has(l.id)) db.links.push(l); });
-    if (privBad) setTimeout(() => privBad && modal({ title: "Private folder can’t be opened here", body: '<p class="muted" style="margin:6px 0 8px">The private links were locked by another phone’s key, or before KlickDock was reinstalled, so this phone can’t read them. Nothing has been changed, and nothing you add here is saved yet. Restore an encrypted backup from Backup and restore to bring them back, or start a new empty private folder.</p>', actions: [{ label: "Start new", fn: () => { privBad = false; lsSet(PKEY, ""); privCopy(""); toast("New private folder started"); } }, { label: "OK", cls: "pri" }] }), 300);
+    if (privBad) setTimeout(() => privBad && modal({ title: "Private folder can’t be opened here", body: '<p class="muted" style="margin:6px 0 8px">The private links were locked by another phone’s key, or before KlickDock was reinstalled, so this phone can’t read them. Nothing has been changed, and nothing you add here is saved yet. Restore an encrypted backup from Backup and restore to bring them back, or start a new empty private folder.</p>', actions: [{ label: "Start new", fn: () => { privBad = false; lsSet(PKEY, ""); privCopy(""); if (window.syForgetPriv) syForgetPriv(); toast("New private folder started"); } }, { label: "OK", cls: "pri" }] }), 300);
     db.links.filter(l => isPrivLink(l) && (!l.title || !l.icon)).slice(0, 30).forEach(l => enrich(l));
     showParked();
   }

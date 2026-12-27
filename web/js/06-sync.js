@@ -221,10 +221,10 @@ function syApply(out, mine){
   const own = l => was.has(l.id) ? Object.assign(was.get(l.id), l) : l;
   const stays = new Set(out.links.map(l => l.id)), privStays = new Set((out.priv || []).map(l => l.id));
   trashLinks(mine.links.filter(l => !stays.has(l.id) && !privStays.has(l.id) && !(out.same && out.same.has(l.id))));
-  let priv = db.links.filter(isPrivLink);
+  let priv = db.links.filter(isPrivLink), saved = true;
   if (out.priv && mine.priv && syStable(out.priv) !== syStable(mine.priv)) {
     if (privOpen) priv = out.priv.map(own);
-    else privWrite(out.priv);
+    else saved = privWrite(out.priv);
   }
   db.links = out.links.map(own).concat(privOpen ? priv : []);
   const at = view.t === "folder" && view.id !== PRIV ? syPath(view.id) : null;
@@ -239,7 +239,14 @@ function syApply(out, mine){
   if (out.shield && syStable(out.shield) !== syStable(mine.shield)) restoreShield(out.shield, true);
   if (set) applySettings();
   sySeed();   // what came from the other device keeps its own edit times
+  if (privOpen && mine.priv) saved = privWrite(priv);
   persist(); render();
+  return saved;
+}
+// The Private folder was started again or filled from a backup, so what it held at the last sync no longer says anything.
+function syForgetPriv(){
+  const st = syState(); if (!st.base) return;
+  delete st.base.priv; delete st.base.pown; st.sent = ""; sySave(st);
 }
 
 let syRunning = null, syTimer = 0, syNote = () => {};
@@ -284,6 +291,7 @@ async function syRun(manual, again){
   if (base && !mine.links.length && !db.trash.length && Object.keys(base.links || {}).length > 3) base = null;
   const fresh = !base && !mine.links.length && !mine.folders.length;
   let out = { folders: mine.folders, links: mine.links, priv: mine.priv, settings: mine.settings, shield: mine.shield };
+  let privSaved = true, had = null;
   if (theirs) {
     const clean = fixData({ folders: theirs.folders, links: theirs.links });
     const folders = syMerge(mine.folders, clean.folders, base && base.folders, syHash, base && base.forder);
@@ -318,7 +326,8 @@ async function syRun(manual, again){
     }
     out = { same: d.same, folders: tidy.folders, links: tidy.links, priv,
       settings, shield: syPick(mine.shield, theirs.shield, base ? base.shield : undefined, fresh) };
-    syApply(out, mine);
+    had = mine.priv && syMap(mine.priv, syLinkSig);
+    privSaved = syApply(out, mine);
   }
   if (vault.write) {
     if (VAULT.open && syVaultSig(await vaultBackupEnv()) !== vault.sig) vaultLock();
@@ -340,13 +349,16 @@ async function syRun(manual, again){
   }
   const end = syState(); if (!end.on) return;
   const vsig = syVaultSig(await vaultBackupEnv());
+  // What the next sync compares the Private folder against. There is none when this phone couldn't read it, or every link
+  // would look deleted here. When saving it failed, only what really is on this phone counts.
+  const privBase = sig => mine.priv ? syMap((out.priv || []).filter(l => privSaved || had[l.id] === syLinkSig(l)), sig) : undefined;
   Object.assign(end, {
     ver, fid, last: now(), err: "", need: "", vnote: vault.note, held: !!vault.held, split: !!vault.split, vforce: "", vgone: false,
     sent: sySent(out, vsig),
     base: {
       folders: syMap(out.folders, syHash), forder: syHash(out.folders.map(f => f.id)),
       links: syMap(out.links, syLinkSig), own: syMap(out.links, syOwnSig), order: syHash(out.links.map(l => l.id)),
-      priv: out.priv ? syMap(out.priv, syLinkSig) : (st.base && st.base.priv), pown: out.priv ? syMap(out.priv, syOwnSig) : (st.base && st.base.pown),
+      priv: privBase(syLinkSig), pown: privBase(syOwnSig),
       settings: Object.keys(out.settings).reduce((o, k) => { o[k] = syHash(out.settings[k]); return o; }, {}),
       shield: out.shield ? syHash(out.shield) : undefined,
       vault: vault.sig, vitems: vault.items, vwrap: vault.env && !vault.held ? syHash(vault.env.wrap) : (st.base && st.base.vwrap), vrec: vault.env && vault.env.rec && !vault.held ? syHash(vault.env.rec) : (st.base && st.base.vrec)

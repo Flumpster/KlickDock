@@ -41,7 +41,8 @@ function splashPlay(s){
     const t0 = ctx.currentTime + 0.2;   // start a little ahead so the first audio buffers are ready
     g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.6, t0 + 0.12);
     src.connect(g); g.connect(ctx.destination); src.start(t0); splashCtx = ctx; splashSrc = src; splashGain = g;
-    src.onended = () => { try { ctx.close(); } catch (e) {} if (splashCtx === ctx) { splashCtx = null; splashSrc = null; splashGain = null; } };
+    // when the sound is cut short, splashStopSound closes it instead
+    src.onended = () => { if (splashCtx !== ctx) return; splashCtx = splashSrc = splashGain = null; try { ctx.close(); } catch (e) {} };
   } catch (e) {}
 }
 function splashStopSound(){

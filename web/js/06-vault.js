@@ -937,7 +937,7 @@ function itemEdit(it, isNew){
   };
   fields.forEach(x => addField(x.name, x.value, x.type | 0));
   q("#edAddF").onclick = () => menuSheet("Field type", [{ icon: IC.edit, label: "Text", fn: () => addField("", "", 0) }, { icon: VIC.eye, label: "Hidden", fn: () => addField("", "", 1) }, { icon: IC.check, label: "Boolean", fn: () => addField("", "false", 2) }]);
-  if (!isNew) q("#edDel").onclick = async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; D.items = D.items.filter(x => x !== it); await vaultSave(); close(); vaultDraw(); toast("Deleted"); };
+  if (!isNew) q("#edDel").onclick = async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; D.items = D.items.filter(x => x.id !== it.id); await vaultSave(); close(); vaultDraw(); toast("Deleted"); };
   // what has been typed or ticked, to tell whether Back would lose something
   const state = () => JSON.stringify([fav, [...wrap.querySelectorAll("input, textarea, select")].map(x => x.value).filter(Boolean), [...wrap.querySelectorAll(".toggle")].map(x => x.classList.contains("on"))]);
   const asOpened = state();
@@ -956,7 +956,9 @@ function itemEdit(it, isNew){
     if (T === 4) { const o = {}; V_IDENT.forEach(([k]) => { const x = val("id_" + k).trim(); if (x) o[k] = x; }); it.identity = o; }
     const fs = [...wrap.querySelectorAll(".edf")].map(d => { const t = +d.dataset.t, n = d.querySelector(".edfn").value.trim(); return { name: n, value: t === 2 ? (d.querySelector(".toggle").classList.contains("on") ? "true" : "false") : d.querySelector(".edfv").value, type: t }; }).filter(x => x.name || x.value);
     if (fs.length) it.fields = fs; else delete it.fields;
-    if (isNew) D.items.push(it);
+    // a sync may have put the other device's copy in its place while this was open, and what was typed here is newer
+    const i = D.items.findIndex(x => x.id === it.id);
+    if (i < 0) D.items.push(it); else D.items[i] = it;
     await vaultSave(); close(); vaultDraw(); toast("Saved");
   };
 }

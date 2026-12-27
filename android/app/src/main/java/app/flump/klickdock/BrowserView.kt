@@ -89,6 +89,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var probe = ""   // the failed address the error page's details can look into
         var crashedAt = 0L
         val waiting = ArrayList<() -> Unit>()   // camera and location questions asked while out of sight, for when the tab is opened
+        val signIns = ArrayList<() -> Unit>()   // the same for a site's own sign-in box. The page is held until it is answered, so a new page doesn't drop it
         var boxes = 0; var boxAt = 0L; var hush = false   // the page's own message boxes: how many in a row, and whether they were stopped
         var trLang: String? = null; var trHost = ""; var trFrom = ""; var trRun = 0; var trFails = 0   // in-page translation: the language asked for, on which site, and which run of it is current
         var chipLook = ""   // how the chip was last painted, so a page loading doesn't repaint every tab
@@ -1033,6 +1034,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         postDelayed(bgTimeout, 300)
     }
 
+    private fun openOnTop(u: String) {
+        if (tabs.size >= maxTabs) { act.toast("Too many tabs open. Close a few first."); return }
+        val from = current
+        addTab(u, true).opener = from
+    }
+
     /** A new tab that loads without leaving the page on screen. */
     private fun openBehind(u: String) {
         if (tabs.size >= maxTabs) { act.toast("Too many tabs open. Close a few first."); return }
@@ -1131,7 +1138,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         // nothing left over from before: blocked-host marks, cached copies, certificate warnings that were waved through, a translation
         AdProxy.clearMarks()
         t.web.clearCache(true)
-        if (on) { t.web.clearSslPreferences(); sslOk.remove(hostOf(t.url)); stopTranslate(t) }
+        if (on) { t.web.clearSslPreferences(); (if (t.priv) privSslOk else sslOk).remove(hostOf(t.url)); stopTranslate(t) }
         t.web.reload()
         updateNav()
     }
@@ -1588,7 +1595,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (Shield.stripOn) AdBlock.removeParams(x, "", AdEngine.T_DOC)?.let { x = it; Shield.count(Shield.PARAMS) }
         }
         if (Shield.stripOn && !isBank(h, t.priv)) Shield.stripTracking(x)?.let { x = it; Shield.count(Shield.PARAMS) }
-        if (Shield.httpsOn) Shield.upgrade(x)?.let { t.httpOriginal = x; t.upgraded = it; x = it; Shield.count(Shield.HTTPS) }
+        if (Shield.httpsOn) Shield.upgrade(x, t.priv)?.let { t.httpOriginal = x; t.upgraded = it; x = it; Shield.count(Shield.HTTPS) }
         return x
     }
 
@@ -1850,6 +1857,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         startViews[1]?.let { content.removeView(it); it.destroy() }; startViews[1] = null
         privateTabs.clear(); privAdsOff = emptySet(); privBankOn = emptySet(); privBankOff = emptySet(); privStartData = ""
         otherCurrent = null
+        privSslOk.clear(); privPermOk.clear(); Shield.forgetPrivateHttp()
         postDelayed({ wipePrivateProfile(0) }, 400L)
         if (hideIfNoTabs && normalTabs.isEmpty()) { saveTabs(); notifyTabs(); hide() }
         else if (normalTabs.isEmpty() && isOpen) newTab()
@@ -3524,7 +3532,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     if (n >= shown) { more = true; break }
                     val d = day.format(java.util.Date(e.time))
                     if (d != last) { last = d; list.addView(section(ctx, if (d == today) "Today" else if (d == yesterday) "Yesterday" else d)) }
-                    list.addView(entry(e.url, e.title, clock.format(java.util.Date(e.time)) + "  \u00b7  " + hostOf(e.url)) { history.remove(e); saveHistoryNow(); fill() })
+                    list.addView(entry(e.url, e.title, clock.format(java.util.Date(e.time)) + "  \u00b7  " + hostOf(e.url)) {
+                        history.remove(e); saveHistoryNow()
+                        suggest.forget(e.url, history.all().map { it.url }); past.edit().putString("visited", suggest.visitedJson()).apply()
+                        fill()
+                    })
                     n++
                 }
             } else {
@@ -3607,8 +3619,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val e = all.optJSONObject(i) ?: continue
                 val name = e.optString("n")
                 body.addView(listRow(ctx, name.substringAfterLast('.', "?").take(3).uppercase(), accent, name, day.format(java.util.Date(e.optLong("t"))), "Remove from the list", {
+                    // a download may have finished since this list was drawn
+                    val latest = downloads()
                     val rest = JSONArray()
-                    for (j in 0 until all.length()) if (j != i) rest.put(all.get(j))
+                    for (j in 0 until latest.length()) { val d = latest.getJSONObject(j); if (d.optString("u") != e.optString("u")) rest.put(d) }
                     past.edit().putString("downloads", rest.toString()).apply()
                     fill()
                 }) { if (openDownload(e.optString("u"), e.optString("m"))) dlg?.dismiss() })
@@ -4250,7 +4264,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val u = if (link.startsWith("http")) link else ""
         val items = ArrayList<MItem>()
         if (u.isNotEmpty()) {
-            items.add(MItem("Open in a new tab", icon = R.drawable.ic_menu_newtab) { val from = current; addTab(u, true).opener = from })
+            items.add(MItem("Open in a new tab", icon = R.drawable.ic_menu_newtab) { openOnTop(u) })
             items.add(MItem("Open in background", icon = R.drawable.ic_menu_background) { openBehind(u) })
             if (!priv) items.add(MItem("Open in a private tab", icon = R.drawable.ic_menu_private) { openPrivately(u) })
             items.add(MItem("Open in external browser", icon = R.drawable.ic_menu_external) { act.openExternal(u, false) })
@@ -4272,7 +4286,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 else { val tb = (normalTabs + privateTabs).firstOrNull { it.web === w }; act.handleDownload(img, w.settings.userAgentString, null, null, tb?.let { jarFor(it) }, tb?.let { pageOf(it) }, keep = tb != null && !tb.priv) }
             })
             if (img.startsWith("http")) {
-                items.add(MItem("Open image in a new tab", icon = R.drawable.ic_menu_image) { val from = current; addTab(img, true).opener = from })
+                items.add(MItem("Open image in a new tab", icon = R.drawable.ic_menu_image) { openOnTop(img) })
                 items.add(MItem("Copy image address", icon = R.drawable.ic_copy) { act.copyText(img) })
             }
         }
@@ -4284,6 +4298,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** Sites the person chose to open despite a certificate warning. Kept only until the app closes. */
     private val sslOk = HashSet<String>()
+    private val privSslOk = HashSet<String>()   // the same for private tabs, forgotten when they close
 
     private var loadingNote = false
     /** While the saved filter lists are read in after start-up, pages wait for them. This says so, again every few seconds until they are ready. */
@@ -4319,8 +4334,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 else if (u.host == "log") { act.saveTextFile("KlickDock-error-log.txt", "KlickDock error log, " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.UK).format(java.util.Date()) + "\n\n" + t.errLog + (if (lastProbe.isNotEmpty() && !t.priv) "\n\n" + lastProbe else "")) }
                 else if (u.host == "docok") { if (u.getQueryParameter("k") == docKey) { docOk.add(AdEngine.hostOf(t.url)); view.post { t.web.loadUrl(t.url) } } }
                 else if ((u.host == "sslok" || u.host == "http") && isBank(hostOf(t.url), t.priv)) { }
-                else if (u.host == "sslok") { hostOf(t.url).let { if (it.isNotEmpty()) sslOk.add(it) }; view.post { t.web.loadUrl(t.url) } }
-                else if (u.host == "http") { Shield.allowHttp(hostOf(t.url)); t.httpTried = hostOf(t.url); val plain = "http://" + t.url.substringAfter("://"); t.httpOriginal = null; t.upgraded = null; t.url = plain; view.post { t.web.loadUrl(plain) } }
+                else if (u.host == "sslok") { hostOf(t.url).let { if (it.isNotEmpty()) (if (t.priv) privSslOk else sslOk).add(it) }; view.post { t.web.loadUrl(t.url) } }
+                else if (u.host == "http") { Shield.allowHttp(hostOf(t.url), t.priv); t.httpTried = hostOf(t.url); val plain = "http://" + t.url.substringAfter("://"); t.httpOriginal = null; t.upgraded = null; t.url = plain; view.post { t.web.loadUrl(plain) } }
                 return true
             }
             if (scheme == "about" || scheme == "data" || scheme == "blob" || scheme == "javascript") return false
@@ -4506,26 +4521,29 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val pageHost = hostOf(view.url ?: t.url)
             if (bad != pageHost && bad != hostOf(t.url) && (bad.isEmpty() || bad != t.asking)) { handler.cancel(); return }
             val bank = isBank(bad, t.priv) || isBank(pageHost, t.priv) || isBank(hostOf(t.url), t.priv)
-            if (!bank && bad.isNotEmpty() && sslOk.contains(bad)) { handler.proceed(); return }
+            if (!bank && bad.isNotEmpty() && (sslOk.contains(bad) || (t.priv && privSslOk.contains(bad)))) { handler.proceed(); return }
             handler.cancel()
             t.url = error.url ?: t.url
             showError(view, t) { errorPage(t.priv, t.url, "This site’s security certificate doesn’t check out, so the page wasn’t opened. Someone could be listening in.", "Connection not secure", if (bank) "" else "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>") }
         }
 
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
-            val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            val box = LinearLayout(ctx)
-            box.orientation = LinearLayout.VERTICAL
-            box.setPadding(dp(22), dp(8), dp(22), 0)
-            val user = EditText(ctx); user.hint = "User name"; user.setSingleLine(true)
-            val pass = EditText(ctx); pass.hint = "Password"; pass.setSingleLine(true)
-            pass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            box.addView(user); box.addView(pass)
-            AlertDialog.Builder(ctx).setTitle("Sign in to $host").setMessage(realm).setView(box)
-                .setPositiveButton("Sign in") { _, _ -> handler.proceed(user.text.toString(), pass.text.toString()) }
-                .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
-                .setOnCancelListener { handler.cancel() }
-                .create().also { it.show(); themeDialog(it) }
+            fun ask() {
+                val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                val box = LinearLayout(ctx)
+                box.orientation = LinearLayout.VERTICAL
+                box.setPadding(dp(22), dp(8), dp(22), 0)
+                val user = EditText(ctx); user.hint = "User name"; user.setSingleLine(true)
+                val pass = EditText(ctx); pass.hint = "Password"; pass.setSingleLine(true)
+                pass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                box.addView(user); box.addView(pass)
+                AlertDialog.Builder(ctx).setTitle("Sign in to $host").setMessage(realm).setView(box)
+                    .setPositiveButton("Sign in") { _, _ -> handler.proceed(user.text.toString(), pass.text.toString()) }
+                    .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
+                    .setOnCancelListener { handler.cancel() }
+                    .create().also { it.show(); themeDialog(it) }
+            }
+            if (onView(t)) ask() else if (t.signIns.size < 5) t.signIns.add { ask() } else handler.cancel()
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -4546,7 +4564,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         dead.destroy()
         t.web = PullWeb(act)
         t.ident = "?"; t.loaded = false; t.painted = false; t.errGen = null; t.errorShown = false; t.failed.clear(); t.asking = ""
-        t.waiting.clear()
+        t.waiting.clear(); t.signIns.clear()
         wire(t)
         t.web.visibility = seen
         if (t === bgWait) post(bgTimeout)
@@ -4848,8 +4866,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun whenSeen(t: Tab, go: () -> Unit) { if (onView(t)) go() else if (t.waiting.size < 5) t.waiting.add(go) }
     private fun askWaiting() {
         val t = current ?: return
-        if (t.waiting.isEmpty() || !onView(t)) return
-        val list = t.waiting.toList(); t.waiting.clear()
+        if ((t.waiting.isEmpty() && t.signIns.isEmpty()) || !onView(t)) return
+        val list = t.waiting + t.signIns; t.waiting.clear(); t.signIns.clear()
         list.forEach { it() }
     }
 
@@ -4950,7 +4968,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (want.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) need.add(android.Manifest.permission.CAMERA)
             if (want.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) need.add(android.Manifest.permission.RECORD_AUDIO)
             post { whenSeen(t) {
-                sitePermission(host, what, Shield.camMode) { ok ->
+                sitePermission(host, what, Shield.camMode, inPrivate = t.priv) { ok ->
                     if (!ok) { try { request.deny() } catch (e: Exception) { }; return@sitePermission }
                     act.askAndroidPerms(need.toTypedArray()) { granted ->
                         try { if (granted) request.grant(want.toTypedArray()) else request.deny() } catch (e: Exception) { }
@@ -4962,7 +4980,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
             val host = try { Uri.parse(origin).host ?: origin } catch (e: Exception) { origin }
             post { whenSeen(t) {
-                sitePermission(host, "location", Shield.locMode) { ok ->
+                sitePermission(host, "location", Shield.locMode, inPrivate = t.priv) { ok ->
                     if (!ok) { callback.invoke(origin, false, false); return@sitePermission }
                     act.askAndroidPerms(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION), any = true) { granted ->
                         callback.invoke(origin, granted, false)
@@ -6658,17 +6676,18 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
 
     // sites the person allowed during this session, so a call doesn't ask again at every reload
     private val sitePermOk = HashSet<String>()
+    private val privPermOk = HashSet<String>()
 
     /** Applies the Shield setting for camera, microphone or location. Off blocks, Always allows and Ask shows a box. */
-    private fun sitePermission(host: String, what: String, mode: String, title: String = "Use your $what?", ask: String = "", done: (Boolean) -> Unit) {
+    private fun sitePermission(host: String, what: String, mode: String, title: String = "Use your $what?", ask: String = "", inPrivate: Boolean = false, done: (Boolean) -> Unit) {
         if (mode == "off") { Shield.count(Shield.PERMS); act.toast("Blocked a $what request"); done(false); return }
-        if (mode == "always" || sitePermOk.contains("$host/$what")) { done(true); return }
+        if (mode == "always" || sitePermOk.contains("$host/$what") || (inPrivate && privPermOk.contains("$host/$what"))) { done(true); return }
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
         var answered = false
         val name = if (host.isEmpty()) "This page" else host
         AlertDialog.Builder(ctx).setTitle(title)
             .setMessage(ask.ifEmpty { "$name wants to use your $what." })
-            .setPositiveButton("Allow") { _, _ -> answered = true; sitePermOk.add("$host/$what"); done(true) }
+            .setPositiveButton("Allow") { _, _ -> answered = true; (if (inPrivate) privPermOk else sitePermOk).add("$host/$what"); done(true) }
             .setNegativeButton("Block") { _, _ -> answered = true; Shield.count(Shield.PERMS); done(false) }
             .setOnDismissListener { if (!answered) { Shield.count(Shield.PERMS); done(false) } }
             .create().also { it.show(); themeDialog(it) }

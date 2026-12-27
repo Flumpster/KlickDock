@@ -97,7 +97,10 @@ function normKey(url){
     const ps = [...u.searchParams.entries()].filter(([k]) => !TRACK.test(k)).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
     const qs = ps.map(([k, v]) => k + "=" + v).join("&");
     let path = u.pathname.replace(/\/+$/, "").replace(/\/index\.(html?|php)$/i, "");
-    return u.hostname.toLowerCase().replace(/^www\./, "") + (port ? ":" + port : "") + path + (qs ? "?" + qs : "");
+    // "#/…" and "#!…" name different pages in many web apps. A plain "#section" is a spot on the same page
+    let hash = /^#(\/|!)/.test(u.hash) ? u.hash.replace(/\/+$/, "") : "";
+    if (hash.length < 3) hash = "";
+    return u.hostname.toLowerCase().replace(/^www\./, "") + (port ? ":" + port : "") + path + (qs ? "?" + qs : "") + hash;
   } catch (e) { return String(url).toLowerCase(); }
 }
 function hue(s){ let h = 0; s = String(s); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % 360; }
@@ -138,7 +141,7 @@ function fixLink(l){
     img: String(l.img || ""), icon: String(l.icon || ""), folder: l.folder ? safeId(l.folder) : null,
     xf: l.folder && l.folder !== PRIV && Array.isArray(l.xf) ? [...new Set(l.xf.filter(Boolean).map(safeId).filter(x => x !== safeId(l.folder) && x !== PRIV))].slice(0, 60) : [],
     tags: [...new Set((Array.isArray(l.tags) ? l.tags : []).map(t => String(t).trim()).filter(Boolean))].slice(0, 100),
-    pin: !!l.pin, later: !!l.later, read: !!l.read, note: String(l.note || "").slice(0, NOTE_MAX),
+    pin: !!l.pin, later: !!l.later, read: !!l.read, note: String(l.note || "").slice(0, NOTE_MAX * 5),   // two merged notes can be longer than one typed
     noimg: !!l.noimg,
     cv: typeof l.cv === "string" && /^[a-z]{1,12}$/.test(l.cv) ? l.cv : "",
     ico: typeof l.ico === "string" && l.ico.startsWith("data:image/") && l.ico.length < ICO_MAX ? l.ico : "",
