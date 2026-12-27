@@ -728,7 +728,7 @@ function catHtml(){
 }
 function genPageHtml(){
   const o = Object.assign({}, GEN_DEFAULT, db.settings.gen || {});
-  return '<div class="head vhd vghd"><div><h1>Generator</h1><div class="sub">Passwords, passphrases and usernames</div></div></div><div class="vgrp vgen">' + genBodyHtml(o, true) + '<button class="btn pri vgcreate" id="gCreate">' + IC.plus + 'Create login</button></div>';
+  return '<div class="head vhd vghd"><div><h1>Generator</h1><div class="sub">Passwords, passphrases and usernames</div></div></div><div class="vgen">' + genBodyHtml(o, true) + '<button class="btn pri vgcreate" id="gCreate">' + IC.plus + 'Create login</button></div>';
 }
 const VS_PAGES = [["sec", IC.lock, "Account security"], ["auto", IC.check, "Autofill"], ["vault", VIC.key, "Vault"], ["other", IC.layers, "Other"], ["about", IC.info, "About"]];
 function setHtml(){
@@ -965,15 +965,15 @@ function itemEdit(it, isNew){
 
 // ---- the generator ----
 function genBodyHtml(o, page){
-  return '<div class="genout"><span id="gOut" class="mono"></span><button class="icon-btn" id="gNew" type="button" aria-label="Make another">' + IC.refresh + '</button>' + (page ? '<button class="icon-btn" id="gCopy" type="button" aria-label="Copy">' + IC.copy + '</button>' : "") + '</div><div class="vmeter" id="gM"></div>' +
-    '<div class="vtabs g"><button class="vtab" data-m="password">Password</button><button class="vtab" data-m="phrase">Passphrase</button>' + (page ? '<button class="vtab" data-m="user">Username</button>' : "") + '</div>' +
+  return '<div class="vtabs g"><button class="vtab" data-m="password">Password</button><button class="vtab" data-m="phrase">Passphrase</button>' + (page ? '<button class="vtab" data-m="user">Username</button>' : "") + '</div>' +
+    (page ? '<div class="v-res">' : "") + '<div class="genout"><span id="gOut" class="mono"></span><button class="icon-btn" id="gNew" type="button" aria-label="Make another">' + IC.refresh + '</button>' + (page ? '<button class="icon-btn" id="gCopy" type="button" aria-label="Copy">' + IC.copy + '</button>' : "") + '</div><div class="vmeter" id="gM"></div>' + (page ? '</div><div class="v-opt">' : "") +
     '<div id="gPass"><div class="fld"><label for="gLen">Length: <b id="gLenV"></b></label><input type="range" id="gLen" min="8" max="64"></div>' +
     toggleHtml("gUp", "Capital letters", "", o.upper) + toggleHtml("gLo", "Small letters", "", o.lower) + toggleHtml("gDi", "Numbers", "", o.digits) + toggleHtml("gSy", "Symbols", "", o.symbols) + toggleHtml("gAm", "Avoid look-alikes", "Leaves out I, l, 1, O and 0", o.ambiguous) + '</div>' +
     '<div id="gPhr"><div class="fld"><label for="gWd">Words: <b id="gWdV"></b></label><input type="range" id="gWd" min="3" max="10"></div><div class="fld"><label for="gSep">Separator</label><input class="field" id="gSep" maxlength="2" autocomplete="off"></div>' + toggleHtml("gCap", "Capitalise words", "", o.cap) + toggleHtml("gNum", "Add a number", "", o.num) + '</div>' +
     (page ? '<div id="gUser"><div class="fld"><label for="gUType">Username type</label><select class="field" id="gUType"><option value="plus">Plus addressed email</option><option value="catch">Catch-all email</option><option value="word">Random word</option></select></div>' +
       '<div class="fld" id="gUEm"><label for="gUEmail">Email (required)</label><input class="field" id="gUEmail" type="email" autocomplete="off" placeholder="you@mail.com"><span class="hint">Uses your email provider’s subaddress, like you+abc@mail.com</span></div>' +
       '<div class="fld" id="gUDm"><label for="gUDomain">Domain name (required)</label><input class="field" id="gUDomain" autocomplete="off" placeholder="mydomain.com"><span class="hint">Mail sent to anything@your domain reaches you</span></div>' +
-      '<div id="gUWd">' + toggleHtml("gUCap", "Capitalise", "", o.ucap) + toggleHtml("gUNum", "Include number", "", o.unum) + '</div></div>' : "");
+      '<div id="gUWd">' + toggleHtml("gUCap", "Capitalise", "", o.ucap) + toggleHtml("gUNum", "Include number", "", o.unum) + '</div></div></div>' : "");
 }
 // numbers and symbols get their own colours so they are easy to tell apart
 function genTint(t){ return t.replace(/([0-9]+)|([^A-Za-z0-9]+)|[A-Za-z]+/g, (m, d, y) => d ? '<span class="vg-num">' + d + '</span>' : y ? '<span class="vg-sym">' + esc(y) + '</span>' : m); }
@@ -989,7 +989,7 @@ function genBind(root, o, setCur){
   let room = { key: "", h: 0 };
   const hold = () => { if (win) return; const t = q("#gOut"), box = t.parentNode, key = [o.len, o.words, o.sep, o.cap, o.num, box.offsetWidth].join("|"); box.style.boxSizing = "border-box"; if (key !== room.key) { room = { key, h: 0 }; box.style.minHeight = ""; ["x".repeat(o.len), Array(o.words).fill("Xxxxxxx").join(o.sep) + (o.num ? "0" : "")].forEach(x => { t.textContent = x; room.h = Math.max(room.h, box.offsetHeight); }); box.style.minHeight = room.h + "px"; } };
   const grow = () => { if (win) return; const box = q("#gOut").parentNode; if (box.offsetHeight > room.h) { room.h = box.offsetHeight; box.style.minHeight = room.h + "px"; } };
-  const run = () => { hold(); const cur = generate(o); setCur(cur); q("#gOut").textContent = cur || (o.mode === "user" ? (o.utype === "catch" ? "Type your domain below" : "Type your email below") : ""); if (o.mode !== "user") q("#gOut").innerHTML = genTint(cur); fit(); grow(); if (o.mode === "user") { q("#gM").innerHTML = '<span class="vg-note">' + (o.utype === "catch" ? "A new address on your own domain" : o.utype === "word" ? "A random word for a username" : "A new address that still reaches your inbox") + "</span>"; db.settings.gen = Object.assign({}, o); persist(); return; } const b = entropyBits(cur, o), s = strengthOf(b); q("#gM").innerHTML = '' + meterBar(s[0]) + '<span class="' + s[1] + '">' + s[0] + " · about " + b + " bits</span>"; db.settings.gen = Object.assign({}, o); persist(); };
+  const run = () => { hold(); const cur = generate(o); setCur(cur); q("#gOut").textContent = cur || (o.mode === "user" ? (o.utype === "catch" ? "Type your domain below" : "Type your email below") : ""); if (o.mode !== "user") q("#gOut").innerHTML = genTint(cur); if (o.mode === "phrase" && o.sep) q("#gOut").innerHTML = cur.split(o.sep).map(genTint).join(genTint(o.sep) + "<wbr>"); q("#gOut").classList.toggle("v-words", o.mode !== "password"); if (!win) { q("#gOut").classList.toggle("v-empty", !cur); const cp = q("#gCopy"); if (cp) cp.hidden = !cur; q("#gNew").hidden = !cur; } fit(); grow(); if (o.mode === "user") { q("#gM").innerHTML = '<span class="vg-note">' + (o.utype === "catch" ? "A new address on your own domain" : o.utype === "word" ? "A random word for a username" : "A new address that still reaches your inbox") + "</span>"; db.settings.gen = Object.assign({}, o); persist(); return; } const b = entropyBits(cur, o), s = strengthOf(b); q("#gM").innerHTML = '' + meterBar(s[0]) + '<span class="' + s[1] + '">' + s[0] + " · about " + b + " bits</span>"; db.settings.gen = Object.assign({}, o); persist(); };
   const show = () => { q("#gPass").hidden = o.mode !== "password"; q("#gPhr").hidden = o.mode !== "phrase"; const gu = q("#gUser"); if (gu) { gu.hidden = o.mode !== "user"; q("#gUEm").hidden = o.utype !== "plus"; q("#gUDm").hidden = o.utype !== "catch"; q("#gUWd").hidden = o.utype !== "word"; } root.querySelectorAll(".vtab[data-m]").forEach(b => b.classList.toggle("on", b.dataset.m === o.mode)); };
   root.querySelectorAll(".vtab[data-m]").forEach(b => b.onclick = () => { o.mode = b.dataset.m; show(); run(); });
   const len = q("#gLen"), wd = q("#gWd"), sep = q("#gSep");
@@ -1006,7 +1006,17 @@ function genBind(root, o, setCur){
     [["gUCap", "ucap"], ["gUNum", "unum"]].forEach(([id, k]) => bindToggle(root, id, on => { o[k] = on; run(); }));
   }
   q("#gNew").onclick = run;
-  show(); level(); run();
+  // on the page all three take the room of the tallest, so Create login stays where it is
+  const even = () => {
+    const opt = q(".v-opt"); if (!opt) return;
+    const all = [...opt.children], was = all.map(p => p.hidden), sub = ["#gUEm", "#gUDm", "#gUWd"].map(q), subWas = sub.map(p => p.hidden);
+    all.forEach(p => { p.style.minHeight = ""; p.hidden = false; });
+    let h = Math.max(q("#gPass").offsetHeight, q("#gPhr").offsetHeight);
+    sub.forEach(on => { sub.forEach(p => { p.hidden = p !== on; }); h = Math.max(h, q("#gUser").offsetHeight); });
+    sub.forEach((p, i) => { p.hidden = subWas[i]; }); all.forEach((p, i) => { p.hidden = was[i]; p.style.minHeight = h + "px"; });
+  };
+  show(); level(); run(); even();
+  if (!win && window.ResizeObserver && q(".v-opt")) { let w = 0; new ResizeObserver(e => { const n = Math.round(e[0].contentRect.width); if (n !== w) { w = n; even(); } }).observe(q(".v-opt")); }
 }
 function genDialog(onUse){
   const o = Object.assign({}, GEN_DEFAULT, db.settings.gen || {}); if (o.mode === "user") o.mode = "password";
@@ -1038,7 +1048,8 @@ function vsHtml(sub){
   if (sub === "other") return '<div class="vgrp"><div class="vsr">' + toggleHtml("vsSyncR", "Allow sync on refresh", "Pull the list down to save the backup copy.", s.vaultSyncR === true) + '</div><div class="vsyncrow"><p class="vnote2" id="vsSyncT">' + (s.vaultSynced ? "Last sync: " + new Date(s.vaultSynced).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Last sync: never") + '</p><button class="vsyncb" id="vsSync">Sync now</button></div></div>' +
     '<div class="vgrp">' + sel("vsClip", "Clear clipboard", s.vaultClip == null ? 30 : s.vaultClip, [[10, "10 seconds"], [20, "20 seconds"], [30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"], [0, "Never"]], "Automatically clear copied values from your clipboard.") + '</div>' +
     ((NATIVE || window.__DEMO) ? '<div class="vgrp"><div class="vsr">' + toggleHtml("vsCap", "Allow screen capture", "", s.vaultCap !== false) + '</div></div>' : "");
-  return note("KlickDock keeps your passwords in a Bitwarden-style vault on this device. There is no account, and nothing leaves this device unless you turn on Google Drive sync, which sends them locked.") + '<div class="vgrp"><div class="vsr"><b>' + plural(VAULT.data.items.length, "item") + '</b><span class="muted"> and ' + plural(VAULT.data.folders.length, "folder") + '</span></div></div>';
+  const tile = (n, t) => '<div class="vgrp v-tile"><b>' + n + '</b><span>' + t + '</span></div>';
+  return '<div class="v-tiles">' + tile(VAULT.data.items.length, VAULT.data.items.length === 1 ? "item" : "items") + tile(VAULT.data.folders.length, VAULT.data.folders.length === 1 ? "folder" : "folders") + '</div>' + note("KlickDock keeps your passwords in a Bitwarden-style vault on this device. There is no account, and nothing leaves this device unless you turn on Google Drive sync, which sends them locked.");
 }
 function vsBind(c){
   const s = db.settings, q = x => c.querySelector(x), on = (x, fn) => { const el = q(x); if (el) el.onclick = fn; };

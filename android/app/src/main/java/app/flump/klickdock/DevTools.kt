@@ -961,17 +961,34 @@ object DevTools {
         button("phone", outline("phone"), 14, 26)
         button("tablet", outline("tablet"), 28, 20)
         bar.addView(View(act), if (flat) LinearLayout.LayoutParams(0, 1, 1f) else LinearLayout.LayoutParams(1, 0, 1f))
+        // a circled i with its name, stacked on the side rail and in a row on the top bar
         fun info(): View {
-            val b = words("i", 22, if (specsOpen) 0xFF15120A.toInt() else Color.WHITE)
-            b.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
+            val ink = if (specsOpen) 0xFF15120A.toInt() else Color.WHITE
+            val ring = object : View(act) {
+                private val pt = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = ink; it.strokeCap = Paint.Cap.ROUND }
+                override fun onDraw(c: Canvas) {
+                    val u = width / 24f
+                    pt.strokeWidth = 2f * u
+                    pt.style = Paint.Style.STROKE
+                    c.drawCircle(12f * u, 12f * u, 9f * u, pt)
+                    c.drawLine(12f * u, 11f * u, 12f * u, 16f * u, pt)
+                    c.drawPoint(12f * u, 8f * u, pt)
+                }
+            }
+            val name = words("Specs", 10, ink).also { it.typeface = Typeface.DEFAULT_BOLD }
+            val b = LinearLayout(act)
+            b.orientation = if (flat) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             b.gravity = Gravity.CENTER
+            b.addView(ring, LinearLayout.LayoutParams(px(20), px(20)))
+            b.addView(name, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { if (flat) it.leftMargin = px(5) else it.topMargin = px(3) })
             b.background = shape(if (specsOpen) gold else 0x14FFFFFF, 10)
             b.contentDescription = "Specs"
             b.setOnClickListener { specsOpen = !specsOpen; rail(act, holder) }
             return b
         }
+        fun infoSlot() = if (flat) LinearLayout.LayoutParams(px(72), px(38)) else LinearLayout.LayoutParams(px(38), px(50))
         // held wide the button sits on the bar along the top, otherwise it has a rail of its own on the right
-        if (flat) bar.addView(info(), slot().also { it.rightMargin = px(8) })
+        if (flat) bar.addView(info(), infoSlot().also { it.rightMargin = px(8) })
         val hide = words("▲", 14, Color.WHITE)
         hide.gravity = Gravity.CENTER
         hide.background = shape(0x14FFFFFF, 10)
@@ -1041,7 +1058,7 @@ object DevTools {
             // the cross in the top right corner, where it is on a tablet held wide
             side.addView(back, slot().also { it.bottomMargin = px(8) })
             side.addView(hide, slot().also { it.bottomMargin = px(8) })
-            side.addView(info(), slot())
+            side.addView(info(), infoSlot())
             side.tag = "kd-rail-side"
             side.elevation = px(16).toFloat()
             side.outlineProvider = null

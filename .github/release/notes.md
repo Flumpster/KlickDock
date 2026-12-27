@@ -1,20 +1,22 @@
 ## What's new
 
-### Library and saved links
-- Web app pages that differ only after the # are no longer treated as the same link
-- A backup that holds only private links now brings back your folders and settings too
-- Merging duplicates no longer cuts off long notes
+### Windows and menus
+- Every window now rises over the one it came from and slides back down to it, with no more screen flashes
+- Credits slides out from under About where there is room
+- Back arrows that did the same job as the close button are gone
+- Clear browsing data and Shield data in Settings now open in KlickDock's own windows
+- Sort order and other choices drop down from their own box
+- "Recently opened" is now called "Last opened"
+- Menus wait for the keyboard to close before opening, so they no longer jump
+- Tapping away from the address bar closes the keyboard
 
-### Browser
-- Address bar suggestions keep the port number, and no longer suggest pages that would open broken
-- A page you remove from History is no longer suggested
-- Open in a new tab now respects the tab limit
-- A site's sign in box only appears over its own tab
-- Permissions and certificate warnings you allow in a private tab stay in private tabs
-- Downloads no longer drop off the list when you remove another one
-- The password key sits at the end of the login box
+### Library
+- Pinch zoom is smoother and cards fade in when they move to another line
+- The launch ring stays hidden until it pulses
 
-### Sync and passwords
-- Starting a new private folder or restoring an old backup no longer removes private links from Google Drive
-- A password you are editing is no longer lost if sync is running
-- A full phone no longer causes private links to be removed on your other device
+### Passwords
+- The generator has separate boxes for the result and the options
+- Create login stays in the same place for passwords, passphrases and usernames
+- Passphrases break between words on small screens
+- The bar along the bottom reaches both edges and sits a little higher
+- The About page shows how many items and folders you have
