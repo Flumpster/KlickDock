@@ -133,6 +133,7 @@ class PicSearch(private val act: MainActivity, private val root: FrameLayout, pr
         s.domStorageEnabled = true
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
+        if (browser.devMode) DevTools.pageScale(act).let { if (it > 0) w.setInitialScale(it) }
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.mediaPlaybackRequiresUserGesture = true

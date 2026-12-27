@@ -495,7 +495,10 @@ body.reordering #items:empty::before { content: "Drop a link here to unpin it"; 
 .ab-link.ab-who { text-decoration: none; font-weight: 700; }
 .ab-foot { text-align: center; }
 .ab-sign { display: block; margin-top: 10px; }
-@media (max-width: 599px) { .ab-noads { display: block; } }
+/* a full stop at the end of a line takes no room, so the words themselves are what gets centred */
+.ab-end { white-space: nowrap; }
+.ab-stop:not(.ab-stop-p) { display: inline-block; width: 0; }
+@media (max-width: 599px) { .ab-noads { display: block; } .ab-stop-p { display: inline-block; width: 0; } }
 .ab-credits { font-size: 14px; line-height: 22px; margin: 0; }
 .aboutCard { background: var(--surface2); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
 .aboutHead { display: flex; align-items: center; gap: 14px; padding: 0 0 12px; border-bottom: 1px solid var(--line); }

@@ -1412,6 +1412,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         s.displayZoomControls = false
         s.loadWithOverviewMode = true
         s.useWideViewPort = true
+        // a forced layout works out a page's width one way and the web view draws it another, so the two are matched
+        if (devMode) DevTools.pageScale(act).let { if (it > 0) w.setInitialScale(it) }
         s.setSupportMultipleWindows(true)
         s.javaScriptCanOpenWindowsAutomatically = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -3085,7 +3087,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         frame.background = GradientDrawable().also { it.cornerRadius = dp(18).toFloat(); it.setColor(sheetC); it.setStroke(dp(1), lineC) }
         frame.clipToOutline = true; frame.elevation = dp(10).toFloat()
         frame.addView(col)
-        val sw = resources.displayMetrics.widthPixels
+        val sw = rightEdge()
         val w = minOf(dp(320), sw - dp(24))
         frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         val p = android.widget.PopupWindow(frame, w, frame.measuredHeight, true)
@@ -3733,8 +3735,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         frame.addView(scroll)
         val clear = accent and 0x00FFFFFF
         frame.addView(View(context).also { it.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(clear, accent, accent, clear)) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).also { lp -> lp.gravity = Gravity.TOP })
-        val sw = resources.displayMetrics.widthPixels
-        val sh = resources.displayMetrics.heightPixels
+        val sw = rightEdge()
+        val sh = bottomEdge()
         val w = dp(124)
         frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
         val h = frame.measuredHeight
@@ -4000,8 +4002,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             gold.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(clear, accent, accent, clear))
             frame.addView(gold, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).also { lp -> lp.gravity = Gravity.TOP })
         }
-        val sw = resources.displayMetrics.widthPixels
-        val sh = resources.displayMetrics.heightPixels
+        val sw = rightEdge()
+        val sh = bottomEdge()
         // the cut and copy menu is only as wide as its words, the other menus keep their usual width
         val w = if (mid) { col.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); col.measuredWidth.coerceIn(dp(60), sw - dp(24)) } else if (bigTiles) minOf(maxOf(dp(318), if (wideMenu) 0 else sw / 4), sw - dp(18)) else minOf(maxOf(dp(if (items.any { it.icon != 0 }) 266 else 230), sw / 4), sw - dp(24))
         frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sh - dp(48), View.MeasureSpec.AT_MOST))
@@ -4765,6 +4767,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Switches an open error page to the current theme in place, so the orbs keep floating and the colours fade. */
     private fun errThemeJs() = "if(window.kdTheme)kdTheme({" + errPal().entries.joinToString(",") { "\"" + it.key + "\":\"" + it.value + "\"" } + "});"
 
+    /**
+     * Where the right and bottom of the app are on the screen, for placing pop-ups. That is the screen's size, except
+     * in the box a forced tablet layout is drawn in, which starts further in.
+     */
+    private fun rightEdge(): Int = boxEdge()?.right ?: resources.displayMetrics.widthPixels
+    private fun bottomEdge(): Int = boxEdge()?.bottom ?: resources.displayMetrics.heightPixels
+    private fun boxEdge(): android.graphics.Rect? = if (devMode) DevTools.boxOnScreen(act) else null
+
+    /** How the app's own pages are laid out. While a layout is forced the width is given, or the page comes out too wide and off centre. */
+    private fun ownViewport(): String {
+        val wide = if (devMode) DevTools.webWidth(act) else 0
+        return if (wide > 0) "width=$wide" else "width=device-width,initial-scale=1"
+    }
+
     private fun errorPage(secret: Boolean, url: String, why: String, title: String = "Can\u2019t open this page", extra: String = "", auto: Int = 0, details: String = ""): String {
         val pal = errPal()
         val vars = pal.entries.joinToString(";") { "--" + it.key + ":" + it.value }
@@ -4777,7 +4793,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val probeInfo = TextUtils.htmlEncode(if (secret) "Not looked into any further, as this is a private tab." else if (lastProbe.isEmpty()) "Checking the site from the app…" else "Previous check:\n" + lastProbe)
         val script = if (auto > 0) "<script>var tm=setTimeout(function(){location.href='kd://retry?k=$docKey'}," + (auto * 1000) + ");document.querySelector('details').addEventListener('toggle',function(){if(this.open){clearTimeout(tm);var b=document.querySelector('.bar');if(b)b.style.display='none';var k=document.querySelector('.k');if(k)k.textContent='Paused'}})</script>" else ""
         val bar = if (auto > 0) "<div class=\"bar\"><i style=\"animation-duration:" + auto + "s\"></i></div>" else ""
-        return """<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+        return """<html><head><meta name="viewport" content="${ownViewport()}"><style>
 :root{$vars}
 body,.c,a,pre,p,.k,.bar,.o,details,summary{transition:color .35s,background-color .35s,border-color .35s,opacity .35s}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
