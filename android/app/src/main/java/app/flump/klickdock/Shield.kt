@@ -127,11 +127,11 @@ object Shield {
         e.apply()
     }
 
-    fun since(): String {
+    fun since(short: Boolean = false): String {
         if (!::prefs.isInitialized) return ""
         return try {
             val d = SimpleDateFormat("yyyyMMdd", Locale.US).parse(prefs.getString("since", day(0)) ?: day(0))
-            SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(d!!)
+            SimpleDateFormat(if (short) "d MMM" else "d MMMM yyyy", Locale.getDefault()).format(d!!)
         } catch (e: Exception) { "" }
     }
 

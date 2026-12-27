@@ -264,9 +264,10 @@ object AdBlock {
     }
 
     /** A short plain line for the Shield panel, so a low score can be traced to the lists. */
-    fun status(): String {
+    fun status(short: Boolean = false): String {
         val e = engine
         if (e != null) {
+            if (short) return String.format("%,d", e.ruleCount) + " rules loaded"
             val age = if (updated > 0) ((System.currentTimeMillis() - updated) / 3600000L).let { if (it < 1) "just now" else if (it < 48) "${it}h ago" else "${it / 24}d ago" } else "unknown"
             return "Filter lists: " + String.format("%,d", e.ruleCount) + " rules loaded, updated " + age
         }

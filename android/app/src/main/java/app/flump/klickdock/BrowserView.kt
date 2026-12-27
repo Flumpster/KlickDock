@@ -5387,7 +5387,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val head = LinearLayout(ctx)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(dp(8), dp(18), dp(20), dp(8))
+        head.setPadding(dp(8), dp(18), dp(20), 0)
         // this window is only opened from the Shield panel, so it has a way back to it. Android Back does the same
         val back = ImageButton(ctx)
         back.setImageResource(R.drawable.ic_back)
@@ -5400,14 +5400,24 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         head.addView(back, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = dp(4) })
         val shield = txt(ctx, "\uD83D\uDEE1\uFE0F", 26f, inkC)
         head.addView(shield)
-        // the shield and the back arrow sit level with the title, not between the two lines
-        shield.translationY = -dp(8).toFloat(); back.translationY = -dp(8).toFloat()
-        val tcol = LinearLayout(ctx); tcol.orientation = LinearLayout.VERTICAL
-        tcol.setPadding(dp(12), 0, dp(8), 0)
+        val phone = resources.displayMetrics.widthPixels / resources.displayMetrics.density < 600
         val title = txt(ctx, "", 19f, inkC, true)
+        title.setPadding(dp(12), 0, dp(8), 0)
+        head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // the arrow goes back to Shield, the cross closes this and Shield together. Shield goes first and without
+        // its animation, so it doesn't show itself on the way out
+        head.addView(cross(ctx) {
+            shieldDlg?.let { it.window?.setWindowAnimations(0); it.dismiss() }
+            dlg.dismiss()
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = -dp(10) })
+        root.addView(head)
+        // under the title: what is loaded, and the switch with its knob in line with the cross
+        val under = LinearLayout(ctx)
+        under.orientation = LinearLayout.HORIZONTAL
+        under.gravity = Gravity.CENTER_VERTICAL
+        under.setPadding(dp(20), 0, dp(16), dp(4))
         val sub = txt(ctx, "", 12.5f, mutedC)
-        tcol.addView(title); tcol.addView(sub)
-        head.addView(tcol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        under.addView(sub, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = dp(10) })
         // a small label beside the switch so it is clear what it controls: "AD BLOCKING" over a bold On or Off
         val swLbl = LinearLayout(ctx); swLbl.orientation = LinearLayout.VERTICAL; swLbl.gravity = Gravity.END
         val swCap = txt(ctx, "AD BLOCKING", 10.5f, mutedC, true)
@@ -5415,20 +5425,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val swState = txt(ctx, "", 15f, accentInk, true)
         swState.gravity = Gravity.END
         swLbl.addView(swCap); swLbl.addView(swState)
-        head.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
+        under.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
         val sw = Switch(ctx)
         styleSwitch(sw)
         sw.isChecked = adsOn
-        head.addView(sw)
-        head.addView(cross(ctx) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.leftMargin = dp(6); it.rightMargin = -dp(10) })
-        // a phone hasn't room for the picture as well as the cross
-        if (resources.displayMetrics.widthPixels / resources.displayMetrics.density < 600) shield.visibility = View.GONE
-        root.addView(head)
+        under.addView(sw)
+        root.addView(under)
         fun refreshHead() {
             swState.text = if (adsOn) "On" else "Off"
             swState.setTextColor(if (adsOn) accentInk else mutedC)
             title.text = if (adsOn) "Shield is on" else "Shield is off"
-            sub.text = if (adsOn) AdBlock.status() else "Ads and trackers are not blocked right now"
+            sub.text = if (adsOn) AdBlock.status(phone) else "Ads and trackers are not blocked right now"
         }
         refreshHead()
         sw.setOnCheckedChangeListener { _, v -> setAdblock(v); refreshHead(); flash(if (v) "Shield is on" else "Shield is off") }
@@ -5492,6 +5499,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 else -> checkView(ctx, h)
             }
             holder.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            // room and a long fade only on a tab that has a button down there
+            val foot = footBtn.visibility == View.VISIBLE
+            holder.setPadding(0, 0, 0, dp(if (foot) 70 else 12))
+            scroll.setFadingEdgeLength(dp(if (foot) 100 else 28))
+            (scrollBox.layoutParams as LinearLayout.LayoutParams).bottomMargin = (if (foot) dp(16) else dp(4)) + navH()
+            scrollBox.requestLayout()
             pinned.visibility = if (pinned.childCount > 0) View.VISIBLE else View.GONE
             scroll.scrollTo(0, 0)
             for (k in 0 until tabs.childCount) styleChip(tabs.getChildAt(k) as TextView, k == i)
@@ -5540,7 +5553,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val low = isTablet() && (dock || tall)
         val long = dock || tall
         val side = if (docked) 18 else 22
-        val under = if (docked) dp(8) + navH() else if (low) dp(16) + navH() else dp(18)
+        // only a window with something to do has buttons at the bottom
+        val buttons = primary != null && !docked
+        // without them a long list runs right down to the bottom and only fades at the very end
+        val bare = long && !buttons
+        val under = if (bare && (docked || low)) dp(4) + navH() else if (docked) dp(8) + navH() else if (low) dp(16) + navH() else if (bare) dp(4) else dp(18)
         root.setPadding(dp(side), dp(side), dp(side), under)
         root.clipToPadding = false
         val names = LinearLayout(ctx); names.orientation = LinearLayout.VERTICAL
@@ -5551,15 +5568,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (docked && primary != null) top.addView(pill(ctx, primary, true) { onPrimary(dlg) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
         top.addView(cross(ctx) { dlg.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.leftMargin = dp(8); it.topMargin = -dp(6); it.bottomMargin = -dp(6); it.rightMargin = -dp(8) })
         root.addView(top)
-        // only a window with something to do has buttons at the bottom
-        val buttons = primary != null && !docked
         // a long list fades out at its end, into the window itself
         val sc = object : android.widget.ScrollView(ctx) { override fun getTopFadingEdgeStrength(): Float = 0f }
         sc.isVerticalScrollBarEnabled = false
-        if (long) { sc.isVerticalFadingEdgeEnabled = true; sc.setFadingEdgeLength(dp(100)) }
+        if (long) { sc.isVerticalFadingEdgeEnabled = true; sc.setFadingEdgeLength(dp(if (buttons) 100 else 28)) }
         // the scrolling part reaches into the window's right margin, so the scroll handle sits there and not on the words
         val holder = FrameLayout(ctx)
-        holder.setPadding(0, 0, dp(side), if (!long) 0 else dp(if (buttons) 70 else 24))
+        holder.setPadding(0, 0, dp(side), if (!long) 0 else dp(if (buttons) 70 else 12))
         sc.addView(holder)
         val pin = if (roomToPin()) head else null
         // the list runs up behind a pinned search box by its corner radius, so rows go out of sight under its curve with no gap
@@ -5613,7 +5628,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 root.setOnApplyWindowInsetsListener { v, ins ->
                     val keys = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
-                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, dp(if (low) 16 else 8) + maxOf(keys, navH()))
+                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, dp(if (bare) 4 else if (low) 16 else 8) + maxOf(keys, navH()))
                     ins
                 }
             }
@@ -6285,6 +6300,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val ht = text(if (on) "Shield is on" else "Shield is off", 19f, inkC, true)
         ht.setPadding(dp(12), 0, 0, 0)
         head.addView(ht, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(cross(ctx) { shieldDlg?.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = -dp(12) })
+        head.clipChildren = false; box.clipChildren = false
+        box.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // the switch that turns ad blocking on and off. Only the title and the status line change, so the panel is not drawn again.
         val mainSw = Switch(ctx)
         styleSwitch(mainSw)
@@ -6296,24 +6314,28 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         swLbl.addView(swCap); swLbl.addView(swState)
         fun showState(v: Boolean) { swState.text = if (v) "On" else "Off"; swState.setTextColor(if (v) accentInk else mutedC) }
         showState(on)
-        head.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
-        head.addView(mainSw)
-        head.addView(cross(ctx) { shieldDlg?.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.leftMargin = dp(6); it.rightMargin = -dp(12); it.topMargin = -dp(4); it.bottomMargin = -dp(4) })
-        if (act.resources.displayMetrics.let { it.widthPixels / it.density < 600 }) ic.visibility = View.GONE
-        // lowered so "AD BLOCKING" starts level with the title, as in the filters window. Nothing below moves
-        swLbl.translationY = dp(8).toFloat(); mainSw.translationY = dp(8).toFloat()
-        head.clipChildren = false; box.clipChildren = false
-        box.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(4) })
-        val since = Shield.since()
-        if (since.isNotEmpty()) { val sn = text("Counting since $since", 12.5f, mutedC); sn.setPadding(0, dp(4), 0, 0); box.addView(sn) }
-        val st = text(AdBlock.status(), 12.5f, mutedC); st.setPadding(0, dp(2), 0, 0)
+        // under the title: the two lines on the left, the switch on the right with its knob in line with the cross.
+        // A phone gets shorter wording so both fit beside it
+        val phone = act.resources.displayMetrics.let { it.widthPixels / it.density < 600 }
+        val lines = LinearLayout(ctx); lines.orientation = LinearLayout.VERTICAL
+        val since = Shield.since(phone)
+        if (since.isNotEmpty()) lines.addView(text("Counting since $since", 12.5f, mutedC))
+        val st = text(AdBlock.status(phone), 12.5f, mutedC); st.setPadding(0, dp(2), 0, 0)
         st.visibility = if (on) View.VISIBLE else View.INVISIBLE
-        box.addView(st)
+        lines.addView(st)
+        val swRow = LinearLayout(ctx)
+        swRow.orientation = LinearLayout.HORIZONTAL
+        swRow.gravity = Gravity.CENTER_VERTICAL
+        swRow.clipChildren = false
+        swRow.addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = dp(10) })
+        swRow.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
+        swRow.addView(mainSw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = -dp(6) })
+        box.addView(swRow)
         var syncing = false
         fun applyOn(v: Boolean) {
             ht.text = if (v) "Shield is on" else "Shield is off"
             showState(v)
-            st.text = AdBlock.status()
+            st.text = AdBlock.status(phone)
             st.visibility = if (v) View.VISIBLE else View.INVISIBLE
         }
         mainSw.setOnCheckedChangeListener { _, v -> if (!syncing) { setAdblock(v); applyOn(v) } }
