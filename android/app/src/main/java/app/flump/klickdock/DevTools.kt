@@ -255,8 +255,8 @@ object DevTools {
         val across = m.short + if (r != null) 2 * (r.second + TabletShape.PROUD * r.first) else 0f
         val down = m.long + if (r != null) 2 * (r.third + TabletShape.PROUD * r.first) else 0f
         if (bare(c)) {
-            // nearly the whole screen, with room left beside it for the one button
-            val side = 46 * real.density
+            // nearly the width of the screen. The one button sits above the body's rounded corner, so no room is kept for it
+            val side = 16 * real.density
             val taken = if (prefs(c).getBoolean("full", false)) 0 else real.heightPixels - standing()
             return min(min((long - 2 * side) / down, (short - taken) * 0.98f / across), min((short - 2 * side) / across, (long - taken) * 0.98f / down))
         }
@@ -926,7 +926,7 @@ object DevTools {
             show.elevation = px(16).toFloat()
             show.outlineProvider = null
             show.setOnClickListener { setBare(act, holder, false) }
-            val at = FrameLayout.LayoutParams(px(38), px(38), Gravity.TOP or Gravity.END).also { it.setMargins(0, px(6), px(4), 0) }
+            val at = FrameLayout.LayoutParams(px(38), px(38), Gravity.TOP or Gravity.END).also { it.setMargins(0, px(8), px(8), 0) }
             val name = if (want == "phone") nameplate(act, holder, now, dark) else null
             holder.post {
                 (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-rail") == true }.forEach { holder.removeView(it) }
