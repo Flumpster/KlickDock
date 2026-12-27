@@ -147,8 +147,9 @@ function dvBind(box){
 function aboutSection(box){
   box.innerHTML = '<div class="aboutCard"><div class="aboutHead">' + LOGO + '<div class="aboutName"><b>KlickDock</b><span>' + esc(appVersion ? "Version " + appVersion : "Version unknown") + '</span></div><button class="dv-switch" id="dvSwitch" role="switch" hidden><span>Developer mode</span><i class="toggle"></i></button></div><div class="aboutUpd"><span id="verMsg">' + esc(updateNote()) + '</span><div class="aboutBtns"><button class="btn sm" id="verCheck">Check for updates</button><button class="btn sm pri" id="verGet"' + (latestRel ? "" : " hidden") + '>Update</button><span class="ab-when" id="abWhen" hidden></span></div></div></div>' +
     '<button class="btn" id="aboutTour" style="width:100%;margin-top:12px;justify-content:center;gap:8px">' + IC.star + 'Welcome tour</button>' +
-    '<p class="muted" style="font-size:13px;margin:14px 2px 0">Made by Flump. Your links stay on this device unless you turn on sync. No ads, no tracking. <button type="button" class="ab-link ab-quiet" id="abCredits">Credits</button></p>';
+    '<p class="muted ab-foot" style="font-size:13px;margin:14px 2px 0">Your links stay on this device unless you turn on sync. <span class="ab-noads">No ads, no tracking.</span><span class="ab-sign">Made by <button type="button" class="ab-link ab-who" id="abWho">Flump</button> with love &middot; <button type="button" class="ab-link ab-quiet" id="abCredits">Credits</button></span></p>';
   box.querySelector("#abCredits").onclick = showCredits;
+  box.querySelector("#abWho").onclick = () => openExternal("https://flumpster.github.io/");
   const msg = box.querySelector("#verMsg"), chk = box.querySelector("#verCheck"), get = box.querySelector("#verGet");
   get.onclick = () => { if (latestRel) runUpdate(latestRel); };
   const when = box.querySelector("#abWhen");
