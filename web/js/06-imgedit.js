@@ -227,7 +227,7 @@ function openImageEditor(o){
       '<div class="ied-row"><button class="btn sm" type="button" data-i="tb">Bold</button><button class="btn sm" type="button" data-i="to">Outline</button><button class="btn sm ied-back" type="button" data-i="tx">Back to picture</button></div>' + bar("") + '</div>' +
       '<div class="muted" style="font-size:13px">Drag the picture to move it. Pinch or use Zoom to resize. Drag text to place it.</div></div>';
     let out = null;
-    const m = modal({ title: o.title || "Edit picture", body: html, sticky: true, over: true, onClose: v => res(v ? out : null),
+    const m = modal({ title: o.title || "Edit picture", body: html, sticky: true, over: true, ownSlide: true, onClose: v => res(v ? out : null),
       actions: [{ label: "Cancel", value: false }, { label: "Done", cls: "pri", value: true, fn: () => { out = render(); } }] });
     if (o.fade && !o.blank) {   // straight from the photo picker: slides up, and away again when it closes
       m.el.classList.add("ep-in");
@@ -720,7 +720,7 @@ function openImageEditor(o){
         '<div class="iex-tabs">' + names.map(n => '<button type="button" data-go="' + n + '">' + IEX_ICONS[n] + "<span>" + (o.blank && n === "Picture" ? "Background" : n) + "</span></button>").join("") + "</div></div></div>";
       let tab = "Picture", seen = null, saved = false;
       const hide = { mode: "blocks", shape: "box", str: 4, c: "#000000" };
-      const w = modal({ title: o.blank ? o.title : "Advanced", body, sticky: true, over: true, onClose: () => { removeEventListener("resize", lay); if (watch) watch.disconnect(); penOn = () => false; adv = null; view.prepend(cv); syncSl(); syncText(); draw(); if (o.blank && !saved) m.close(false); } });
+      const w = modal({ title: o.blank ? o.title : "Advanced", body, sticky: true, over: true, ownSlide: true, onClose: () => { removeEventListener("resize", lay); if (watch) watch.disconnect(); penOn = () => false; adv = null; view.prepend(cv); syncSl(); syncText(); draw(); if (o.blank && !saved) m.close(false); } });
       w.el.classList.add("iex-wrap");
       // starting from nothing, the background is the first thing to choose
       if (o.blank) { const hs = [...w.body.querySelectorAll('[data-tab="Picture"] h4')].filter(x => /^(Solid|Gradient)/.test(x.textContent)); hs[0].parentNode.prepend(...hs.flatMap(h => [h, h.nextElementSibling])); }

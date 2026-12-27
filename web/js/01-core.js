@@ -583,7 +583,10 @@ function modal(o){
   wrap.addEventListener("pointerdown", e => { if (e.target === wrap && !o.sticky) { m._down = true; } else m._down = false; });
   wrap.addEventListener("click", e => { if (e.target === wrap && m._down && !o.sticky) m.close(o.cancelValue); });
   // "over": it takes the place of the window underneath, which comes back when this one closes, so the two never show through each other
-  if (o.over && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }
+  if (o.over && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); };
+    // it rises and slides down like any other window. The picture editor's windows look after their own
+    if (!o.ownSlide) { wrap.classList.add("ov-in"); slideShut(m); }
+  }
   try { const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur(); } catch (e) {}
   if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
   $("layer").appendChild(wrap);

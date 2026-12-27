@@ -40,14 +40,14 @@ function openFinder(o){
   const tabs = [["web", "Search"], ["main", "Site & icons"]];
   let tab = "web", chosen = null, run = 0, siteFound = null, busy = false;
   let eng = FIND_PICS[db.settings.picEngine] ? db.settings.picEngine : "ddg";   // this window's own choice, apart from the browser's
-  let shownUrl = "", tapped = null, menu = null, placed = "";
+  let shownUrl = "", tapped = null, menu = null, placed = "", picked = null;
   const m = modal({ title: "Find a picture", sticky: true, over: true, icon: IC.search,
     body: '<div class="seg full txt" id="fpTabs">' + tabs.map(([k, n]) => '<button type="button" data-t="' + k + '">' + n + '</button>').join("") + '</div>' +
       '<form class="fp-bar" id="fpBar"><button class="btn fp-eng" id="fpEng" type="button" aria-haspopup="menu"></button><input class="field" id="fpQ" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Search words"><button class="btn" type="submit" aria-label="Search">' + IC.search + '</button></form>' +
       '<div class="fp-out" id="fpOut"></div>',
     // the one being edited always sits on the right
     actions: (o.kind === "pic" ? ["ico", "pic"] : ["pic", "ico"]).map(k => ({ label: k === "pic" ? "Use as card picture" : "Use as icon", cls: o.kind === k ? "pri" : "", id: k === "pic" ? "fpPic" : "fpIco", keep: true, fn: () => use(k) })),
-    onClose: () => { if (findNow === ctl) findNow = null; nat("findClose"); } });
+    onClose: () => { if (findNow === ctl) findNow = null; nat("findClose"); if (picked) o.done(picked[0], picked[1]); } });
   m.el.querySelector(".sheet").classList.add("fp-sheet");   // one tall size on both tabs, so it never jumps
   const q = s => m.body.querySelector(s), out = q("#fpOut"), bar = q("#fpBar"), input = q("#fpQ");
   const lock = () => { const off = !chosen || busy; m.foot.querySelectorAll("#fpPic, #fpIco").forEach(b => { b.disabled = off; }); };
@@ -183,7 +183,7 @@ function openFinder(o){
     busy = false; if (m.closed) return false;
     lock();
     if (!data) { toast("That picture wouldn’t download. Try another"); return false; }
-    m.close(); o.done(kind, data);
+    picked = [kind, data]; m.close();   // handed over once the window has slid away
     return false;
   }
   // a picture tapped in the results. The full one is tried first, then the small one that was on screen

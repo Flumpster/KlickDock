@@ -24,6 +24,7 @@ function segHtml(id, opts, cur){
 }
 function bindSeg(root, id, fn){
   const el = root.querySelector("#" + id);
+  if (!el) return;   // some choices are only on the page where the device can do them
   el.onclick = e => { const b = e.target.closest("button"); if (!b) return; el.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fn(b.dataset.v); };
 }
 // the preview (no app behind it) shows the app-only options too, so they can be seen
