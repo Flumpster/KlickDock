@@ -1909,7 +1909,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         forgivingTap(x)
         x.background = null
         chip.addView(x, LinearLayout.LayoutParams(dp(30), dp(30)))
-        chip.setOnClickListener { select(t) }
+        chip.setOnClickListener { afterTyping { select(t) } }
         attachTabDrag(chip, t)
         t.chip = chip
         t.label = label
@@ -2573,10 +2573,41 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         return Triple(anchor, w, if (anchor === bar) 0 else -dp(8))
     }
     private var sugWatch = false
+    private var sugRoomWas = 0
+    /** The height between the bar and the top of the keyboard, which is as far down as the dropdown may reach. */
+    private fun sugRoom(anchor: View): Int {
+        val seen = android.graphics.Rect()
+        anchor.getWindowVisibleDisplayFrame(seen)
+        var bottom = seen.bottom
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val keys = anchor.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.ime())?.bottom ?: 0
+            if (keys > 0) {
+                val top = IntArray(2)
+                anchor.rootView.getLocationOnScreen(top)
+                bottom = minOf(bottom, top[1] + anchor.rootView.height - keys)
+            }
+        }
+        val at = IntArray(2)
+        anchor.getLocationOnScreen(at)
+        return (bottom - (at[1] + anchor.height + dp(8))).coerceAtLeast(dp(112))
+    }
     /** The address box grows or shrinks while typing (the buttons beside it hide), so an open dropdown follows its width. */
     private fun watchSuggestWidth() {
         if (sugWatch) return
         sugWatch = true
+        // the keyboard can arrive after the dropdown, so it is fitted again whenever the space changes
+        addrBox.viewTreeObserver.addOnGlobalLayoutListener {
+            val pw = sugPw
+            if (pw != null && pw.isShowing) {
+                val (a, w, ox) = sugGeom()
+                val room = sugRoom(a)
+                if (room != sugRoomWas) {
+                    sugRoomWas = room
+                    sugHolder?.getChildAt(0)?.let { f -> (f as ViewGroup).getChildAt(0)?.requestLayout() }
+                    try { pw.update(a, ox, dp(8), w, ViewGroup.LayoutParams.WRAP_CONTENT) } catch (e: Exception) { }
+                }
+            }
+        }
         addrBox.addOnLayoutChangeListener { _, l, _, r, _, ol, _, oldR, _ ->
             if (r - l != oldR - ol) {
                 val pw = sugPw
@@ -2656,7 +2687,16 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         frame.background = bg
         frame.clipToOutline = true
         frame.elevation = dp(8).toFloat()
-        frame.addView(col)
+        // rows that don't fit above the keyboard are reached by scrolling
+        val scroll = object : android.widget.ScrollView(context) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val most = sugRoom(sugGeom().first) - dp(12)   // less the gap round the dropdown
+                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(most, View.MeasureSpec.AT_MOST))
+            }
+        }
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.addView(col)
+        frame.addView(scroll)
         watchSuggestWidth()
         val (anchor, w, ox) = sugGeom()
         val open = sugPw
@@ -3285,7 +3325,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         syncAddrBtns()
         val phone = resources.configuration.screenWidthDp < 600
         maskBtn.visibility = if (phone && (typing || !priv)) View.GONE else View.VISIBLE   // on a phone only the search engine button stays beside the address while typing
-        moreBtn.visibility = if (typing && moreBtn.parent === bar) View.GONE else View.VISIBLE   // in the address bar the menu button steps aside so the box gets the room
+        moreBtn.visibility = if (typing && phone && moreBtn.parent === bar) View.GONE else View.VISIBLE   // only a phone needs the room while typing, bigger screens keep the menu button
         val pageUrl = current?.let { t -> listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } } ?: ""
         starBtn.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
         translateBtn.visibility = if (!typing && pageUrl.isNotEmpty() && !hostOf(pageUrl).startsWith("translate.google") && !isBank(hostOf(pageUrl), current?.priv == true) && (current?.trLang != null || hostOf(pageUrl).endsWith(".translate.goog") || pageNeedsTranslate(current, pageUrl))) View.VISIBLE else View.GONE
@@ -3385,6 +3425,28 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             postDelayed({ keysWaiting = false; if (isOpen) run() }, 220L)
         }
         postDelayed({ look() }, 16L)
+    }
+
+    /** Leaving the address bar hands the keyboard to the page for a moment, which redraws it with a number row before it goes.
+     *  So while the keyboard is up it closes first, with the address bar still holding it, and then this runs. */
+    private fun afterTyping(run: () -> Unit) {
+        if (address.hasFocus() && keysUp()) { hideSuggest(); afterKeys { address.clearFocus(); run() } } else run()
+    }
+
+    private var eatTouch = false
+    /** A tap on the page while the address is being typed only closes the keyboard and the dropdown, as in Chrome. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            val w = current?.web
+            eatTouch = false
+            if (w != null && address.hasFocus() && keysUp()) {
+                val at = IntArray(2)
+                w.getLocationOnScreen(at)
+                eatTouch = ev.rawX >= at[0] && ev.rawX < at[0] + w.width && ev.rawY >= at[1] && ev.rawY < at[1] + w.height
+                if (eatTouch) { hideSuggest(); afterTyping {} }
+            }
+        }
+        return if (eatTouch) true else super.dispatchTouchEvent(ev)
     }
 
     // ---------- back ----------
@@ -3826,9 +3888,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false, tiles: Boolean = false) {
         // a menu that takes focus closes the keyboard, and one opened while it is still closing is squashed above it
         // and then jumps as the window grows back. So the keyboard goes first and the menu follows it
+        // the main menu can be opened while the address is being typed in, which ends the typing and takes the dropdown with it
+        if (anchor === moreBtn && address.hasFocus() && !keysUp()) address.clearFocus()
         if (!keepFocus && anchor !== engBtn && keysUp()) {
             if (anchor === moreBtn) markMore()
-            afterKeys { showThemedMenu(anchor, endAlign, items, title, center, keepFocus, at, mid, tiles) }
+            if (anchor === moreBtn) hideSuggest()
+            afterKeys { if (anchor === moreBtn) address.clearFocus(); showThemedMenu(anchor, endAlign, items, title, center, keepFocus, at, mid, tiles) }
             return
         }
         val col = LinearLayout(context)
