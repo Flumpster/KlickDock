@@ -186,6 +186,17 @@ object DevTools {
 
     private fun framed(c: Context, want: String): Boolean = want.isNotEmpty() && onTablet()
 
+    /** The bar over a screen being tried is put away, leaving one button to bring it back. */
+    private fun bare(c: Context): Boolean = prefs(c).getBoolean("previewbare", false)
+
+    /** A tablet is drawn bigger without the bar, which only takes hold on a fresh start. A phone is already its true size. */
+    private fun setBare(act: Activity, holder: ViewGroup, on: Boolean) {
+        prefs(act).edit().putBoolean("previewbare", on).commit()
+        listOpen = ""
+        specsOpen = false
+        if (layout(act) == "phone") rail(act, holder) else restart(act)
+    }
+
     /** How big a phone's whole body is and where its screen sits in it, all in the screen's own dp. */
     private class Body(val unit: Float, val side: Float, val above: Float, val below: Float)
 
@@ -240,6 +251,12 @@ object DevTools {
         val r = rim(m)
         val across = m.short + if (r != null) 2 * (r.second + TabletShape.PROUD * r.first) else 0f
         val down = m.long + if (r != null) 2 * (r.third + TabletShape.PROUD * r.first) else 0f
+        if (bare(c)) {
+            // nearly the whole screen, with room left beside it for the one button
+            val side = 46 * real.density
+            val taken = if (prefs(c).getBoolean("full", false)) 0 else real.heightPixels - standing()
+            return min(min((long - 2 * side) / down, (short - taken) * 0.98f / across), min((short - 2 * side) / across, (long - taken) * 0.98f / down))
+        }
         val sideways = min(long * 0.96f / down, (short * 0.95f - room) / across)
         val upright = min((short - 2 * room) / across, long * 0.93f / down)
         return min(sideways, upright)
@@ -821,7 +838,7 @@ object DevTools {
         val real = Resources.getSystem().displayMetrics
         val tablet = if (phone) null else tabletFrame(act, holder, w, if (h > 0) h + bars else h)
         val outside = tablet?.second ?: h
-        if (want == "tablet" && real.widthPixels > real.heightPixels && h > 0) top = min(railRoom(), maxOf(0, holder.height - outside)) / 2
+        if (want == "tablet" && real.widthPixels > real.heightPixels && h > 0 && !bare(act)) top = min(railRoom(), maxOf(0, holder.height - outside)) / 2
         if (!phone) place(act, holder, tablet, top, w, if (h > 0) whole else 0)
         // the app sits between the two bars, which aren't the same height
         val rootTop = if (phone || h <= 0 || full) top else top + ((TAB_TOP * px).toInt() - (TAB_FOOT * px).toInt()) / 2
@@ -878,7 +895,7 @@ object DevTools {
     private fun rail(act: Activity, holder: ViewGroup) {
         val real = Resources.getSystem().displayMetrics
         val dark = prefs(act).getBoolean("dark", true)
-        val tag = "kd-rail ${holder.width} ${holder.height} $listOpen $specsOpen $dark"
+        val tag = "kd-rail ${holder.width} ${holder.height} $listOpen $specsOpen $dark ${bare(act)}"
         val old = (0 until holder.childCount).map { holder.getChildAt(it) }.firstOrNull { (it.tag as? String)?.startsWith("kd-rail") == true }
         if (old?.tag == tag) return
         // sizes here are the tablet's own, not those of the screen being tried
@@ -895,6 +912,25 @@ object DevTools {
             it.cornerRadius = px(corner).toFloat()
             it.setColor(fill)
             if (edge != 0) it.setStroke(px(2), edge)
+        }
+
+        if (bare(act)) {
+            val show = words("▼", 14, Color.WHITE)
+            show.gravity = Gravity.CENTER
+            show.background = shape(0xFF1B202B.toInt(), 10)
+            show.contentDescription = "Show the bar"
+            show.tag = tag
+            show.elevation = px(16).toFloat()
+            show.outlineProvider = null
+            show.setOnClickListener { setBare(act, holder, false) }
+            val at = FrameLayout.LayoutParams(px(38), px(38), Gravity.TOP or Gravity.END).also { it.setMargins(0, px(6), px(4), 0) }
+            val name = if (want == "phone") nameplate(act, holder, now, dark) else null
+            holder.post {
+                (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-rail") == true }.forEach { holder.removeView(it) }
+                holder.addView(show, at)
+                name?.let { holder.addView(it.first, it.second) }
+            }
+            return
         }
 
         val bar = LinearLayout(act)
@@ -931,6 +967,12 @@ object DevTools {
         }
         // held wide the button sits on the bar along the top, otherwise it has a rail of its own on the right
         if (flat) bar.addView(info(), slot().also { it.rightMargin = px(8) })
+        val hide = words("▲", 14, Color.WHITE)
+        hide.gravity = Gravity.CENTER
+        hide.background = shape(0x14FFFFFF, 10)
+        hide.contentDescription = "Hide the bar"
+        hide.setOnClickListener { setBare(act, holder, true) }
+        bar.addView(hide, slot().also { if (flat) it.rightMargin = px(8) else it.bottomMargin = px(8) })
         val back = words("✕", 18, Color.WHITE)
         back.gravity = Gravity.CENTER
         back.contentDescription = "Real screen"
@@ -1258,9 +1300,17 @@ object DevTools {
     fun restart(act: Activity) {
         prefs(act).edit().putBoolean("quickstart", true).commit()
         val launch = act.packageManager.getLaunchIntentForPackage(act.packageName) ?: return
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        act.startActivity(Intent(act, RelaunchActivity::class.java).putExtra("next", launch))
-        act.finishAffinity()
-        Handler(Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 300)
+        // the cover has a task of its own, so clearing the app's doesn't take it away and let the home screen through
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        val cover = if (prefs(act).getBoolean("dark", true)) 0xFF262E3F.toInt() else 0xFFCFC9BB.toInt()
+        act.startActivity(Intent(act, RelaunchActivity::class.java).putExtra("next", launch).putExtra("cover", cover)
+            .putExtra("words", if (layout(act).isEmpty()) "Back to your screen" else "Changing screens")
+            .putExtra("full", prefs(act).getBoolean("full", false)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        @Suppress("DEPRECATION") act.overridePendingTransition(0, 0)
+        // the app stays put until the cover has drawn over it
+        Handler(Looper.getMainLooper()).postDelayed({
+            act.finishAffinity()
+            Handler(Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 100)
+        }, 600)
     }
 }

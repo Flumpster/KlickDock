@@ -74,6 +74,7 @@
             android:name=".RelaunchActivity"
             android:exported="false"
             android:process=":relaunch"
+            android:taskAffinity="app.flump.klickdock.relaunch"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver

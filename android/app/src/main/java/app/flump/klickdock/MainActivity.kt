@@ -119,6 +119,8 @@ class MainActivity : Activity() {
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
         (root.parent as? View)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> DevTools.box(this, root) }
+        // a screen being tried takes the app's own full screen at once, so changing screens doesn't flash the tablet's bars
+        if (browser.devMode && DevTools.fakeScreen(this)) setFullscreen(false)
         DevTools.watchCrashes(this) { browser.devMode }
         if (browser.devMode && DevTools.slow(this)) DevTools.applySlow(this, true)
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claimSides() }
@@ -383,10 +385,16 @@ class MainActivity : Activity() {
 
     /** The full screen switch from the browser menu. It is the same switch as in the library, so the library setting follows it. */
     fun toggleLibFull() {
-        libFull = !libFull
+        keepFull(!libFull)
         browser.updateTopGap()
         setFullscreen(false)
         js("try{__setFull(" + libFull + ")}catch(e){}")
+    }
+
+    /** A screen being tried on a tablet has a full screen switch of its own, and the tablet's window stays as the app itself was set. */
+    private fun keepFull(on: Boolean) {
+        libFull = on
+        if (!(browser.devMode && DevTools.fakeScreen(this))) getSharedPreferences("kd_native", 0).edit().putBoolean("full", on).apply()
     }
 
     /** True when the device is set to swipe gestures rather than navigation buttons. */
@@ -512,7 +520,7 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     fun setFullscreen(on: Boolean) {
         runOnUiThread {
-            // on a screen being tried on a tablet the tablet's bars stay, and the pretend one loses its own instead
+            // on a screen being tried on a tablet the pretend one loses its own bars, the tablet's follow the app's own setting
             val fake = browser.devMode && DevTools.fakeScreen(this)
             DevTools.full = fake && (on || libFull)
             if (!DevTools.full) DevTools.unpeek()
@@ -523,10 +531,11 @@ class MainActivity : Activity() {
             f = f and (all or under).inv()
             // With gesture navigation, hiding the bottom too makes Android ask for a second swipe before Back works, so the app's own
             // full screen leaves it alone there. Videos still take the whole screen.
-            val hide = (on || libFull) && !fake
-            if (hide) f = f or (if (!on && gestureNav()) top else all)
+            val video = on && !fake
+            val hide = if (fake) getSharedPreferences("kd_native", 0).getBoolean("full", false) else on || libFull
+            if (hide) f = f or (if (!video && gestureNav()) top else all)
             topHidden = hide
-            navHidden = topHidden && (on || !gestureNav())
+            navHidden = topHidden && (video || !gestureNav())
             claimSides()
             // the share sheet and other system boxes bring hidden bars back for a moment. Laid out underneath them, the app stays
             // where it is instead of jumping down and back. Older Android would stop making room for the keyboard, so not there.
@@ -1474,7 +1483,7 @@ class MainActivity : Activity() {
         fun setChooser(on: Boolean) { chooserOn = on }
 
         @JavascriptInterface
-        fun setLibFull(on: Boolean) { libFull = on; runOnUiThread { browser.updateTopGap() }; setFullscreen(false) }
+        fun setLibFull(on: Boolean) { keepFull(on); runOnUiThread { browser.updateTopGap() }; setFullscreen(false) }
 
         @JavascriptInterface
         fun setStartPriv(json: String) { runOnUiThread { browser.setStartPriv(json) } }

@@ -12,7 +12,7 @@ function toolsMenu(){
     { icon: VIC.wand, label: "Password generator", fn: () => genDialog() },
     "# App",
     { icon: IC.download, label: "Backup and restore", fn: backupDialog },
-    SHOW_NAT ? { icon: IC.full, label: "Full screen", on: !!db.settings.fullscreen, fn: () => { db.settings.fullscreen = !db.settings.fullscreen; persist(); nat("setLibFull", !!db.settings.fullscreen); } } : null,
+    SHOW_NAT ? { icon: IC.full, label: "Full screen", on: !!db.settings[fullKey()], fn: () => { db.settings[fullKey()] = !db.settings[fullKey()]; persist(); nat("setLibFull", !!db.settings[fullKey()]); } } : null,
     { icon: IC.gear, label: "Settings", fn: settingsDialog },
     { icon: IC.info, label: "About", fn: aboutDialog }
   ], "", $("toolsBtn"));

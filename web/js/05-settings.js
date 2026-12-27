@@ -18,7 +18,7 @@ const ENG_PICS = {
 const engIcon = k => '<img class="kse-ic" src="' + ENG_PICS[k] + '" alt="">';
 window.KD = window.KD || {};
 KD.setEngine = k => { if (ENGINES[k]) { db.settings.engine = k; persist(); } };
-function pushEngine(){ const e = ENGINES[db.settings.engine] || ENGINES.ddg; nat("setEngine", e[1]); nat("setDesktop", !!db.settings.desktop); nat("setChooser", !!db.settings.chooser); nat("setLibFull", !!db.settings.fullscreen); }
+function pushEngine(){ const e = ENGINES[db.settings.engine] || ENGINES.ddg; nat("setEngine", e[1]); nat("setDesktop", !!db.settings.desktop); nat("setChooser", !!db.settings.chooser); nat("setLibFull", !!db.settings[fullKey()]); }
 function segHtml(id, opts, cur){
   return '<div class="seg full" id="' + id + '">' + opts.map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + (cur === k ? "on" : "") + '">' + n + '</button>').join("") + '</div>';
 }
@@ -56,7 +56,7 @@ function settingsDialog(start){
     toggleHtml("sPinIcons", "Show pinned links as icons", "Off shows the Pinned row as cards. On shows small icon tiles.", !s.pinCards) +
     '<div class="fld"><span class="lbl">Launch animation</span>' + segHtml("sSplash", [["on", "On"], ["day", "Off for a day"], ["week", "Off for a week"], ["off", "Off"]], splashChoice()) + '<span class="hint">A short logo animation when KlickDock opens. Tap it to skip.</span></div>' +
     toggleHtml("sSplashSound", "Launch sound", "A short jingle with the launch animation", s.splashSound !== false) +
-    (SHOW_NAT ? toggleHtml("sFull", "Full screen", "Hides the status bar, and the navigation buttons if you use them", s.fullscreen) +
+    (SHOW_NAT ? toggleHtml("sFull", "Full screen", "Hides the status bar, and the navigation buttons if you use them", s[fullKey()]) +
       // the side list needs a wide screen, so phones aren't offered it
       '<div class="fld kset-wide"><span class="lbl">Browser tabs</span>' + segHtml("sTabs", [["top", "Along the top"], ["side", "Down the side"]], nat("tabsSide") === true ? "side" : "top") + '</div>' : "");
   const links =
@@ -127,7 +127,7 @@ function settingsDialog(start){
     bindToggle(m.body, "sClip", on => { s.clip = on; persist(); });
     bindToggle(m.body, "sPrivPins", on => { s.privPins = on; persist(); if (!on) nat("setStartPriv", ""); });
     bindToggle(m.body, "sPriv", on => { s.showPriv = on; if (!on) lockPriv(); persist(); render(); });
-    bindToggle(m.body, "sFull", on => { s.fullscreen = on; persist(); nat("setLibFull", on); });
+    bindToggle(m.body, "sFull", on => { s[fullKey()] = on; persist(); nat("setLibFull", on); });
     bindSeg(m.body, "sTabs", v => nat("setTabsSide", v === "side"));
     m.body.querySelector("#sEngine").onchange = e => { s.engine = e.target.value; persist(); pushEngine(); const ic = m.body.querySelector("#sEngineIc"); ic.innerHTML = engIcon(s.engine); };
     m.body.querySelector("#sLock").onchange = e => { s.lockWhen = e.target.value; persist(); nat("setLock", lockSpec()); m.body.querySelector("#sLockCustF").hidden = s.lockWhen !== "custom"; };
