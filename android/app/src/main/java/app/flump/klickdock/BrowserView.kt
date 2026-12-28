@@ -5309,6 +5309,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val c = LinearLayout(ctx); c.orientation = LinearLayout.VERTICAL
         c.background = roundBg(cardC, 16, lineSoft())
         c.setPadding(dp(16), dp(padV), dp(16), dp(padV))
+        c.tag = CARD
         return c
     }
     private fun cardLp() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) }
@@ -5324,7 +5325,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     /** An amber grab handle on the right edge of a long scrolling window. Fingers still scroll the list as before, the handle can also be dragged to jump through it. It shows only when the list is long enough to need it. */
-    private fun attachHandle(ctx: Context, box: FrameLayout, sc: android.widget.ScrollView, edge: Int = 8, top: Int = 0) {
+    private val CARD = "kdCard"   // marks a card, so a scroll handle can start level with it
+    private fun attachHandle(ctx: Context, box: FrameLayout, sc: android.widget.ScrollView, edge: Int = 8, top: Int = 0, under: () -> Int = { 0 }) {
         val pillW = dp(10).toFloat(); val pillH = dp(54).toFloat(); val gap = dp(6)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = accent }
         val grip = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = onAccent }
@@ -5339,19 +5341,37 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         h.visibility = View.GONE
         box.addView(h, FrameLayout.LayoutParams(dp(26), pillH.toInt(), Gravity.END or Gravity.TOP).also { it.rightMargin = dp(edge); it.topMargin = top })
         fun range(): Int = ((sc.getChildAt(0)?.height ?: 0) - sc.height).coerceAtLeast(0)
-        fun track(): Float = (box.height - top - 2 * gap - pillH).coerceAtLeast(1f)
+        // the grip starts level with the top of the first card in the list, not up by whatever sits above that card
+        var level = gap.toFloat()
+        var seen = -1
+        fun cardTop(v: View, above: Int): Int? {
+            if (v.visibility != View.VISIBLE) return null
+            val y = above + v.top
+            if (v.tag == CARD) return y
+            if (v is ViewGroup) for (k in 0 until v.childCount) cardTop(v.getChildAt(k), y)?.let { return it }
+            return null
+        }
+        fun track(): Float = (box.height - top - level - gap - pillH - under()).coerceAtLeast(1f)
         sc.viewTreeObserver.addOnPreDrawListener {
             val long = range() > maxOf(dp(200), sc.height / 2)
             val want = if (long) View.VISIBLE else View.GONE
             if (h.visibility != want) h.visibility = want
-            if (long) h.translationY = gap + track() * (sc.scrollY.toFloat() / range()).coerceIn(0f, 1f)
+            if (long) {
+                // only looked for again when the list's length changes
+                if (range() != seen) {
+                    seen = range()
+                    val y = sc.getChildAt(0)?.let { cardTop(it, 0) }?.minus(top) ?: 0
+                    level = if (y > 0 && y < box.height / 3) y.toFloat() else gap.toFloat()
+                }
+                h.translationY = level + track() * (sc.scrollY.toFloat() / range()).coerceIn(0f, 1f)
+            }
             true
         }
         h.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); true }
                 MotionEvent.ACTION_MOVE -> {
-                    val y = e.rawY - IntArray(2).also { box.getLocationOnScreen(it) }[1] - top - gap - pillH / 2
+                    val y = e.rawY - IntArray(2).also { box.getLocationOnScreen(it) }[1] - top - level - pillH / 2
                     sc.scrollTo(0, (range() * (y / track()).coerceIn(0f, 1f)).toInt()); true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.parent?.requestDisallowInterceptTouchEvent(false); true }
@@ -5479,6 +5499,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val c = LinearLayout(ctx); c.orientation = LinearLayout.VERTICAL
         c.background = roundBg(cardC, 18, lineSoft())
         c.clipToOutline = true
+        c.tag = CARD
         return c
     }
     /** A row with a colour bar on the left. Returns the row, the bar and the column for the text. */
@@ -5679,7 +5700,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         // the content fades out above that button instead of ending on a hard line
         val scrollBox = FrameLayout(ctx)
         scrollBox.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        attachHandle(ctx, scrollBox, scroll, 6)
+        var runsOff = false   // the tab has no button, so its list runs to the bottom of the screen
+        attachHandle(ctx, scrollBox, scroll, 6) { if (runsOff) navH() else 0 }
         // a tab's search box and buttons stay here, above the list, so the scroll handle starts under them
         val pinned = LinearLayout(ctx); pinned.orientation = LinearLayout.VERTICAL
         pinned.setPadding(dp(20), dp(14), dp(20), 0)
@@ -5720,11 +5742,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 else -> checkView(ctx, h)
             }
             holder.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            // room and a long fade only on a tab that has a button down there
+            // a tab with a button down there fades out behind it, the others run straight off the bottom of the screen,
+            // with room after the last row so it can be scrolled clear of the gesture bar
             val foot = footBtn.visibility == View.VISIBLE
-            holder.setPadding(0, 0, 0, dp(if (foot) 70 else 12))
-            scroll.setFadingEdgeLength(dp(if (foot) 100 else 28))
-            (scrollBox.layoutParams as LinearLayout.LayoutParams).bottomMargin = (if (foot) dp(16) else dp(4)) + navH()
+            runsOff = !foot
+            holder.setPadding(0, 0, 0, if (foot) dp(70) else dp(12) + navH())
+            scroll.isVerticalFadingEdgeEnabled = foot
+            (scrollBox.layoutParams as LinearLayout.LayoutParams).bottomMargin = if (foot) dp(16) + navH() else 0
             scrollBox.requestLayout()
             pinned.visibility = if (pinned.childCount > 0) View.VISIBLE else View.GONE
             scroll.scrollTo(0, 0)
@@ -5877,7 +5901,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val buttons = primary != null && !docked
         // without them a long list runs right down to the bottom and only fades at the very end
         val bare = long && !buttons
-        val under = if (bare && (docked || low)) dp(4) + navH() else if (docked) dp(8) + navH() else if (low) dp(16) + navH() else if (bare) dp(4) else dp(18)
+        val runsOff = bare && (docked || low)
+        val under = if (runsOff) 0 else if (docked) dp(8) + navH() else if (low) dp(16) + navH() else if (bare) dp(4) else dp(18)
         root.setPadding(dp(side), dp(side), dp(side), under)
         root.clipToPadding = false
         val names = LinearLayout(ctx); names.orientation = LinearLayout.VERTICAL
@@ -5891,10 +5916,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         // a long list fades out at its end, into the window itself
         val sc = object : android.widget.ScrollView(ctx) { override fun getTopFadingEdgeStrength(): Float = 0f }
         sc.isVerticalScrollBarEnabled = false
-        if (long) { sc.isVerticalFadingEdgeEnabled = true; sc.setFadingEdgeLength(dp(if (buttons) 100 else 28)) }
+        if (long && !runsOff) { sc.isVerticalFadingEdgeEnabled = true; sc.setFadingEdgeLength(dp(if (buttons) 100 else 28)) }
         // the scrolling part reaches into the window's right margin, so the scroll handle sits there and not on the words
         val holder = FrameLayout(ctx)
-        holder.setPadding(0, 0, dp(side), if (!long) 0 else dp(if (buttons) 70 else 12))
+        holder.setPadding(0, 0, dp(side), if (!long) 0 else if (runsOff) dp(12) + navH() else dp(if (buttons) 70 else 12))
         sc.addView(holder)
         val pin = if (roomToPin()) head else null
         // the list runs up behind a pinned search box by its corner radius, so rows go out of sight under its curve with no gap
@@ -5911,7 +5936,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (pin != null) root.addView(pin, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(14) })
         val scBox = FrameLayout(ctx)
         scBox.addView(sc, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        attachHandle(ctx, scBox, sc, if (docked) 4 else 6, tuck)
+        attachHandle(ctx, scBox, sc, if (docked) 4 else 6, tuck) { if (runsOff) navH() else 0 }
         lpBody.rightMargin = -dp(side)
         root.addView(scBox, lpBody)
         val row = LinearLayout(ctx)
@@ -5948,7 +5973,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                 root.setOnApplyWindowInsetsListener { v, ins ->
                     val keys = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
-                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, dp(if (bare) 4 else if (low) 16 else 8) + maxOf(keys, navH()))
+                    v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, if (bare) keys else dp(if (low) 16 else 8) + maxOf(keys, navH()))
                     ins
                 }
             }

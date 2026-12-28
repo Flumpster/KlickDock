@@ -1429,6 +1429,8 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 #layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more { -webkit-mask-image: linear-gradient(#000 calc(100% - 80px), transparent); mask-image: linear-gradient(#000 calc(100% - 80px), transparent); }
 /* no buttons underneath, so only the very end fades */
 #layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more:has(+ .sh-foot:empty) { -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+/* a window on the bottom edge of the screen with no buttons runs straight off it */
+@media (max-width: 719px) { #layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more:has(+ .sh-foot:empty) { -webkit-mask-image: none; mask-image: none; } }
 #layer .modal.ep-win > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
 #layer .modal.ep-win.ep-out > .sheet { animation: epDown .2s ease-in forwards; pointer-events: none; }
 #layer .modal.ep-win.ep-out { background: transparent; transition: background .2s; }
