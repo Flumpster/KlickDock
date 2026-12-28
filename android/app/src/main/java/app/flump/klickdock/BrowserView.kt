@@ -2729,7 +2729,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         np.setBackgroundDrawable(null)
         np.animationStyle = 0
         np.isOutsideTouchable = false
-        np.inputMethodMode = android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED
+        np.inputMethodMode = android.widget.PopupWindow.INPUT_METHOD_NEEDED   // the keyboard is always drawn over the dropdown, never under it
         sugPw = np
         try { np.showAsDropDown(anchor, ox, dp(8)) } catch (e: Exception) { sugPw = null }   // dp(8) is a small gap under the bar
     }
@@ -3960,19 +3960,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         // and then jumps as the window grows back. So the keyboard goes first and the menu follows it
         // the main menu can be opened while the address is being typed in, which ends the typing and takes the dropdown with it
         if (anchor === moreBtn && address.hasFocus() && !keysUp()) address.clearFocus()
-        // the main menu under a button at the top has no need to wait, it opens over the keyboard as that slides away
-        var overKeys = false
-        if (anchor === moreBtn && at == null && keysUp()) {
-            val spot = IntArray(2)
-            anchor.getLocationOnScreen(spot)
-            overKeys = spot[1] < bottomEdge() / 2
-            if (overKeys) {
-                hideSuggest()
-                // the address bar lets go once the keyboard has gone, or the page redraws it with a number row
-                if (address.hasFocus()) afterKeys { address.clearFocus() } else hideKeyboard()
-            }
-        }
-        if (!overKeys && !keepFocus && anchor !== engBtn && keysUp()) {
+        if (!keepFocus && anchor !== engBtn && keysUp()) {
             if (anchor === moreBtn) markMore()
             if (anchor === moreBtn) hideSuggest()
             afterKeys { if (anchor === moreBtn) address.clearFocus(); showThemedMenu(anchor, endAlign, items, title, center, keepFocus, at, mid, tiles) }
@@ -4243,7 +4231,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val p = android.widget.PopupWindow(frame, w, h, !keepFocus)
         p.isOutsideTouchable = true
         passTaps(p) { outAnchor = anchor }
-        if (overKeys) p.inputMethodMode = android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED
         p.setBackgroundDrawable(null)
         p.elevation = dp(8).toFloat()
         if (menuQuick) { p.animationStyle = 0; menuQuick = false }
