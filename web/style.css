@@ -1970,3 +1970,6 @@ body.vaultview .vfab { bottom: calc(88px + var(--nb, 0px)); }
 
 /* windows, Settings among them, keep the brighter lines. Only the home page behind them has the faint ones */
 [data-theme="dark"] #layer { --line: #495061; }
+
+/* so do the Passwords screens and their pages */
+[data-theme="dark"] :is(body.vaultview #content, .vedit, .ftray, .fxpop) { --line: #495061; }
