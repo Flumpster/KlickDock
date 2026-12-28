@@ -925,6 +925,7 @@ class MainActivity : Activity() {
 
     private class SaveJob(var name: String, val mime: String, val write: (OutputStream) -> Unit, val start: () -> Unit, val done: (String?, Boolean) -> Unit) {
         var keep = false   // a download from an ordinary tab, shown in the Downloads list once it is saved
+        var how = ""   // "downloads" or "folder" when the page has already asked, so no box is shown here
     }
 
     private val saveQueue = java.util.ArrayDeque<SaveJob>()
@@ -956,6 +957,8 @@ class MainActivity : Activity() {
     /** A box like the app's other windows: edit the name, save straight to Downloads/KlickDock, or open Android's picker to choose another folder. */
     private fun askName(j: SaveJob) {
         val save: ((String) -> Unit)? = if (Build.VERSION.SDK_INT >= 29) ({ n: String -> j.name = n; saveToDownloads(j) }) else null
+        if (j.how == "folder") { pickFolder(j); return }
+        if (j.how == "downloads" && save != null) { save(j.name); return }
         browser.saveBox(j.name, save,
             onFolder = { n -> j.name = n; pickFolder(j) },
             onCancel = { saving = null; j.done(null, true); nextSave() })
@@ -1487,7 +1490,11 @@ class MainActivity : Activity() {
 
         // Backups and exports: asks where to save (editable name), then answers {"ok":true,"name":...} or {"cancelled":true}.
         @JavascriptInterface
-        fun saveFile(id: String, name: String, mime: String, text: String) {
+        fun canSaveDirect(): Boolean = Build.VERSION.SDK_INT >= 29
+
+        /** [how] is "downloads" or "folder", already chosen in the page's own Save file window. */
+        @JavascriptInterface
+        fun saveFile(id: String, name: String, mime: String, text: String, how: String) {
             runOnUiThread {
                 askSave(SaveJob(name, mime,
                     write = { out -> out.write(text.toByteArray(Charsets.UTF_8)) },
@@ -1495,7 +1502,7 @@ class MainActivity : Activity() {
                     done = { saved, cancelled ->
                         reply(id, if (saved != null) JSONObject().put("ok", true).put("name", saved).toString()
                                   else JSONObject().put(if (cancelled) "cancelled" else "err", true).toString())
-                    }))
+                    }).also { it.how = how })
             }
         }
 

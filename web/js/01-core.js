@@ -479,15 +479,37 @@ async function shareTextFile(name, mime, text){
   if (r && r.ok) return name;
   toast("Couldn’t open the share list"); return null;
 }
+// The Save file window, one of the app's own so it slides and shades like every other. The native side only writes the file.
+function saveWindow(name, mime, text){
+  return new Promise(res => {
+    const direct = !NATIVE || nat("canSaveDirect") !== false;
+    let out = null, busy = false;
+    const m = modal({ title: "Save file", icon: IC.download, body:
+      '<div class="fld kw-fld"><label for="svName">Name</label><input class="field" id="svName" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(name) + '"></div>' +
+      (direct ? '<p class="kw-hint">Saves to Downloads/KlickDock</p><div class="menu-list"><button type="button" class="mi tall" id="svDir">' + IC.folder + '<span class="mt"><b>Choose another folder</b><i>Pick where this file goes.</i></span></button></div>' : ""),
+      onClose: () => res(out), actions: [{ label: "Cancel" }, { label: "Save", cls: "pri", fn: () => { send(direct ? "downloads" : "folder"); return false; } }] });
+    const field = m.body.querySelector("#svName");
+    const send = async how => {
+      if (busy) return;
+      busy = true;
+      field.setAttribute("value", field.value);   // the copy that slides away keeps what was typed
+      const picked = (field.value.trim() || name).replace(/[\\/:*?"<>|]/g, "_");
+      // Android's folder picker comes up over the page, so this window gets out of its way and comes back if nothing was picked
+      const back = how === "folder" ? await sfAside() : null;
+      const r = NATIVE ? await ask("saveFile", [picked, mime, text, how], null, 600000) : { ok: true, name: picked };
+      busy = false;
+      if (r && r.cancelled) { if (back) back(); return; }
+      if (r && r.ok) out = r.name || picked; else toast("Couldn’t save the file");
+      if (back) m.el.classList.add("sf-own");   // it is already out of sight, so nothing slides
+      m.close();
+    };
+    const dir = m.body.querySelector("#svDir");
+    if (dir) dir.onclick = () => send("folder");
+    field.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); send(direct ? "downloads" : "folder"); } });
+  });
+}
 async function saveTextFile(name, mime, text){
-  if (NATIVE) {
-    const back = await sfAside();
-    const r = await ask("saveFile", [name, mime, text], null, 600000);
-    back();
-    if (r && r.cancelled) return null;
-    if (r && r.ok) return r.name || name;
-    toast("Couldn’t save the file"); return null;
-  }
+  if (NATIVE) return saveWindow(name, mime, text);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: mime }));
   a.download = name; document.body.appendChild(a); a.click(); a.remove();
