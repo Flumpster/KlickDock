@@ -98,7 +98,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var url: String = ""
         var title: String = ""
         var loaded = false
-        var shot: Bitmap? = null   // a small picture of the page, taken when the tab is left, used by the drag card
+        var shot: Bitmap? = null   // a small picture of the page, taken once it has loaded or stopped scrolling, used by the drag card
+        var snapJob: Runnable? = null
         var painted = false   // the page has drawn something: until then the view shows the app colour, not a stark white
         var shownW = 0          // how wide the page was when it was last on screen
         var desktop = false
@@ -827,8 +828,13 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (changed && sugPw?.isShowing == true) lastSug?.let { showSuggest(it.first, it.second) }   // an open address dropdown is drawn again in the new colours
         if (changed) tabs.forEach { t -> val g = t.errGen; if (g != null) t.web.evaluateJavascript(errThemeJs(), null) }
         // a menu that is open when the look changes is drawn again in the new colours
+        if (changed) swapMenu()
+    }
+
+    /** Draws the open main menu again where it is. */
+    private fun swapMenu() {
         val again = menuAgain
-        if (changed && again != null && menuPw?.isShowing == true) {
+        if (again != null && menuPw?.isShowing == true) {
             // swapped in place: no fade out and in, so the change doesn't flicker
             menuQuick = true
             val old = menuPw
@@ -1533,7 +1539,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
-            p.onScrolled = { y, dy, room -> if (t === current) barsFollow(y, dy, room) }
+            p.onScrolled = { y, dy, room -> if (t === current) { barsFollow(y, dy, room); snapSoon(t, 350L) } }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
@@ -1611,6 +1617,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         } catch (e: Throwable) { }
     }
 
+    /** Takes the tab's picture once things settle, so switching tabs doesn't have to wait for it. */
+    private fun snapSoon(t: Tab, wait: Long) {
+        t.snapJob?.let { t.web.removeCallbacks(it) }
+        val job = Runnable { if (t === current) snap(t) }
+        t.snapJob = job
+        t.web.postDelayed(job, wait)
+    }
+
     private var covering: Tab? = null
     private fun dropCover() {
         val c = covering ?: return
@@ -1634,20 +1648,19 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (t !== current) closeFind()
         hideAf()
         saveChip?.visibility = if (t.priv) View.GONE else View.VISIBLE   // never shown over a private tab
-        current?.let { if (it !== t) snap(it) }
+        current?.let { if (it !== t && it.shot == null) snap(it) }
         dropCover()
         // a page last seen at another width draws the old one for a moment, so the tab being left stays over it until it has caught up
         val prev = current?.takeIf { it !== t && tabs.contains(it) && it.web.visibility == View.VISIBLE && it.web.width > 0 }
         prev?.let { it.shownW = it.web.width }
         val cover = prev?.takeIf { t.painted && t.shownW != it.web.width }
-        t.shot?.recycle(); t.shot = null   // the tab you are on is drawn live, its saved picture isn't needed
         current = t
         chipShown = null
         tabs.forEach { it.web.visibility = if (it === t || it === cover) View.VISIBLE else View.INVISIBLE }   // invisible rather than gone, so a hidden page is already the right width when it is picked
         cover?.let { holdCover(it, t) }
         if (isOpen) loadIfNeeded(t)
         t.web.onResume()
-        t.web.requestFocus()
+        if (!keepKeys) t.web.requestFocus()
         shell.setBackgroundColor(t.pageBg)
         if (t.painted) t.web.postDelayed({ if (t === current) readPageColour(t) }, 300)   // it may have changed colour while it was out of sight
         refreshStar()
@@ -1909,7 +1922,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         forgivingTap(x)
         x.background = null
         chip.addView(x, LinearLayout.LayoutParams(dp(30), dp(30)))
-        chip.setOnClickListener { afterTyping { select(t) } }
+        chip.setOnClickListener { pickTab(t) }
         attachTabDrag(chip, t)
         t.chip = chip
         t.label = label
@@ -3174,9 +3187,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun showAddress() {
-        if (address.hasFocus()) return
+        if (address.hasFocus() && !keepKeys) return
         val u = current?.url ?: ""
+        val was = filling
+        filling = was || keepKeys   // the new tab's address isn't something being typed
         address.setText(if (u.isEmpty()) "" else if (u.startsWith("https://")) u.removePrefix("https://").removePrefix("www.").trimEnd('/') else u.trimEnd('/'))
+        filling = was
     }
 
     private fun toUrl(input: String): String? {
@@ -3417,12 +3433,29 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun afterKeys(run: () -> Unit) {
         if (keysWaiting) return
         keysWaiting = true
+        var done = false
+        val go = Runnable {
+            if (!done) {
+                done = true
+                if (android.os.Build.VERSION.SDK_INT >= 30) setWindowInsetsAnimationCallback(null)
+                keysWaiting = false
+                if (isOpen) run()
+            }
+        }
+        // where the phone says when the keyboard has finished sliding, that is used. The timer is the backstop
+        if (android.os.Build.VERSION.SDK_INT >= 30) setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            override fun onProgress(insets: android.view.WindowInsets, running: MutableList<android.view.WindowInsetsAnimation>): android.view.WindowInsets = insets
+            override fun onEnd(animation: android.view.WindowInsetsAnimation) {
+                if (animation.typeMask and android.view.WindowInsets.Type.ime() != 0 && !keysUp()) post(go)
+            }
+        })
         hideKeyboard()
         val until = android.os.SystemClock.uptimeMillis() + 600
         fun look() {
+            if (done) return
             if (keysUp() && android.os.SystemClock.uptimeMillis() < until) { postDelayed({ look() }, 16L); return }
             // the keyboard is still sliding out when the phone first says it has gone
-            postDelayed({ keysWaiting = false; if (isOpen) run() }, 220L)
+            postDelayed(go, 220L)
         }
         postDelayed({ look() }, 16L)
     }
@@ -3433,10 +3466,22 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (address.hasFocus() && keysUp()) { hideSuggest(); afterKeys { address.clearFocus(); run() } } else run()
     }
 
+    private var keepKeys = false
+    /** A tab tapped while the address is being typed shows at once. The address bar holds on to the keyboard until it has gone, then lets go. */
+    private fun pickTab(t: Tab) {
+        if (!address.hasFocus() || !keysUp()) { select(t); return }
+        hideSuggest()
+        keepKeys = true
+        select(t)
+        keepKeys = false
+        afterKeys { address.clearFocus(); current?.web?.requestFocus() }
+    }
+
     private var eatTouch = false
     /** A tap on the page while the address is being typed only closes the keyboard and the dropdown, as in Chrome. */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            downAt = ev.downTime
             val w = current?.web
             eatTouch = false
             if (w != null && address.hasFocus() && keysUp()) {
@@ -3810,6 +3855,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private var flyPw: android.widget.PopupWindow? = null
 
+    private var downAt = 0L
+    private var outAt = -1000L
+    private var outAnchor: View? = null
+
+    /** A tap outside an open menu closes it and still does what was tapped, so nothing needs tapping twice. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun passTaps(p: android.widget.PopupWindow, closed: () -> Unit) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        p.isTouchModal = false
+        p.setTouchInterceptor { _, e ->
+            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { outAt = e.downTime; closed(); p.dismiss(); true } else false
+        }
+    }
+
     /** The sizes fly out beside the menu, which stays up. With no room beside it they sit over its left part. */
     private fun showTextSizes(from: View) {
         flyPw?.dismiss()
@@ -3864,6 +3923,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         p.height = h
         p.isFocusable = true
         p.isOutsideTouchable = true
+        passTaps(p) {}
         p.setBackgroundDrawable(null)
         p.elevation = dp(12).toFloat()
         flyPw = p
@@ -3878,7 +3938,15 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val t = current ?: return
         val url = t.web.url ?: t.url
         if (url.isEmpty() || priv) { openMenu(t, "none"); return }
-        act.saveState(url) { st -> openMenu(t, st) }
+        // the menu opens at once on what the star already knows, and is drawn again only if the library says otherwise
+        val guess = if (starFor == url && starSaved) "saved" else "none"
+        openMenu(t, guess)
+        val shown = menuPw
+        act.saveState(url) { st ->
+            if (st == guess || current !== t) return@saveState
+            lastMenuState = st
+            if (menuPw === shown && shown?.isShowing == true) swapMenu()
+        }
     }
 
     /** One row of the app's own menus. */
@@ -3886,11 +3954,25 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** A menu in the app's colours, so it matches the light and dark switch (the stock popup can't be themed). */
     private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false, tiles: Boolean = false) {
+        // the tap that has just closed this button's menu doesn't open it again
+        if (at == null && anchor === outAnchor && Math.abs(outAt - downAt) < 50) return
         // a menu that takes focus closes the keyboard, and one opened while it is still closing is squashed above it
         // and then jumps as the window grows back. So the keyboard goes first and the menu follows it
         // the main menu can be opened while the address is being typed in, which ends the typing and takes the dropdown with it
         if (anchor === moreBtn && address.hasFocus() && !keysUp()) address.clearFocus()
-        if (!keepFocus && anchor !== engBtn && keysUp()) {
+        // the main menu under a button at the top has no need to wait, it opens over the keyboard as that slides away
+        var overKeys = false
+        if (anchor === moreBtn && at == null && keysUp()) {
+            val spot = IntArray(2)
+            anchor.getLocationOnScreen(spot)
+            overKeys = spot[1] < bottomEdge() / 2
+            if (overKeys) {
+                hideSuggest()
+                // the address bar lets go once the keyboard has gone, or the page redraws it with a number row
+                if (address.hasFocus()) afterKeys { address.clearFocus() } else hideKeyboard()
+            }
+        }
+        if (!overKeys && !keepFocus && anchor !== engBtn && keysUp()) {
             if (anchor === moreBtn) markMore()
             if (anchor === moreBtn) hideSuggest()
             afterKeys { if (anchor === moreBtn) address.clearFocus(); showThemedMenu(anchor, endAlign, items, title, center, keepFocus, at, mid, tiles) }
@@ -4160,6 +4242,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         val p = android.widget.PopupWindow(frame, w, h, !keepFocus)
         p.isOutsideTouchable = true
+        passTaps(p) { outAnchor = anchor }
+        if (overKeys) p.inputMethodMode = android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED
         p.setBackgroundDrawable(null)
         p.elevation = dp(8).toFloat()
         if (menuQuick) { p.animationStyle = 0; menuQuick = false }
@@ -4542,6 +4626,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
         override fun onPageFinished(view: WebView, url: String) {
             if (t === current) pullSpin.loaded()
+            snapSoon(t, 600L)
             t.asking = ""
             if (url.startsWith("http") && !t.errorShown && !t.httpFail) t.failed.remove(url)
             settleIcon(t)
