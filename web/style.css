@@ -1939,6 +1939,7 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 @media (min-width: 600px) { .vgen .v-opt > #gPass:not([hidden]), .vgen .v-opt > #gPhr:not([hidden]) { display: grid; align-content: space-between; } }
 .vgen .v-res .vmeter { min-height: 18px; }
 .vgen .v-opt > #gUser:not([hidden]) { justify-content: flex-start; }   /* its fields stay together rather than drifting apart */
-/* a link's menu uses nearly the whole height, and closes its rows up a little on a short screen, so Delete isn't cut off */
+/* a link’s menu uses nearly the whole height before it starts to scroll */
 #layer .modal.lt-menu:not(.km-wrap) > .sheet { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
-@media (max-height: 820px) { .lt-menu:not(.km-wrap) .mi { min-height: 39px; } }
+/* the keyboard is over the window's lower part: it lifts only as far as its boxes need (kbStay) */
+#layer .modal.kb-stay > .sheet { transition: translate .18s ease-out; }

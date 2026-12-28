@@ -582,6 +582,56 @@ function sfStack(){
   });
   return sent;
 }
+// ---- windows with boxes to type in, and the keyboard ----
+// Android shrinks the page when the keyboard comes up, which would carry the window's buttons up with it. Instead the
+// window stays as it was, the keyboard covers its lower part, and it lifts only as far as the boxes need.
+const KB_BOX = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), textarea';
+const kbTall = {};   // the tallest the page has been at each width, which is its height without a keyboard
+kbTall[window.innerWidth] = window.innerHeight;
+function kbStay(){
+  kbTall[innerWidth] = Math.max(kbTall[innerWidth] || 0, innerHeight);
+  modals.forEach(m => {
+    const wrap = m.el, sheet = wrap.querySelector(".sheet"), body = m.body, at = document.activeElement;
+    if (["km-wrap", "sf-own", "iex-wrap", "m-tuck"].some(c => wrap.classList.contains(c))) return;
+    const typing = !!(at && wrap.contains(at) && at.matches(KB_BOX));
+    // a window without buttons has nothing to leave behind, and its results want to sit above the keyboard
+    const stay = typing && m.foot.children.length > 0 && kbTall[innerWidth] - innerHeight > 150;
+    if (!stay) {
+      if (wrap.classList.contains("kb-stay")) { wrap.classList.remove("kb-stay"); wrap.style.height = wrap.style.bottom = sheet.style.maxHeight = sheet.style.translate = ""; }
+      return;
+    }
+    const full = kbTall[innerWidth];
+    wrap.classList.add("kb-stay");
+    wrap.style.bottom = "auto"; wrap.style.height = full + "px";
+    sheet.style.maxHeight = Math.round(full * (innerWidth >= 600 ? .88 : .92)) + "px";
+    // where things are without the lift that may already be on
+    const was = sheet.style.translate, off = () => sheet.getBoundingClientRect().top - sheet.offsetTop;
+    sheet.style.transition = "none"; sheet.style.translate = "";
+    const seen = innerHeight - 12, boxes = [...body.querySelectorAll(KB_BOX)].filter(x => x.offsetParent);
+    let own = at.getBoundingClientRect();
+    // a long window scrolls the box into the part that can be seen first
+    if (own.bottom > seen) { body.scrollTop += own.bottom - seen; own = at.getBoundingClientRect(); }
+    const low = Math.max(own.bottom, ...boxes.map(x => x.getBoundingClientRect().bottom));
+    // a short window shows every box if they fit. A long one only has to show the box being typed in
+    let lift = low - seen;
+    if (body.scrollHeight > body.clientHeight + 4 || own.top - lift < 8) lift = own.bottom - seen;
+    lift = Math.max(0, Math.min(Math.round(lift), Math.round(own.top - 8)));
+    sheet.style.translate = was; void sheet.offsetWidth; sheet.style.transition = "";
+    sheet.style.translate = lift ? "0 " + -lift + "px" : "";
+  });
+}
+window.addEventListener("resize", kbStay);
+document.addEventListener("focusin", () => requestAnimationFrame(kbStay));
+document.addEventListener("focusout", () => setTimeout(kbStay, 60));
+// In a window of password boxes the keyboard's arrow goes to the next box, and from the last one presses the main button,
+// which may well be behind the keyboard
+function kbEnter(m, e){
+  if (e.key !== "Enter" || e.defaultPrevented || !e.target.matches("input")) return;
+  const all = [...m.body.querySelectorAll(KB_BOX)].filter(x => x.offsetParent), i = all.indexOf(e.target);
+  if (i < 0 || !all.every(x => x.closest(".pw-wrap") || x.type === "password" || /^pw/.test(x.id))) return;
+  e.preventDefault();
+  if (all[i + 1]) all[i + 1].focus(); else { const b = m.foot.querySelector(".pri, .danger-pri"); if (b) b.click(); }
+}
 function modal(o){
   sfOpened++;
   const wrap = document.createElement("div");
@@ -610,6 +660,7 @@ function modal(o){
     });
   };
   m.setActions(o.actions);
+  body.addEventListener("keydown", e => kbEnter(m, e));
   wrap.querySelector("[data-x]").onclick = () => m.close(o.cancelValue);
   m.setBack = fn => { m.back = fn || null; wrap.querySelector("[data-kb]").hidden = !fn; };
   wrap.querySelector("[data-kb]").onclick = () => { if (m.back) m.back(); };

@@ -572,8 +572,6 @@ function linkMenu(l, btn){
     { icon: IC.refresh, label: "Check this link", fn: () => checkOne(l) },
     isMoved(l) ? { icon: IC.link, label: sameAs(l, l.st.to) ? "Merge with the saved copy" : "Use the new address", fn: () => { if (!moveLink(l, l.st.to)) toast("Address updated"); } } : null,
     "-",
-    { icon: IC.select, label: "Select", fn: () => startSel(l.id) },
-    (!query && view.t !== "recent" && visibleLinks().length > 1) ? { icon: GRIP, label: "Reorder", fn: () => { if (!reordering) toggleReorder(); } } : null,
     { icon: IC.trash, label: "Delete", danger: true, fn: () => withUndo("Link deleted", () => { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); }) }
   ], l.url, null, btn);
   if (isPrivLink(l)) m.shows = () => true;
