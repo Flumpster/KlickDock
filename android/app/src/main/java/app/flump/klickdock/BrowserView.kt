@@ -450,7 +450,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val chipOnC: Int get() = if (priv) (if (light) 0xFFDDD3F2.toInt() else 0xFF4A3D6E.toInt()) else if (light) 0xFFEDE8DC.toInt() else 0xFF2B303C.toInt()
     private val inkC: Int get() = if (priv) (if (light) 0xFF1E1633.toInt() else 0xFFEAE6F7.toInt()) else if (light) 0xFF14161C.toInt() else 0xFFEEF1F6.toInt()
     private val mutedC: Int get() = if (priv) (if (light) 0xFF6A5F8C.toInt() else 0xFFB9AEDB.toInt()) else if (light) 0xFF3A4050.toInt() else 0xFF98A1B3.toInt()
-    private val lineC: Int get() = if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF495061.toInt()
+    private val lineC: Int get() = if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF3F3460.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF2A2F3A.toInt()
     private val pillC: Int get() = if (!priv && !light) 0xFF272C37.toInt() else chipOnC   // inside the address bar and the home button, a touch darker than the selected tab in dark
     private val edgeC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFF857D69.toInt() else 0xFF495061.toInt()   // the brighter outline of the address bar
     private val splitC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF7565A8.toInt()) else if (light) lineC else 0xFF59617A.toInt()   // the line between the Shield button and the site's icon
@@ -2185,7 +2185,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // side tabs in dark get a lighter box, so each one stands out from the rail
                 val lift = side && !light && !priv
                 d.setColor(if (on) chipOnC else if (lift) 0xFF2B303C.toInt() else chipC)
-                if (on) d.setStroke(dp(2), accent) else if (lift) d.setStroke(dp(3) / 2, 0xFF59617A.toInt()) else d.setStroke(dp(1), lineC)
+                if (on) d.setStroke(dp(2), accent) else if (lift) d.setStroke(dp(3) / 2, 0xFF59617A.toInt()) else d.setStroke(dp(1), ctlC)
                 t.chip?.background = d
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
@@ -2697,7 +2697,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         col.addView(sr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val frame = FrameLayout(context)
         val bg = GradientDrawable()
-        bg.cornerRadius = dp(14).toFloat(); bg.setColor(if (!priv) pillC else sheetC); bg.setStroke(dp(1), lineC)   // the address bar's own colour
+        bg.cornerRadius = dp(14).toFloat(); bg.setColor(if (!priv) pillC else sheetC); bg.setStroke(dp(1), ctlC)   // the address bar's own colour
         frame.background = bg
         frame.clipToOutline = true
         frame.elevation = dp(8).toFloat()
@@ -4119,7 +4119,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val seg = LinearLayout(context)
                 seg.orientation = LinearLayout.HORIZONTAL
                 seg.setPadding(dp(2), dp(2), dp(2), dp(2))
-                seg.background = GradientDrawable().also { g -> g.cornerRadius = dp(16).toFloat(); g.setColor(cardC); g.setStroke(dp(1), lineC) }
+                seg.background = GradientDrawable().also { g -> g.cornerRadius = dp(16).toFloat(); g.setColor(cardC); g.setStroke(dp(1), ctlC) }
                 val cells = ArrayList<ImageView>()
                 var cur = it0.pickCur
                 fun paintSeg() = cells.forEachIndexed { n, v ->
@@ -4146,7 +4146,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val knob = View(context)
                 val kd = GradientDrawable(); kd.shape = GradientDrawable.OVAL; kd.setColor(Color.WHITE); knob.background = kd
                 sw.addView(knob, FrameLayout.LayoutParams(dp(20), dp(20)).also { lp -> lp.gravity = Gravity.CENTER_VERTICAL; lp.leftMargin = dp(3) })
-                fun paintTog() { track.setColor(if (on) accent else lineC); sw.background = track; knob.translationX = if (on) dp(20).toFloat() else 0f }
+                fun paintTog() { track.setColor(if (on) accent else ctlC); sw.background = track; knob.translationX = if (on) dp(20).toFloat() else 0f }
                 paintTog()
                 sw.setOnClickListener { on = !on; paintTog(); it0.tog.invoke(on); pw?.dismiss() }
                 row.addView(sw, LinearLayout.LayoutParams(dp(46), dp(26)).also { lp -> lp.leftMargin = dp(14) })
@@ -5303,7 +5303,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun tint(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a shl 24)
     private val fieldC: Int get() = if (priv) (if (light) 0xFFF3EEFB.toInt() else 0xFF211A36.toInt()) else if (light) 0xFFF4F0E6.toInt() else 0xFF11141A.toInt()
     private fun roundBg(fill: Int, r: Int, stroke: Int = 0): GradientDrawable = GradientDrawable().also { it.cornerRadius = dp(r).toFloat(); it.setColor(fill); if (stroke != 0) it.setStroke(dp(1), stroke) }
-    private fun lineSoft(): Int = if (light) tint(lineC, 0x88) else lineC   // thinned in the dark it could hardly be seen
+    private fun lineSoft(): Int = if (light) tint(lineC, 0x88) else if (priv) 0xFF4E4075.toInt() else 0xFF353B48.toInt()   // round the cards in a window
+    /** Round buttons, chips, fields and switches, which keep the address bar's brighter outline in the dark. */
+    private val ctlC: Int get() = if (light) lineC else edgeC
+    private fun lineCtl(): Int = if (light) tint(lineC, 0x88) else edgeC
 
     private fun card(ctx: Context, padV: Int = 14): LinearLayout {
         val c = LinearLayout(ctx); c.orientation = LinearLayout.VERTICAL
@@ -5432,7 +5435,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         return v
     }
     private fun styleChip(v: TextView, selected: Boolean) {
-        v.background = if (selected) roundBg(accent, 20) else roundBg(cardC, 20, lineSoft())
+        v.background = if (selected) roundBg(accent, 20) else roundBg(cardC, 20, lineCtl())
         v.setTextColor(if (selected) onAccent else inkC)
         // the same size for every chip, the text in the orange one is extra bold so it reads clearly, the others stay as they were
         if (selected) { if (android.os.Build.VERSION.SDK_INT >= 28) v.typeface = android.graphics.Typeface.create(null, 800, false) else v.setTypeface(null, android.graphics.Typeface.BOLD) }
@@ -5448,7 +5451,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val e = EditText(ctx)
         e.hint = hint; e.setText(text); e.setSingleLine(true)
         e.setTextColor(inkC); e.setHintTextColor(mutedC); e.textSize = 15f
-        e.background = roundBg(fieldC, 14, lineSoft())
+        e.background = roundBg(fieldC, 14, lineCtl())
         e.setPadding(dp(14), dp(11), dp(14), dp(11))
         e.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         return e
@@ -5598,7 +5601,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
 
     /** The app's rounded box around a field to type in. */
     fun winField(e: EditText) {
-        e.background = roundBg(fieldC, 12, lineSoft())
+        e.background = roundBg(fieldC, 12, lineCtl())
         e.setPadding(dp(14), dp(12), dp(14), dp(12))
         e.setTextColor(inkC)
     }
@@ -5616,7 +5619,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun styleSwitch(sw: Switch) {
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else 0xFFB8BFCC.toInt()))
-        sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(tint(accent, 0x66), lineC))
+        sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(tint(accent, 0x66), ctlC))
     }
 
     private var shieldDlg: AlertDialog? = null
@@ -5852,7 +5855,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             b.gravity = Gravity.CENTER
             b.minWidth = dp(110)
             b.setPadding(dp(18), 0, dp(18), 0)
-            b.background = if (main) roundBg(accent, 12) else roundBg(cardC, 12, lineSoft())
+            b.background = if (main) roundBg(accent, 12) else roundBg(cardC, 12, lineCtl())
             b.foreground = ripple(Color.TRANSPARENT)
             b.setOnClickListener { tap() }
             foot.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).also { it.leftMargin = dp(10) })
@@ -6235,7 +6238,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         ed.setTextColor(inkC)
         ed.minLines = 8
         ed.gravity = Gravity.TOP or Gravity.START
-        ed.background = roundBg(fieldC, 12, lineSoft())
+        ed.background = roundBg(fieldC, 12, lineCtl())
         ed.setPadding(dp(14), dp(12), dp(14), dp(12))
         ed.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         ed.setHorizontallyScrolling(true)
@@ -6857,7 +6860,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val sw = Switch(ctx)
             sw.isChecked = isOn
             sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else 0xFFB8BFCC.toInt()))
-            sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf((accent and 0x00FFFFFF) or 0x66000000, lineC))
+            sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf((accent and 0x00FFFFFF) or 0x66000000, ctlC))
             sw.setOnCheckedChangeListener { _, v -> change(v) }
             r.addView(sw)
             fx(r, 12)
@@ -6883,7 +6886,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 views.forEachIndexed { i, v ->
                     val on = opts[i].first == sel
                     v.setTextColor(if (on) (if (light) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()) else inkC)
-                    v.background = rounded(if (on) accent else lineC, 14)
+                    v.background = rounded(if (on) accent else ctlC, 14)
                 }
             }
             opts.forEach { (k, n) ->

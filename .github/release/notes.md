@@ -1,14 +1,8 @@
-## Shield
-- Export is now beside the refresh and Clear buttons in the Query log
-- Edit as text is now beside Block and Allow in Custom rules
-- The Shield tabs run to the bottom of the screen instead of fading behind a button
+## Home screen
+- Card borders and dividing lines in the dark theme are soft again, as they were before 0.8.22
+- The search bar and buttons have a gentler outline
+- With gesture navigation the cards and the sidebar line now run to the bottom of the screen
 
-## Dark theme
-- Borders are much easier to see
-- Dividing lines between sections and rows are a bit clearer too
-
-## Windows
-- Long lists with no buttons under them now stop level with the foot of the scroll handle
-
-## Private folder
-- Making your KlickDock password from the Private folder now uses the same page as Passwords, then opens the folder
+## Windows and Settings
+- Buttons, boxes and lines keep the clearer outline from 0.8.22
+- Cards inside Shield windows are a little softer

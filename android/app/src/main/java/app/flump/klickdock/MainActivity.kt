@@ -144,6 +144,7 @@ class MainActivity : Activity() {
         if (browser.devMode && DevTools.slow(this)) DevTools.applySlow(this, true)
         window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> claimSides() }
         browser.restore()
+        window.decorView.post { underNav() }
         web.postDelayed({ try { browser.prewarm() } catch (e: Exception) { } }, 1500)
         if (browser.isOpen && intent?.action == Intent.ACTION_SEND) browser.hide()   // started by a share: show the library so the add box is seen
         handleIntent(intent)
@@ -638,12 +639,18 @@ class MainActivity : Activity() {
     }
 
     private var pageUnder = false
-    /** In full screen with gesture navigation the bottom bar stays, so Back keeps working with one swipe. A web page runs
-     *  underneath it to the edge of the screen, with only the thin gesture line over it. */
+    private var libUnder = 0
+    /** With gesture navigation the bottom bar stays, so Back keeps working with one swipe, and what is on screen runs underneath
+     *  it to the edge with only the thin gesture line over it. The library always does, a web page only in full screen. */
     @Suppress("DEPRECATION")
     fun underNav() {
-        if (Build.VERSION.SDK_INT < 30) return
-        val on = topHidden && !navHidden && gestureNav() && ::browser.isInitialized && browser.isOpen && !(browser.devMode && DevTools.fakeScreen(this))
+        if (Build.VERSION.SDK_INT < 30 || !::browser.isInitialized) return
+        val gap = gestureGap()
+        val free = !navHidden && gap > 0 && !(browser.devMode && DevTools.fakeScreen(this))
+        val library = free && !browser.isOpen
+        libUnder = if (library) gap else 0
+        tellGap()
+        val on = library || (free && topHidden)
         if (on == pageUnder && !on) return
         pageUnder = on
         val f = window.decorView.systemUiVisibility
@@ -651,6 +658,20 @@ class MainActivity : Activity() {
         else if (!navHidden) window.decorView.systemUiVisibility = f and View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION.inv()
         window.isNavigationBarContrastEnforced = !on
         paintNav()
+    }
+
+    /** The height of the gesture line's strip, or 0 with buttons or a taskbar, which nothing should go under. */
+    private fun gestureGap(): Int {
+        if (Build.VERSION.SDK_INT < 30 || !gestureNav()) return 0
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val px = window.decorView.rootWindowInsets?.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.navigationBars())?.bottom
+            ?: if (id != 0) resources.getDimensionPixelSize(id) else 0
+        return if (px <= 40 * resources.displayMetrics.density) px else 0
+    }
+
+    /** Tells the library how much of its bottom edge the gesture line lies over, so buttons stay clear of it. */
+    private fun tellGap() {
+        js("document.documentElement.style.setProperty('--nb','" + Math.round(libUnder / resources.displayMetrics.density) + "px')")
     }
 
     private fun paintNav() {
@@ -1123,7 +1144,7 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun pageReady() {
             pageReady = true
-            runOnUiThread { tabsChanged(browser.tabCount); devPage() }
+            runOnUiThread { tabsChanged(browser.tabCount); devPage(); underNav() }
         }
 
         /** A second copy of the library as a plain file in the app's own folder, outside the WebView storage, so a storage reset can't take everything. Written safely: temp file first, the old copy kept as lib.prev.json. */
