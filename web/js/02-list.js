@@ -175,9 +175,32 @@ function renderSide(){
   document.body.classList.toggle("freordering", folderReordering);
 }
 
+// A tag lives on links, so a new one asks which links get it.
+function addTagDialog(done){
+  const links = db.links.filter(l => !isPrivLink(l));
+  if (!links.length) { toast("Save a link first, then tag it"); return; }
+  const m = modal({ title: "Add a tag", icon: IC.tag, body:
+    '<div class="fld"><label for="tgName">Tag name</label><input class="field" id="tgName" autocomplete="off" spellcheck="false"></div>' +
+    '<div class="fld"><label>Put it on</label><div class="imp-list">' +
+    links.map((l, i) => '<label class="imp-row"><input type="checkbox" data-i="' + i + '"><span class="imp-t"><b>' + esc(l.title || domain(l.url)) + '</b><i>' + esc(domain(l.url)) + '</i></span></label>').join("") +
+    '</div></div>',
+    actions: [{ label: "Cancel" }, { label: "Add tag", cls: "pri", fn: () => {
+      const nm = m.body.querySelector("#tgName").value.trim().replace(/^#/, "").replace(/,/g, " ").trim();
+      if (!nm) { toast("Type a name for the tag"); return false; }
+      const picked = [...m.body.querySelectorAll("input[type=checkbox]:checked")].map(c => links[+c.dataset.i]);
+      if (!picked.length) { toast("Tick at least one link"); return false; }
+      const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] }), tag = canonTag(nm);
+      picked.forEach(l => { if (!hasTag(l, tag)) l.tags.push(tag); });
+      const back = undoer(before);
+      persist(); render(); done();
+      toast("Added to " + plural(picked.length, "link"), { action: "Undo", fn: () => { back(); persist(); render(); done(); } });
+    } }] });
+  kdsGrip(m.body.querySelector(".imp-list"));
+}
+
 // Every tag, to rename or delete. Renaming one to the name of another merges the two.
 function tagsDialog(){
-  const m = modal({ title: "Tags", icon: IC.tag, body: '<div class="tg-list"></div>', actions: [{ label: "Done", cls: "pri" }] });
+  const m = modal({ title: "Tags", icon: IC.tag, body: '<div class="tg-list"></div>', actions: [{ label: "Add tag", cls: "pri", keep: true, fn: () => addTagDialog(() => { if (!m.closed) draw(); }) }] });
   const box = m.body.querySelector(".tg-list");
   let tags = [];
   const draw = () => {
