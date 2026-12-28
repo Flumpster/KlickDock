@@ -1906,7 +1906,7 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 #layer .modal.sf-gone.sf-under:not(.km-wrap):not(.iex-wrap) { background: transparent; animation: none; }
 #layer .modal.m-over.m-tuck.sf-gone:not(.km-wrap) > .sheet { animation: tkIn .2s ease-in forwards; }
 /* one window at a time: the one before slides down, then the next rises (sfStack) */
-#layer .modal.sf-after:not(.km-wrap):not(.iex-wrap) > .sheet, #layer .modal.sf-return:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1) .2s backwards; }
+#layer .modal.sf-after:not(.km-wrap):not(.iex-wrap):not(.sf-gone):not(.ep-out):not(.ep-wait) > .sheet, #layer .modal.sf-return:not(.km-wrap):not(.iex-wrap):not(.sf-gone):not(.ep-out):not(.ep-wait) > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1) .2s backwards; }
 #layer .modal.sf-away:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .2s ease-in forwards; pointer-events: none; }
 
 /* a drop-down's names stay on one line, with the tick a little way off */

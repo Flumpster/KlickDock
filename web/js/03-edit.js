@@ -107,7 +107,7 @@ async function icoFit(src){
 // a window that slides down and away when it closes. A second tap while it goes does nothing.
 function slideShut(m){
   const shut = m.close; let going = false;
-  m.close = v => { if (going) return; going = true; m.el.classList.add("ep-out"); setTimeout(() => shut(v), 200); };
+  m.close = v => { if (going) return; going = true; if (sfUnseen(m.el)) return shut(v); m.el.classList.add("ep-out"); setTimeout(() => shut(v), 200); };
 }
 function openEditor(link, pre){
   const isNew = !link;

@@ -1139,7 +1139,7 @@ function vPwDialog(title, text, labels, okLabel, check){
     pwEyes(m.body);
   });
 }
-function alertBox(title, text){ return new Promise(res => modal({ title, pop: true, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', onClose: res, actions: [{ label: "OK", cls: "pri" }] })); }
+function alertBox(title, text){ return new Promise(res => modal({ title, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', onClose: res, actions: [{ label: "OK", cls: "pri" }] })); }
 function foldersDialog(){
   const D = VAULT.data;
   const draw = () => {

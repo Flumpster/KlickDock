@@ -527,8 +527,11 @@ function kwIcon(t){
 }
 // A closed window leaves a copy behind that slides down. The window itself is gone at once, so nothing else has to wait for it.
 let sfOpened = 0, sfShutAt = -1;
+// still waiting below the screen for the one before to go, so there is nothing to slide down
+function sfUnseen(wrap){ return Date.now() - (wrap._in || 0) < 180; }
 function sfLeave(wrap){
   if (["km-wrap", "iex-wrap", "sf-own", "ep-out", "sf-away"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
+  if (sfUnseen(wrap)) return;
   const ghost = wrap.cloneNode(true), top = wrap.querySelector(".sh-body").scrollTop, opened = sfOpened;
   ghost.querySelectorAll("[id]").forEach(x => x.removeAttribute("id"));
   ghost.classList.remove("ep-win", "ep-back", "ep-wait"); ghost.classList.add("sf-gone"); ghost.setAttribute("aria-hidden", "true");
@@ -562,7 +565,7 @@ function tuckUnder(m, under){
   const shut = m.close; m.close = v => { window.removeEventListener("resize", place); shut(v); };
 }
 // One window at a time: a window opened from another slides it down and then rises, and closing it brings the other one back up.
-// Small yes or no questions, a window that slides out from underneath and the picture editor's windows leave the one before where it is.
+// Only a window that slides out from underneath and the picture editor's windows leave the one before where it is.
 // There is one shade, held by the bottom window. Says whether a window has just been sent down.
 function sfStack(){
   const L = modals.filter(x => !x.el.classList.contains("km-wrap")).map(x => x.el), own = e => !e || e.classList.contains("sf-own");
@@ -570,8 +573,8 @@ function sfStack(){
   for (let i = L.length - 1; i >= 0; i--) {
     const el = L[i], c = el.classList;
     if (taken && !own(el)) { if (!c.contains("sf-away")) sent = true; c.add("sf-away"); c.remove("sf-after", "sf-return"); }
-    else if (c.contains("sf-away")) { c.remove("sf-away"); c.add("sf-return"); }
-    if (!["sf-own", "sf-pop", "m-tuck"].some(x => c.contains(x))) taken = true;
+    else if (c.contains("sf-away")) { c.remove("sf-away"); c.add("sf-return"); el._in = Date.now(); }
+    if (!["sf-own", "m-tuck"].some(x => c.contains(x))) taken = true;
   }
   L.forEach((el, i) => {
     el.classList.toggle("sf-over", i > 0 && !own(el));
@@ -617,13 +620,12 @@ function modal(o){
   if (o.over && o.ownSlide && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }
   try { const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur(); } catch (e) {}
   if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
-  if (o.pop) wrap.classList.add("sf-pop");
   if (o.drop) wrap.classList.add("km-wrap");   // set before the shading is worked out, a drop-down shades nothing
   $("layer").appendChild(wrap);
   modals.push(m);
   if (o.tuck && modals.length > 1) tuckUnder(m, modals[modals.length - 2].el);
   // it waits for the one before to get out of the way
-  if ((sfStack() || wrap.classList.contains("sf-swap")) && !wrap.classList.contains("sf-own")) wrap.classList.add("sf-after");
+  if ((sfStack() || wrap.classList.contains("sf-swap")) && !wrap.classList.contains("sf-own")) { wrap.classList.add("sf-after"); wrap._in = Date.now(); }
   sfFade(body);
   return m;
 }
@@ -637,7 +639,7 @@ function closeTopModal(){
   return true;
 }
 function confirmBox(title, text, okLabel, danger, sub){
-  return new Promise(res => modal({ title, sub, pop: true, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', cancelValue: false, onClose: v => res(!!v),
+  return new Promise(res => modal({ title, sub, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', cancelValue: false, onClose: v => res(!!v),
     actions: [{ label: "Cancel", value: false }, { label: okLabel || "OK", cls: danger ? "pri danger-pri" : "pri", value: true }] }));
 }
 function promptBox(title, label, value, okLabel, hint){

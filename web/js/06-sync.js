@@ -462,8 +462,9 @@ function syncDialog(btn){
       syncNow(true);
     } else if (k === "wipe") {
       if (!(await confirmBox("Delete the cloud copy?", "The synced data is removed from your Google Drive and sync is turned off here. What’s on this device stays.", "Delete", true))) return;
+      m.close(); toast("Deleting the cloud copy…");
       try { let f; while ((f = await DRIVE.find())) await DRIVE.remove(f.id); } catch (er) { toast("Couldn’t delete it. " + er.message); return; }
-      clearTimeout(syTimer); sySave({}); m.close(); toast("Cloud copy deleted");
+      clearTimeout(syTimer); sySave({}); toast("Cloud copy deleted");
     }
   });
   syNote();
