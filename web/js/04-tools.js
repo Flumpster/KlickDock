@@ -246,8 +246,10 @@ function pickLinks(links){
   return new Promise(res => {
     const have = new Set(db.links.map(l => normKey(l.url)));
     let h = '<div class="imp-top"><span class="muted" id="impCount"></span><button class="btn" id="impAll" type="button">None</button></div><div class="imp-list">';
-    links.forEach((l, i) => {
-      const dup = have.has(normKey(l.url));
+    // the ones already saved go to the bottom, out of the way of the ones to choose from
+    const rows = links.map((l, i) => ({ l, i, dup: have.has(normKey(l.url)) })).sort((a, b) => a.dup - b.dup);
+    const dups = rows.filter(r => r.dup).length;
+    rows.forEach(({ l, i, dup }) => {
       h += '<label class="imp-row' + (dup ? ' dup' : '') + '"><input type="checkbox" data-i="' + i + '"' + (dup ? '' : ' checked') + (dup ? ' disabled' : '') + '><span class="imp-t"><b>' + esc(l.title || domain(l.url)) + '</b><i>' + esc(domain(l.url)) + (dup ? ' (already saved)' : '') + '</i></span></label>';
     });
     h += '</div>';
@@ -255,7 +257,7 @@ function pickLinks(links){
     const m = modal({ title: "Choose links to import", wide: true, body: h, cancelValue: null, onClose: () => res(chosen),
       actions: [{ label: "Cancel", value: null }, { id: "impAdd", label: "Add", cls: "pri", fn: () => { chosen = boxes().filter(c => c.checked).map(c => links[+c.dataset.i]); if (!chosen.length) { chosen = null; toast("Nothing ticked"); return false; } } }] });
     const boxes = () => [...m.body.querySelectorAll('input[type=checkbox]:not(:disabled)')];
-    const upd = () => { const on = boxes().filter(c => c.checked).length; m.body.querySelector("#impCount").textContent = on + " of " + links.length + " ticked"; m.body.querySelector("#impAll").textContent = on ? "None" : "All"; m.foot.querySelector("#impAdd").disabled = !on; };
+    const upd = () => { const on = boxes().filter(c => c.checked).length; m.body.querySelector("#impCount").textContent = dups ? on + " ticked, " + dups + " already saved" : on + " of " + links.length + " ticked"; m.body.querySelector("#impAll").textContent = on ? "None" : "All"; m.foot.querySelector("#impAdd").disabled = !on; };
     m.body.addEventListener("change", upd);
     kdsGrip(m.body.querySelector(".imp-list"));
     m.body.querySelector("#impAll").onclick = () => { const on = boxes().some(c => c.checked); boxes().forEach(c => c.checked = !on); upd(); };
