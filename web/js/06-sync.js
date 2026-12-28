@@ -417,28 +417,28 @@ async function syDoTurnOn(){
       try { await decryptText(raw, p); return ""; } catch (e) { return "That password didn’t open it. Try again."; }
     });
     if (gone) { lost(gone); return; }
-  } else pass = await askPass("Choose a sync password", "Everything is locked with it before it leaves this device, so use at least 10 characters. Nobody can recover it if you forget it.", true, "Turn on sync");
+  } else pass = await askPass("Choose a sync password", "Your library goes in KlickDock’s own hidden folder in your Google Drive, locked with this password before it leaves this device. Use at least 10 characters. Nobody can recover it if you forget it.", true, "Turn on sync");
   if (!pass) return;
-  const old = syState();
+  const old = syState(), fresh = !old.on;
   // Android can bring this memory back after a reinstall beside an older library, which would then pass for newer edits.
   // The key that sealed the mark doesn't survive a reinstall, so a memory that came back that way is dropped.
   const ours = syPassOpen(old.mark) === SMARK;
   sySave({ on: true, pass: syPassSeal(pass), mark: syPassSeal(SMARK), base: ours && old.base && old.fid === (file && file.id) ? old.base : null, fid: file && file.id });
   syNote();
+  if (fresh) toast("Syncing…");
   await syncNow(true);
   if (!syState().err) toast("Sync is on");
+  else if (fresh) syncDialog();   // it shows what went wrong
 }
-function syncDialog(){
+// With sync off there is nothing to show, so it goes straight to Google and the password. The window is for sync that is on.
+function syncDialog(btn){
+  if (!syState().on) return syTurnOn(btn);
   const m = modal({ title: "Google Drive sync", body: '<div id="syBox"></div>', actions: [{ label: "Done", cls: "pri" }], onClose: () => { syNote = () => {}; } });
   const box = m.body.querySelector("#syBox");
   const item = (k, icon, title, sub, cls) => '<button class="mi tall' + (cls || "") + '" data-sy="' + k + '">' + icon + '<span class="mt"><b>' + title + '</b><i>' + sub + '</i></span></button>';
   syNote = () => {
     const st = syState();
-    if (!st.on) {
-      box.innerHTML = '<p class="muted" style="margin:6px 0 10px">Keeps your links, folders, private folder, passwords and settings the same on your devices. They go in KlickDock’s own hidden folder in your Google Drive, locked with a password only you know.</p>' +
-        '<div class="fld"><button class="btn pri" type="button" data-sy="on">Sign in with Google</button></div>';
-      return;
-    }
+    if (!st.on) return;
     box.innerHTML = '<p class="muted" style="margin:6px 0 0">' + (syRunning ? "Syncing…" : st.last ? "Last synced " + ago(st.last) + "." : "Not synced yet.") + '</p>' +
       (st.err && !syRunning ? '<p class="err" style="margin:8px 0 0">' + esc(st.err) + '</p>' : "") +
       (st.held && !st.split ? '<p class="muted" style="margin:8px 0 0">Your passwords will sync next time you open Passwords.</p>' : "") +
@@ -454,7 +454,7 @@ function syncDialog(){
     const k = b.dataset.sy;
     if (k === "on") syTurnOn(b);
     else if (k === "now") syncNow(true);
-    else if (k === "off") { clearTimeout(syTimer); const st = syState(); sySave({ base: st.base, fid: st.fid, mark: st.mark }); syNote(); }   // kept so turning it on again picks up where it was
+    else if (k === "off") { clearTimeout(syTimer); const st = syState(); sySave({ base: st.base, fid: st.fid, mark: st.mark }); m.close(); toast("Sync is off"); }   // kept so turning it on again picks up where it was
     else if (k === "vmine" || k === "vcloud") {
       if (!(await confirmBox("Passwords", k === "vmine" ? "Replace the passwords in the cloud with the ones on this device?" : "Replace the passwords on this device with the ones in the cloud?", "Replace", true))) return;
       const st = syState(); st.vforce = k === "vmine" ? "mine" : "cloud"; sySave(st);
@@ -463,7 +463,7 @@ function syncDialog(){
     } else if (k === "wipe") {
       if (!(await confirmBox("Delete the cloud copy?", "The synced data is removed from your Google Drive and sync is turned off here. What’s on this device stays.", "Delete", true))) return;
       try { let f; while ((f = await DRIVE.find())) await DRIVE.remove(f.id); } catch (er) { toast("Couldn’t delete it. " + er.message); return; }
-      clearTimeout(syTimer); sySave({}); syNote(); toast("Cloud copy deleted");
+      clearTimeout(syTimer); sySave({}); m.close(); toast("Cloud copy deleted");
     }
   });
   syNote();

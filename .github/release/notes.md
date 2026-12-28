@@ -1,9 +1,6 @@
-## What's new
+## Windows
+- Only one window shows at a time. Opening another slides the old one down before the new one comes up, and closing it brings the old one back
+- Yes or no questions still appear over the top
 
-### Sync
-- Joining sync no longer drops a link's picture or icon when one copy is missing it
-- An old link brought back after a reinstall now joins with its newer copy instead of showing twice
-- After a reinstall, sync starts fresh and ignores old details about the last sync
-
-### Passwords
-- A wrong sync or backup password now keeps the same window open and says so, instead of opening another one
+## Google Drive sync
+- With sync off, tapping Google Drive sync goes straight to Google sign-in and then your sync password, with no extra page in between

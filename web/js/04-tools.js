@@ -417,7 +417,7 @@ function backupDialog(){
     const b = e.target.closest("[data-b]"); if (!b) return;
     if (b.dataset.b === "kept") { if (restoreCopy(kept)) m.close(); }
     else if (b.dataset.b === "keptdel") { if (await confirmBox("Delete safety copy?", "The set aside copy with " + plural(keptN, "link") + " will be gone for good.", "Delete", true)) { keptWrite(""); m.close(); backupDialog(); } }
-    else if (b.dataset.b === "sync") syncDialog();
+    else if (b.dataset.b === "sync") syncDialog(b);
     else if (b.dataset.b === "save") backupChoice(false);
     else if (b.dataset.b === "cloud") backupChoice(true);
     else if (b.dataset.b === "html") { const n = await saveTextFile("KlickDock-bookmarks-" + stamp() + ".html", "text/html", exportHtml()); if (n) { toast("Bookmarks exported"); m.close(); } }

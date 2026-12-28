@@ -148,7 +148,7 @@ function settingsDialog(start){
     }
     else if (b.dataset.s === "pwexp") vaultExportAsk();
     else if (b.dataset.s === "pwdel") vaultDeleteAsk();
-    else if (b.dataset.s === "sync") syncDialog();
+    else if (b.dataset.s === "sync") syncDialog(b);
     else if (b.dataset.s === "wipe") {
       const pn = KD.privateCount();
       if (!(await confirmBox("Reset KlickDock?", "This puts the app back to how it was when you installed it: all " + plural(db.links.filter(l => !isPrivLink(l)).length, "link") + " and " + plural(db.folders.filter(f => f.id !== PRIV).length, "folder") + (pn ? ", the " + plural(pn, "private link") : "") + (vaultExists() ? ", the password vault" : "") + ", the browser tabs, Shield rules and every setting. The app will close. Make a backup first if you might want anything back.", "Reset everything", true))) return;
