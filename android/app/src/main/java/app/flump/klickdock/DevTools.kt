@@ -920,19 +920,37 @@ object DevTools {
         }
 
         if (bare(act)) {
-            val show = words("▼", 14, Color.WHITE)
+            // only the arrow and the cross are left, outlined and not filled, each exactly where it sits on the bar
+            val ink = if (dark) Color.WHITE else 0xFF1B202B.toInt()
+            val show = words("▼", 14, ink)
             show.gravity = Gravity.CENTER
-            show.background = shape(0xFF1B202B.toInt(), 10)
             show.contentDescription = "Show the bar"
-            show.tag = tag
-            show.elevation = px(16).toFloat()
-            show.outlineProvider = null
             show.setOnClickListener { setBare(act, holder, false) }
-            val at = FrameLayout.LayoutParams(px(38), px(38), Gravity.TOP or Gravity.END).also { it.setMargins(0, px(8), px(8), 0) }
+            val shut = words("✕", 18, ink)
+            shut.gravity = Gravity.CENTER
+            shut.contentDescription = "Real screen"
+            shut.setOnClickListener { listOpen = ""; specsOpen = false; setLayout(act, ""); restart(act) }
+            val edge = (ink and 0x00FFFFFF) or 0x40000000
+            show.background = shape(0, 10, edge)
+            shut.background = shape(0, 10, edge)
+            val pair = LinearLayout(act)
+            pair.orientation = if (flat) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            if (flat) {
+                pair.addView(show, LinearLayout.LayoutParams(px(44), px(38)).also { it.rightMargin = px(8) })
+                pair.addView(shut, LinearLayout.LayoutParams(px(44), px(38)))
+            } else {
+                pair.addView(shut, LinearLayout.LayoutParams(px(38), px(44)).also { it.bottomMargin = px(8) })
+                pair.addView(show, LinearLayout.LayoutParams(px(38), px(44)))
+            }
+            pair.tag = tag
+            pair.elevation = px(16).toFloat()
+            pair.outlineProvider = null
+            val at = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                .also { it.setMargins(0, px(if (flat) 13 else 16), px(if (flat) 14 else 13), 0) }
             val name = if (want == "phone") nameplate(act, holder, now, dark) else null
             holder.post {
                 (holder.childCount - 1 downTo 0).map { holder.getChildAt(it) }.filter { (it.tag as? String)?.startsWith("kd-rail") == true }.forEach { holder.removeView(it) }
-                holder.addView(show, at)
+                holder.addView(pair, at)
                 name?.let { holder.addView(it.first, it.second) }
             }
             return
