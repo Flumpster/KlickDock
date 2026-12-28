@@ -4,3 +4,6 @@
 
 ## Google Drive sync
 - With sync off, tapping Google Drive sync goes straight to Google sign-in and then your sync password, with no extra page in between
+
+## Reinstalling
+- Android no longer backs up KlickDock or brings an old copy back after a reinstall. Use Google Drive sync or a backup file to get your links back

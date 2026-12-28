@@ -159,7 +159,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private var otherCurrent: Tab? = null
     private var priv = false
     private val prefs = act.getSharedPreferences("browser", Context.MODE_PRIVATE)
-    // where you have been is kept in a file of its own, so Android's backup can leave it out
+    // where you have been is kept in a file of its own
     private val past = act.getSharedPreferences("history", Context.MODE_PRIVATE).also { to ->
         val old = listOf("history", "visited").filter { prefs.contains(it) }
         if (old.isNotEmpty()) {
