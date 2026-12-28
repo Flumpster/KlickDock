@@ -985,9 +985,12 @@ function initSwipeSel(){
   // marks just the links the finger passes over, the ones between two touch reports included
   const mark = () => {
     const d = dsel, b = bounds(), steps = Math.max(1, Math.ceil(Math.hypot(d.x - d.mx, d.y - d.my) / 16));
+    const strip = $("pinStrip"), r = strip && strip.getBoundingClientRect();
     let changed = false;
     for (let i = 1; i <= steps; i++) {
-      const x = d.mx + (d.x - d.mx) * i / steps, y = d.my + (d.y - d.my) * i / steps;
+      let x = d.mx + (d.x - d.mx) * i / steps; const y = d.my + (d.y - d.my) * i / steps;
+      // a finger past either end of the pinned row counts as on its last card there, so none slip by while the row scrolls
+      if (r && y >= r.top && y <= r.bottom) x = Math.min(r.right - 4, Math.max(r.left + 4, x));
       const under = document.elementFromPoint(x, Math.min(b.bottom - 2, Math.max(b.top + 2, y)));
       const el = under && under.closest(".tile[data-id], .card[data-id], .row[data-id]");
       if (!el || !c.contains(el) || sel.has(el.dataset.id) === d.on) continue;
