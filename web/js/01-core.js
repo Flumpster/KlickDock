@@ -481,7 +481,9 @@ async function shareTextFile(name, mime, text){
 }
 async function saveTextFile(name, mime, text){
   if (NATIVE) {
+    const back = await sfAside();
     const r = await ask("saveFile", [name, mime, text], null, 600000);
+    back();
     if (r && r.cancelled) return null;
     if (r && r.ok) return r.name || name;
     toast("Couldn’t save the file"); return null;
@@ -520,15 +522,23 @@ const modals = [];
 function kwIcon(t){
   const rules = [[/^(delete|wipe)/i,"trash"], [/^move/i,"moveto"], [/^“/,"link"], [/couldn|can.t|failed|not ready|discard|^reset/i,"alert"], [/password|vault|recovery|private|one more step/i,"lock"],
     [/^new (sub)?folder/i,"folderPlus"], [/folder/i,"folder"], [/tag/i,"tag"], [/^add a link/i,"plus"], [/^edit/i,"edit"], [/position/i,"edit"], [/settings/i,"gear"], [/about/i,"info"],
-    [/import/i,"upload"], [/^update \d/i,"refresh"], [/sync|cloud/i,"refresh"], [/restore|backup|download|install|update available|^$/i,"download"], [/updated|check links/i,"check"],
+    [/import/i,"upload"], [/^update \d/i,"refresh"], [/^send a backup/i,"upload"], [/sync|cloud/i,"refresh"], [/restore|backup|download|install|update available|^$/i,"download"], [/updated|check links/i,"check"],
     [/duplicates/i,"copy"], [/tabs/i,"tabs"], [/^open/i,"ext"]];
   const r = rules.find(x => x[0].test(t));
   return IC[r ? r[1] : "info"] || IC.info;
 }
 // A closed window leaves a copy behind that slides down. The window itself is gone at once, so nothing else has to wait for it.
 let sfOpened = 0, sfShutAt = -1;
+// Android's own box comes up over the page, so the window showing slides out of its way first, and back afterwards
+async function sfAside(){
+  const top = modals[modals.length - 1], el = top && top.el;
+  if (!el) return () => {};
+  el.classList.remove("ep-back"); el.classList.add("ep-wait");
+  await new Promise(ok => setTimeout(ok, 210));
+  return () => { el.classList.remove("ep-wait"); el.classList.add("ep-back"); el._in = Date.now(); };
+}
 // still waiting below the screen for the one before to go, so there is nothing to slide down
-function sfUnseen(wrap){ return Date.now() - (wrap._in || 0) < 180; }
+function sfUnseen(wrap){ return Date.now() - (wrap._in || 0) < 70; }
 function sfLeave(wrap){
   if (["km-wrap", "iex-wrap", "sf-own", "ep-out", "sf-away"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
   if (sfUnseen(wrap)) return;

@@ -893,32 +893,12 @@ class MainActivity : Activity() {
         askName(j)
     }
 
-    /** A box in the app's colours: edit the name, save straight to Downloads/KlickDock, or open Android's picker to choose another folder. */
+    /** A box like the app's other windows: edit the name, save straight to Downloads/KlickDock, or open Android's picker to choose another folder. */
     private fun askName(j: SaveJob) {
-        val ctx = android.view.ContextThemeWrapper(this, browser.dialogThemeRes)
-        val input = android.widget.EditText(ctx)
-        input.setText(j.name); input.setSingleLine(true)
-        input.post { input.requestFocus(); input.setSelection(0, j.name.substringBeforeLast('.', j.name).length) }
-        val box = FrameLayout(ctx)
-        val pad = (16 * resources.displayMetrics.density).toInt()
-        box.setPadding(pad, pad / 2, pad, 0)
-        browser.winField(input)
-        box.addView(input)
-        val direct = Build.VERSION.SDK_INT >= 29
-        var handled = false
-        val finish = { cancelled: Boolean -> if (!handled) { handled = true; saving = null; j.done(null, cancelled); nextSave() } }
-        val chosen = { input.text.toString().trim().ifEmpty { j.name }.replace(Regex("[\\/:*?\"<>|]"), "_") }
-        val b = AlertDialog.Builder(ctx).setTitle("Save file").setView(box)
-            .setPositiveButton(if (direct) "Save" else "Choose folder") { _, _ ->
-                handled = true; j.name = chosen()
-                if (direct) saveToDownloads(j) else pickFolder(j)
-            }
-            .setNegativeButton("Cancel") { _, _ -> finish(true) }
-            .setOnCancelListener { finish(true) }
-        if (direct) b.setNeutralButton("Choose folder…") { _, _ -> handled = true; j.name = chosen(); pickFolder(j) }
-        if (direct) b.setMessage("Saves to Downloads/KlickDock")
-        val d = b.create()
-        d.show(); browser.themeDialog(d)
+        val save: ((String) -> Unit)? = if (Build.VERSION.SDK_INT >= 29) ({ n: String -> j.name = n; saveToDownloads(j) }) else null
+        browser.saveBox(j.name, save,
+            onFolder = { n -> j.name = n; pickFolder(j) },
+            onCancel = { saving = null; j.done(null, true); nextSave() })
     }
 
     private fun pickFolder(j: SaveJob) {

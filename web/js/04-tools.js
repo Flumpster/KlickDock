@@ -224,11 +224,16 @@ function mergeImport(data, replace){
   return { added, skipped, undo };
 }
 function importDialog(){
-  const m = modal({ title: "Import bookmarks", body:
-    '<p class="muted" style="margin:6px 0 4px">Choose a KlickDock backup, a bookmarks file exported from Chrome, Firefox or Edge (.html), a JSON list, or a text file with one link per line.</p>' +
-    '<div class="fld"><button class="btn pri" id="impFile" type="button">' + IC.upload + 'Choose a file</button><input type="file" id="impIn" accept=".kdz,.json,.html,.htm,.txt,application/octet-stream,application/json,text/html,text/plain" hidden></div>' +
-    '<div class="fld"><label for="impPaste">Or paste links</label><textarea class="field" id="impPaste" placeholder="One link per line" spellcheck="false"></textarea><button class="btn" id="impGo" type="button">Add pasted links</button></div>',
-    actions: [{ label: "Close" }] });
+  const m = modal({ title: "Import or restore a file", body:
+    '<p class="muted" style="margin:6px 0 8px">Bring in a KlickDock backup, or links from another browser.</p>' +
+    '<div class="menu-list"><button class="mi tall" id="impFile" type="button">' + IC.upload + '<span class="mt"><b>Choose a file</b><i>A backup, bookmarks (.html), a JSON list or a text file with one link per line.</i></span></button></div>' +
+    '<input type="file" id="impIn" accept=".kdz,.json,.html,.htm,.txt,application/octet-stream,application/json,text/html,text/plain" hidden>' +
+    '<div class="fld"><label for="impPaste">Or paste links</label><textarea class="field" id="impPaste" placeholder="One link per line" spellcheck="false"></textarea></div>',
+    actions: [{ label: "Cancel" }, { label: "Add links", cls: "pri", fn: () => {
+      const t = m.body.querySelector("#impPaste").value;
+      if (!t.trim()) toast("Paste a link first"); else runImport(t, "pasted", m);
+      return false;
+    } }] });
   const inp = m.body.querySelector("#impIn");
   m.body.querySelector("#impFile").onclick = () => inp.click();
   inp.onchange = async () => {
@@ -236,7 +241,6 @@ function importDialog(){
     let text = ""; try { text = await f.text(); } catch (e) { toast("Couldn’t read that file"); return; }
     runImport(text, f.name, m);
   };
-  m.body.querySelector("#impGo").onclick = () => { const t = m.body.querySelector("#impPaste").value; if (!t.trim()) return; runImport(t, "pasted", m); };
 }
 function pickLinks(links){
   return new Promise(res => {

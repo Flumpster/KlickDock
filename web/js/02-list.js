@@ -382,7 +382,9 @@ function renderMain(){
   } else {
     const canPin = !query && (view.t === "all" || view.t === "folder" || view.t === "inbox");
     const pinned = canPin ? list.filter(l => l.pin) : [];
-    if (pinned.length || (reordering && canPin)) h += '<div class="sec-t">' + IC.pin + 'Pinned</div><div class="strip' + (db.settings.pinCards ? ' pcards' : '') + '" id="pinStrip">' + pinned.map(db.settings.pinCards ? cardHtml : tileHtml).join("") + '</div><div class="sec-t">' + IC.layers + (view.t === "all" ? "Everything" : "Everything else") + '</div>';
+    if (pinned.length || (reordering && canPin)) h += '<div class="sec-t">' + IC.pin + 'Pinned</div><div class="strip' + (db.settings.pinCards ? ' pcards' : '') + '" id="pinStrip">' + pinned.map(db.settings.pinCards ? cardHtml : tileHtml).join("") + '</div>' +
+      // no heading over nothing, though while reordering it stays as somewhere to drop a card to unpin it
+      (reordering || list.some(l => !l.pin) ? '<div class="sec-t">' + IC.layers + (view.t === "all" ? "Everything" : "Everything else") + '</div>' : "");
     const rest = (pinned.length || (reordering && canPin)) ? list.filter(l => !l.pin) : list;
     const part = rest.slice(0, shown);
     h += '<div id="items" class="' + (mode === "list" ? "rows" : mode === "grid" ? "grid-tiles" : "cards") + '">' + part.map(mode === "list" ? rowHtml : mode === "grid" ? tileHtml : cardHtml).join("") + '</div>';

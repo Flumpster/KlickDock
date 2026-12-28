@@ -5764,6 +5764,105 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         return x
     }
 
+    /** The Save file box, built like the app's other windows: at the bottom on a phone, in the middle on a wide screen.
+     *  It slides up and back down. [onSave] is null on phones that can only save through Android's own picker. */
+    fun saveBox(name: String, onSave: ((String) -> Unit)?, onFolder: (String) -> Unit, onCancel: () -> Unit) {
+        val ctx = ContextThemeWrapper(act, dialogThemeRes)
+        val dlg = android.app.Dialog(ctx, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar else android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
+        val wide = resources.configuration.screenWidthDp >= 720
+        val sheet = LinearLayout(ctx)
+        sheet.orientation = LinearLayout.VERTICAL
+        sheet.isClickable = true
+        sheet.isFocusableInTouchMode = true   // so the name box doesn't take the focus and raise the keyboard by itself
+        val r = dp(22).toFloat()
+        sheet.background = goldTop(barC, r, if (wide) r else 0f)
+        sheet.setPadding(dp(20), dp(20), dp(20), dp(18))
+        fun full(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(top) }
+
+        var shut = false
+        fun leave(then: () -> Unit) {
+            if (shut) return
+            shut = true
+            (act.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(sheet.windowToken, 0)
+            sheet.animate().translationY(resources.displayMetrics.heightPixels.toFloat()).setDuration(220)
+                .setInterpolator(android.view.animation.AccelerateInterpolator())
+                .withEndAction { try { dlg.dismiss() } catch (e: Exception) { }; then() }.start()
+        }
+
+        val head = LinearLayout(ctx)
+        head.gravity = Gravity.CENTER_VERTICAL
+        val pic = ImageView(ctx)
+        pic.setImageResource(R.drawable.ic_menu_download)
+        pic.setColorFilter(accent)
+        pic.setPadding(dp(11), dp(11), dp(11), dp(11))
+        pic.background = roundBg(tint(accent, 0x24), 12, tint(accent, 0x55))
+        head.addView(pic, LinearLayout.LayoutParams(dp(44), dp(44)).also { it.rightMargin = dp(14) })
+        head.addView(txt(ctx, "Save file", 19f, inkC, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(cross(ctx) { leave(onCancel) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        sheet.addView(head)
+
+        sheet.addView(txt(ctx, "Name", 13f, mutedC, true), full(18))
+        val input = EditText(ctx)
+        input.setText(name); input.setSingleLine(true); input.textSize = 15f
+        winField(input)
+        sheet.addView(input, full(6))
+        val chosen = { input.text.toString().trim().ifEmpty { name }.replace(Regex("[\\\\/:*?\"<>|]"), "_") }
+
+        if (onSave != null) {
+            sheet.addView(txt(ctx, "Saves to Downloads/KlickDock", 14f, mutedC), full(10))
+            val row = LinearLayout(ctx)
+            row.setPadding(dp(8), dp(10), dp(8), dp(10))
+            row.background = ripple(Color.TRANSPARENT)
+            val ic = ImageView(ctx)
+            ic.setImageResource(R.drawable.ic_folder)
+            ic.setColorFilter(mutedC)
+            row.addView(ic, LinearLayout.LayoutParams(dp(20), dp(20)).also { it.rightMargin = dp(12); it.topMargin = dp(2) })
+            val words = LinearLayout(ctx); words.orientation = LinearLayout.VERTICAL
+            words.addView(txt(ctx, "Choose another folder", 15f, inkC, true))
+            words.addView(txt(ctx, "Pick where this file goes.", 13f, mutedC))
+            row.addView(words)
+            row.setOnClickListener { val n = chosen(); leave { onFolder(n) } }
+            sheet.addView(row, full(6))
+        }
+
+        val foot = LinearLayout(ctx)
+        foot.gravity = Gravity.END
+        fun button(label: String, main: Boolean, tap: () -> Unit) {
+            val b = txt(ctx, label, 15f, if (main) onAccent else inkC, true)
+            b.gravity = Gravity.CENTER
+            b.minWidth = dp(110)
+            b.setPadding(dp(18), 0, dp(18), 0)
+            b.background = if (main) roundBg(accent, 12) else roundBg(cardC, 12, lineSoft())
+            b.foreground = ripple(Color.TRANSPARENT)
+            b.setOnClickListener { tap() }
+            foot.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).also { it.leftMargin = dp(10) })
+        }
+        button("Cancel", false) { leave(onCancel) }
+        button(if (onSave != null) "Save" else "Choose folder", true) { val n = chosen(); leave { if (onSave != null) onSave(n) else onFolder(n) } }
+        sheet.addView(foot, full(16))
+
+        val frame = FrameLayout(ctx)
+        frame.setBackgroundColor(0x8C000000.toInt())
+        if (wide) frame.setPadding(dp(20), dp(20), dp(20), dp(20))
+        frame.setOnClickListener { leave(onCancel) }
+        val width = if (wide) dp(520) else ViewGroup.LayoutParams.MATCH_PARENT
+        frame.addView(sheet, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT,
+            if (wide) Gravity.CENTER else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        dlg.setContentView(frame)
+        // Back closes it the same way as the cross
+        dlg.setOnKeyListener { _, key, ev -> if (key == android.view.KeyEvent.KEYCODE_BACK) { if (ev.action == android.view.KeyEvent.ACTION_UP) leave(onCancel); true } else false }
+        dlg.window?.let {
+            it.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            it.setWindowAnimations(0)
+            it.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+        }
+        sheet.translationY = resources.displayMetrics.heightPixels.toFloat()
+        dlg.show()
+        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        sheet.post { sheet.animate().translationY(0f).setDuration(300).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start() }
+    }
+
     private fun sheet(ctx: Context, title: String, sub: String, body: View, primary: String?, tall: Boolean = false, narrow: Boolean = false, head: View? = null, dock: Boolean = false, onPrimary: (android.app.Dialog) -> Unit = {}): android.app.Dialog {
         val dlg = android.app.Dialog(ctx, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar else android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
         val root = LinearLayout(ctx)
