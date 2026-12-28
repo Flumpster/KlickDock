@@ -1,7 +1,9 @@
 ## What's new
 
-### Library
-- Check this link no longer marks a page Dead when it is still there, such as an ended shop listing that shows its full details
+### Sync
+- Joining sync no longer drops a link's picture or icon when one copy is missing it
+- An old link brought back after a reinstall now joins with its newer copy instead of showing twice
+- After a reinstall, sync starts fresh and ignores old details about the last sync
 
-### Browser
-- Opening a page like that now takes its Dead mark off
+### Passwords
+- A wrong sync or backup password now keeps the same window open and says so, instead of opening another one

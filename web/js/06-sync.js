@@ -3,7 +3,7 @@
 // One file in the app's own hidden Drive folder, locked with the sync password before it leaves the device (the same format as an encrypted
 // backup, so Import can open it too). Each sync compares this device and the cloud copy with what they looked like last time (only short
 // fingerprints of that are kept), so a change or a delete on one device reaches the other without one side overwriting the other.
-const SKEY = "kdsync", SFILE = "klickdock-sync.json";
+const SKEY = "kdsync", SFILE = "klickdock-sync.json", SMARK = "same-install";
 // settings that belong to one device only
 const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone"];
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }
@@ -86,6 +86,17 @@ function syCarry(to, from, wins){
   to.pin = !!(to.pin || from.pin); to.later = !!(to.later || from.later);
   to.n = Math.max(to.n || 0, from.n || 0); to.opened = Math.max(to.opened || 0, from.opened || 0);
 }
+// With nothing remembered about a link from an earlier sync, there is no telling a removed picture from one that never got here,
+// so a copy without a picture or icon never takes away the other's. One removed on purpose (noimg) stays removed.
+function syFill(out, mine, theirs, base){
+  const L = new Map(mine.map(x => [x.id, x])), R = new Map(theirs.map(x => [x.id, x]));
+  out.forEach(l => {
+    const a = L.get(l.id), b = R.get(l.id);
+    if (!a || !b || (base && base[l.id] !== undefined)) return;
+    (l.noimg ? ["ico", "icon", "cv"] : ["pic", "img", "ico", "icon", "cv"]).forEach(k => { l[k] = l[k] || a[k] || b[k]; });
+  });
+  return out;
+}
 // The same folder or link added separately on two devices would show twice, so they become one.
 function syDedupe(folders, links, base, mine, theirs, lossless){
   const old = (kind, id) => !!(base && base[kind] && base[kind][id] !== undefined);
@@ -100,9 +111,9 @@ function syDedupe(folders, links, base, mine, theirs, lossless){
     }).map(f => swap.has(f.parent) ? Object.assign({}, f, { parent: swap.get(f.parent) }) : f);
   }
   const to = id => { let i = id, n = 0; while (swap.has(i) && n++ < 20) i = swap.get(i); return i; };
-  // Only the same address added separately on the two sides is one link: one copy known only here and one known only in the cloud.
-  // Two copies saved on the same device were meant to be two.
-  const side = l => old("links", l.id) || !mine || !theirs ? "" : mine.has(l.id) ? (theirs.has(l.id) ? "" : "here") : "there";
+  // The same address under one copy found only here and one found only in the cloud is one link, however old either is
+  // (a library Android brought back after a reinstall is full of old ones). Two copies held on the same side stay two.
+  const side = l => !mine || !theirs ? "" : mine.has(l.id) ? (theirs.has(l.id) ? "" : "here") : "there";
   const waiting = new Map();
   links.forEach(l => { if (side(l) !== "here") return; const k = normKey(l.url); if (!waiting.has(k)) waiting.set(k, []); waiting.get(k).push(l); });
   const gone = new Set(), same = new Set();
@@ -297,6 +308,7 @@ async function syRun(manual, again){
     const folders = syMerge(mine.folders, clean.folders, base && base.folders, syHash, base && base.forder);
     // links are copied so that tidying them up can't touch the library before it is applied
     const links = syMerge(mine.links, clean.links, base && base.links, syLinkSig, base && base.order, base && base.own).map(l => Object.assign({}, l));
+    syFill(links, mine.links, clean.links, base && base.links);
     links.forEach(l => { const a = mine.links.find(x => x.id === l.id), b = clean.links.find(x => x.id === l.id); if (a && b) { l.n = Math.max(a.n, b.n); l.opened = Math.max(a.opened, b.opened); } });
     const d = syDedupe(folders, links, base, new Set(mine.links.map(l => l.id)), new Set(clean.links.map(l => l.id)));
     // joining for the first time, this device's order stays and only what is new goes after it
@@ -316,7 +328,7 @@ async function syRun(manual, again){
     // the same private link saved separately on both becomes one too
     let priv = theirPriv;
     if (mine.priv) {
-      const both = syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig, null, base && base.pown).map(l => Object.assign({}, l));
+      const both = syFill(syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig, null, base && base.pown).map(l => Object.assign({}, l)), mine.priv, theirPriv, base && base.priv);
       priv = syDedupe([], both, base && { links: base.priv }, new Set(mine.priv.map(l => l.id)), new Set(theirPriv.map(l => l.id)), true).links;
       if (!base) {
         const at = new Map(mine.priv.map((l, i) => [normKey(l.url), i]));
@@ -398,17 +410,20 @@ async function syDoTurnOn(){
     // the cloud copy comes down while the password is being typed
     fetched = DRIVE.get(file.id).then(JSON.parse);
     fetched.catch(() => {});
-    for (let tries = 0; ; tries++) {
-      pass = await askPass("Open your synced data", tries ? "That password didn’t open it. Try again." : "There’s already a copy in your Google Drive. Type its sync password to bring it to this device.", false, "Turn on sync");
-      if (!pass) return;
+    let gone = null;
+    pass = await askPass("Open your synced data", "There’s already a copy in your Google Drive. Type its sync password to bring it to this device.", false, "Turn on sync", async p => {
       let raw;
-      try { raw = await fetched; } catch (e) { lost(e); return; }
-      try { await decryptText(raw, pass); break; } catch (e) {}
-    }
+      try { raw = await fetched; } catch (e) { gone = e; return ""; }
+      try { await decryptText(raw, p); return ""; } catch (e) { return "That password didn’t open it. Try again."; }
+    });
+    if (gone) { lost(gone); return; }
   } else pass = await askPass("Choose a sync password", "Everything is locked with it before it leaves this device, so use at least 10 characters. Nobody can recover it if you forget it.", true, "Turn on sync");
   if (!pass) return;
   const old = syState();
-  sySave({ on: true, pass: syPassSeal(pass), base: old.base && old.fid === (file && file.id) ? old.base : null, fid: file && file.id });
+  // Android can bring this memory back after a reinstall beside an older library, which would then pass for newer edits.
+  // The key that sealed the mark doesn't survive a reinstall, so a memory that came back that way is dropped.
+  const ours = syPassOpen(old.mark) === SMARK;
+  sySave({ on: true, pass: syPassSeal(pass), mark: syPassSeal(SMARK), base: ours && old.base && old.fid === (file && file.id) ? old.base : null, fid: file && file.id });
   syNote();
   await syncNow(true);
   if (!syState().err) toast("Sync is on");
@@ -439,7 +454,7 @@ function syncDialog(){
     const k = b.dataset.sy;
     if (k === "on") syTurnOn(b);
     else if (k === "now") syncNow(true);
-    else if (k === "off") { clearTimeout(syTimer); const st = syState(); sySave({ base: st.base, fid: st.fid }); syNote(); }   // kept so turning it on again picks up where it was
+    else if (k === "off") { clearTimeout(syTimer); const st = syState(); sySave({ base: st.base, fid: st.fid, mark: st.mark }); syNote(); }   // kept so turning it on again picks up where it was
     else if (k === "vmine" || k === "vcloud") {
       if (!(await confirmBox("Passwords", k === "vmine" ? "Replace the passwords in the cloud with the ones on this device?" : "Replace the passwords on this device with the ones in the cloud?", "Replace", true))) return;
       const st = syState(); st.vforce = k === "vmine" ? "mine" : "cloud"; sySave(st);

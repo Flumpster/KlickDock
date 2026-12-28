@@ -72,19 +72,28 @@ function pwEyes(root){ root.querySelectorAll(".pw-eye").forEach(b => b.onclick =
 // A mistake under a password box. When the two don't match it is also said in a toast, since the line can sit below the keyboard.
 function pwError(el, msg){ el.textContent = msg; el.hidden = false; if (/match/.test(msg)) toast(msg); }
 // A box asking for the passphrase. With again = true it asks twice and holds the new one to pwWeak.
-function askPass(title, text, again, okLabel){
+// check says what is wrong with what was typed, or nothing. The box stays up until it is right, so it is never shut and opened again.
+function askPass(title, text, again, okLabel, check){
   return new Promise(res => {
-    let val = null;
+    let val = null, busy = false;
     const m = modal({ title, cancelValue: null, onClose: () => res(val), body:
       '<p class="muted" style="margin:6px 0 10px">' + esc(text) + '</p>' +
       '<div class="fld"><label for="pwA">Passphrase</label>' + pwField("pwA") + '</div>' +
       (again ? '<div class="fld"><label for="pwB">Type it again</label>' + pwField("pwB") + '</div>' : "") +
       '<span class="err" id="pwErr" hidden></span>',
-      actions: [{ label: "Cancel", value: null }, { label: okLabel || (again ? "Save backup" : "Open backup"), cls: "pri", fn: mm => {
+      actions: [{ label: "Cancel", value: null }, { label: okLabel || (again ? "Save backup" : "Open backup"), cls: "pri", fn: (mm, btn) => {
+        if (busy) return false;
         const a = mm.body.querySelector("#pwA").value, b = again ? mm.body.querySelector("#pwB").value : a, er = mm.body.querySelector("#pwErr");
         const bad = !a ? "Type a passphrase." : (again && pwWeak(a)) || (a !== b ? "The two don’t match." : "");
         if (bad) { pwError(er, bad); return false; }
-        val = a;
+        if (!check) { val = a; return; }
+        busy = btn.disabled = true; er.hidden = true;
+        return check(a).then(msg => {
+          busy = btn.disabled = false;
+          if (mm.closed) return false;
+          if (msg) { mm.body.querySelector("#pwA").value = ""; pwError(er, msg); return false; }
+          val = a;
+        });
       } }] });
     pwEyes(m.body);
   });
@@ -282,11 +291,10 @@ async function runImport(text, name, m){
       let env = null; try { env = JSON.parse(t0); } catch (e) {}
       if (env && env.enc) {
         let plain = null;
-        for (let tries = 0; !plain; tries++) {
-          const pw = await askPass("Open this backup", tries ? "That passphrase didn’t open it. Try again." : "Type the passphrase this backup was made with.", false);
-          if (!pw) return;
-          try { plain = await decryptText(env, pw); } catch (e) { plain = null; }
-        }
+        const pw = await askPass("Open this backup", "Type the passphrase this backup was made with.", false, "", async p => {
+          try { plain = await decryptText(env, p); return ""; } catch (e) { return "That passphrase didn’t open it. Try again."; }
+        });
+        if (!pw) return;
         text = plain;
       }
     }
