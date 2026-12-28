@@ -2637,7 +2637,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(0, dp(4), 0, dp(4))
         hits.forEachIndexed { i, h ->
-            if (i > 0) col.addView(View(context).also { it.setBackgroundColor(lineC); it.alpha = 0.35f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).also { it.leftMargin = dp(60) })
+            if (i > 0) col.addView(View(context).also { it.setBackgroundColor(ctlC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).also { it.leftMargin = dp(60) })
             val host = hostOf(h.url)
             val row = LinearLayout(context)
             row.orientation = LinearLayout.HORIZONTAL
@@ -2684,7 +2684,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         // like Chrome, the last row searches for what is typed
-        col.addView(View(context).also { it.setBackgroundColor(lineC); it.alpha = 0.35f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).also { it.leftMargin = dp(60) })
+        col.addView(View(context).also { it.setBackgroundColor(ctlC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).also { it.leftMargin = dp(60) })
         val sr = LinearLayout(context)
         sr.orientation = LinearLayout.HORIZONTAL; sr.gravity = Gravity.CENTER_VERTICAL
         sr.setPadding(dp(12), dp(8), dp(16), dp(8)); sr.background = softRipple()
@@ -3133,7 +3133,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         head.addView(undo)
         col.addView(head)
         fun option(ic: Int, label: String, run: () -> Unit) {
-            col.addView(View(context).also { it.setBackgroundColor(lineC); it.alpha = 0.5f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+            col.addView(View(context).also { it.setBackgroundColor(ctlC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
             val r = LinearLayout(context)
             r.orientation = LinearLayout.HORIZONTAL; r.gravity = Gravity.CENTER_VERTICAL; r.setPadding(dp(14), 0, dp(10), 0)
             r.background = ripple(Color.TRANSPARENT)
@@ -3146,7 +3146,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         option(R.drawable.ic_eye, "Show original") { stopTranslate(t) }
         option(R.drawable.ic_globe, "Translate to another language") { translateLanguages(t, cur) }
         val frame = FrameLayout(context)
-        frame.background = GradientDrawable().also { it.cornerRadius = dp(18).toFloat(); it.setColor(sheetC); it.setStroke(dp(1), lineC) }
+        frame.background = GradientDrawable().also { it.cornerRadius = dp(18).toFloat(); it.setColor(sheetC); it.setStroke(dp(1), ctlC) }
         frame.clipToOutline = true; frame.elevation = dp(10).toFloat()
         frame.addView(col)
         val sw = rightEdge()
@@ -3902,7 +3902,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val scroll = android.widget.ScrollView(context)
         scroll.addView(col)
         val frame = FrameLayout(context)
-        frame.background = GradientDrawable().also { g -> g.cornerRadius = dp(18).toFloat(); g.setColor(sheetC); g.setStroke(dp(1), lineC) }
+        frame.background = GradientDrawable().also { g -> g.cornerRadius = dp(18).toFloat(); g.setColor(sheetC); g.setStroke(dp(1), ctlC) }
         frame.clipToOutline = true
         frame.addView(scroll)
         val clear = accent and 0x00FFFFFF
@@ -4020,7 +4020,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (boxed && it0.brief != null) {
                 val line = tileRow ?: LinearLayout(context).also { l ->
                     // two rows of buttons sit together, with no line between them
-                    if (col.childCount > 0 && !tilesLast) col.addView(View(context).also { v -> v.setBackgroundColor(lineC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { lp -> lp.setMargins(dp(8), dp(4), dp(8), dp(4)) })
+                    if (col.childCount > 0 && !tilesLast) col.addView(View(context).also { v -> v.setBackgroundColor(ctlC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { lp -> lp.setMargins(dp(8), dp(4), dp(8), dp(4)) })
                     l.orientation = LinearLayout.HORIZONTAL
                     col.addView(l, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                     tileRow = l
@@ -4160,7 +4160,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             else {
                 if (newGroup) {
                     newGroup = false
-                    if (boxRows.isNotEmpty() || tilesLast) col.addView(View(context).also { it.setBackgroundColor(lineC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(8), dp(4), dp(8), dp(4)) })
+                    if (boxRows.isNotEmpty() || tilesLast) col.addView(View(context).also { it.setBackgroundColor(ctlC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(8), dp(4), dp(8), dp(4)) })
                     if (large && groupName.isNotEmpty() && items.none { x -> x.brief != null }) {   // no headings under the icon buttons
                         val h = android.widget.TextView(context)
                         h.text = groupName.uppercase()
@@ -4184,7 +4184,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val bg = GradientDrawable()
         bg.cornerRadius = dp(if (boxed) 18 else 14).toFloat()
         bg.setColor(sheetC)
-        bg.setStroke(dp(1), lineC)
+        bg.setStroke(dp(1), ctlC)
         frame.background = bg
         frame.clipToOutline = true
         frame.elevation = dp(8).toFloat()
@@ -4290,7 +4290,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         box.orientation = LinearLayout.HORIZONTAL
         box.gravity = Gravity.CENTER_VERTICAL
         box.setPadding(dp(14), dp(8), dp(10), dp(8))
-        val bg = GradientDrawable(); bg.cornerRadius = dp(32).toFloat(); bg.setColor(chipC); bg.setStroke(dp(1), lineC)
+        val bg = GradientDrawable(); bg.cornerRadius = dp(32).toFloat(); bg.setColor(chipC); bg.setStroke(dp(1), ctlC)
         box.background = bg
         box.elevation = dp(8).toFloat()
         val tick = android.widget.TextView(context)
@@ -4301,7 +4301,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val tv = android.widget.TextView(context)
         tv.text = msg; tv.setTextColor(inkC); tv.textSize = 14.5f
         box.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val div = View(context); div.setBackgroundColor(lineC)
+        val div = View(context); div.setBackgroundColor(ctlC)
         box.addView(div, LinearLayout.LayoutParams(dp(1), dp(22)).also { it.setMargins(dp(12), 0, dp(6), 0) })
         var progress = 1f
         val ringView = object : View(context) {
@@ -5273,13 +5273,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     fun themeDialog(d: AlertDialog) {
         placeLow(d.window, barC)
         slideIn(d.window)
-        // the same round buttons as the app's own windows
+        // the same buttons as the app's own windows
         listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach { which ->
             val b = d.getButton(which) ?: return@forEach
             val main = which == AlertDialog.BUTTON_POSITIVE
             b.isAllCaps = false
-            b.setTextColor(if (main) onAccent else accentInk)
-            b.background = if (main) roundBg(accent, 22, accent) else roundBg(barC, 22, tint(accent, 0x8C))
+            b.setTextColor(if (main) onAccent else inkC)
+            b.background = if (main) roundBg(accent, 12, accent) else roundBg(cardC, 12, lineCtl())
             b.setPadding(dp(18), 0, dp(18), 0)
             (b.layoutParams as? ViewGroup.MarginLayoutParams)?.let { it.leftMargin = dp(8); b.layoutParams = it }
         }
@@ -5303,7 +5303,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun tint(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a shl 24)
     private val fieldC: Int get() = if (priv) (if (light) 0xFFF3EEFB.toInt() else 0xFF211A36.toInt()) else if (light) 0xFFF4F0E6.toInt() else 0xFF11141A.toInt()
     private fun roundBg(fill: Int, r: Int, stroke: Int = 0): GradientDrawable = GradientDrawable().also { it.cornerRadius = dp(r).toFloat(); it.setColor(fill); if (stroke != 0) it.setStroke(dp(1), stroke) }
-    private fun lineSoft(): Int = if (light) tint(lineC, 0x88) else if (priv) 0xFF4E4075.toInt() else 0xFF353B48.toInt()   // round the cards in a window
+    private fun lineSoft(): Int = if (light) tint(lineC, 0x88) else edgeC   // round the cards in a window
     /** Round buttons, chips, fields and switches, which keep the address bar's brighter outline in the dark. */
     private val ctlC: Int get() = if (light) lineC else edgeC
     private fun lineCtl(): Int = if (light) tint(lineC, 0x88) else edgeC
@@ -5402,7 +5402,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         }
     }
 
-    private fun divider(ctx: Context): View { val v = View(ctx); v.setBackgroundColor(tint(lineC, 0x66)); return v }
+    private fun divider(ctx: Context): View { val v = View(ctx); v.setBackgroundColor(if (light) tint(lineC, 0x66) else edgeC); return v }
 
     /** The accent colour for small text and outlines. In the light theme it is a deeper shade so it can be read on white. */
     /** Text and marks that sit on a filled accent colour: white on the violet of the private light look, near black on the others. */
@@ -5414,13 +5414,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         v.text = label; v.textSize = if (small) 13.5f else 15f; v.gravity = Gravity.CENTER
         v.setTypeface(null, android.graphics.Typeface.BOLD)
         if (small) v.setPadding(dp(14), dp(8), dp(14), dp(8)) else v.setPadding(dp(18), dp(10), dp(18), dp(10))
-        v.background = GradientDrawable().also {
-            it.cornerRadius = dp(22).toFloat()
-            if (filled) it.setColor(accent) else { it.setColor(Color.TRANSPARENT); it.setStroke(dp(1), tint(accent, 0x8C)) }
-        }
-        v.setTextColor(if (filled) onAccent else accentInk)
+        // the same shape and colours as the buttons in the library's windows
+        val r = if (small) 10 else 12
+        v.background = if (filled) roundBg(accent, r) else roundBg(cardC, r, lineCtl())
+        v.setTextColor(if (filled) onAccent else inkC)
         v.setOnClickListener { onClick() }
-        fx(v, 22)
+        fx(v, r)
         return v
     }
 
@@ -5947,7 +5946,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (primary != null && primary != "Copy") {
             val shut = pill(ctx, "Cancel", false) { dlg.dismiss() }
             // filled with the window colour, so the fading list doesn't show through it
-            if (long) shut.background = roundBg(sheetC, 22, tint(accent, 0x8C))
+            if (long) shut.background = roundBg(cardC, 12, lineCtl())
             row.addView(shut)
         }
         if (primary != null) row.addView(pill(ctx, primary, true) { onPrimary(dlg) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
@@ -7282,7 +7281,7 @@ else setv(ae,c);
         val sc = android.widget.ScrollView(ctx)
         sc.isVerticalScrollBarEnabled = false
         sc.addView(col)
-        sc.background = roundBg(sheetC, 16, lineC)
+        sc.background = roundBg(sheetC, 16, ctlC)
         sc.clipToOutline = true
         sc.elevation = dp(8).toFloat()
         hideAf()

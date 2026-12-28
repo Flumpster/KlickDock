@@ -38,7 +38,7 @@ class VoiceBox(private val act: Activity, private val light: Boolean, private va
     private var finished = false
 
     private val card = if (light) 0xFFFFFFFF.toInt() else 0xFF171A21.toInt()
-    private val line = if (light) 0xFFD8D2C4.toInt() else 0xFF2A2F3A.toInt()
+    private val line = if (light) 0xFFD8D2C4.toInt() else 0xFF495061.toInt()
     private val ink = if (light) 0xFF181A20.toInt() else 0xFFEEF1F6.toInt()
     private val muted = if (light) 0xFF5F6676.toInt() else 0xFF98A1B3.toInt()
 
