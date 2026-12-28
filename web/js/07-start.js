@@ -132,7 +132,7 @@ function boot(){
   bindTabsBtn();
   window.__tabs(tabsN);
   $("fab").innerHTML = IC.plus + '<span>Add link</span>';
-  applyTheme(); pushEngine(); pushHues(); nat("setLock", lockSpec());
+  applyTheme(); pushEngine(); pushHues(); nat("setLock", lockSpec()); nat("setPhoneUnlock", !db.settings.vaultPhoneOff);
   bindList();
   checkSafety();
   // the very first start has the welcome slides, so it plays the launch sound on its own without the animation

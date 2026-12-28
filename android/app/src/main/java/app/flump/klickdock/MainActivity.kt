@@ -563,6 +563,7 @@ class MainActivity : Activity() {
                 if (navHidden) f = f or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
             }
             window.decorView.systemUiVisibility = f
+            underNav()
             if (Build.VERSION.SDK_INT >= 28) {
                 val lp = window.attributes
                 lp.layoutInDisplayCutoutMode = if (hide) android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
@@ -590,7 +591,7 @@ class MainActivity : Activity() {
         getSharedPreferences("kd_native", 0).edit().putBoolean("dark", isDark).apply()
         val c = barColour()
         window.statusBarColor = statusOverride ?: c
-        window.navigationBarColor = previewNav ?: navOverride ?: c
+        paintNav()
         var flags = window.decorView.systemUiVisibility
         flags = if (!dark) flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
         if (Build.VERSION.SDK_INT >= 26) {
@@ -612,7 +613,7 @@ class MainActivity : Activity() {
         privBars = on
         val c = barColour()
         window.statusBarColor = statusOverride ?: c
-        window.navigationBarColor = previewNav ?: navOverride ?: c
+        paintNav()
         paintBehind(c)
         web.setBackgroundColor(c)
     }
@@ -633,7 +634,27 @@ class MainActivity : Activity() {
     fun setNavBar(c: Int?) {
         if (navOverride == c) return
         navOverride = c
-        window.navigationBarColor = previewNav ?: c ?: barColour()
+        paintNav()
+    }
+
+    private var pageUnder = false
+    /** In full screen with gesture navigation the bottom bar stays, so Back keeps working with one swipe. A web page runs
+     *  underneath it to the edge of the screen, with only the thin gesture line over it. */
+    @Suppress("DEPRECATION")
+    fun underNav() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val on = topHidden && !navHidden && gestureNav() && ::browser.isInitialized && browser.isOpen && !(browser.devMode && DevTools.fakeScreen(this))
+        if (on == pageUnder && !on) return
+        pageUnder = on
+        val f = window.decorView.systemUiVisibility
+        if (on) window.decorView.systemUiVisibility = f or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        else if (!navHidden) window.decorView.systemUiVisibility = f and View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION.inv()
+        window.isNavigationBarContrastEnforced = !on
+        paintNav()
+    }
+
+    private fun paintNav() {
+        window.navigationBarColor = if (pageUnder) android.graphics.Color.TRANSPARENT else previewNav ?: navOverride ?: barColour()
     }
 
     private var previewNav: Int? = null
@@ -641,7 +662,7 @@ class MainActivity : Activity() {
     fun setPreviewNav(c: Int?) {
         if (previewNav == c) return
         previewNav = c
-        window.navigationBarColor = c ?: navOverride ?: barColour()
+        paintNav()
     }
 
     // ---------- back, pause, resume ----------
@@ -780,19 +801,37 @@ class MainActivity : Activity() {
 
     private fun needsUnlock(): Boolean = lockPolicy == "always" || unlockedAt == 0L
 
-    /** Runs ok() at once when the lock isn't due or the device has no screen lock, otherwise asks for the fingerprint, face or PIN first. */
+    /** Set by the page: whether face, fingerprint or PIN may stand in for the KlickDock password. Kept here for before the page is up. */
+    private var phoneUnlock: Boolean
+        get() = getPreferences(Context.MODE_PRIVATE).getBoolean("phoneunlock", true)
+        set(on) { getPreferences(Context.MODE_PRIVATE).edit().putBoolean("phoneunlock", on).apply() }
+
+    /**
+     * Runs ok() at once when the lock isn't due. Otherwise asks for the fingerprint, face or PIN, or for the KlickDock password
+     * when there is one and the device lock is switched off, missing or cancelled.
+     */
     fun requireUnlock(ok: () -> Unit, no: () -> Unit = {}) {
         if (!needsUnlock()) { ok(); return }
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-        if (km == null || !km.isDeviceSecure) {
+        val secure = km != null && km.isDeviceSecure
+        val hasPw = Vault.exists(this)
+        if (hasPw && (!phoneUnlock || !secure)) { askPassword(ok, no); return }
+        if (km == null || !secure) {
             toast("Set a screen lock on your device to lock the private areas")
             unlockedAt = System.currentTimeMillis(); ok(); return
         }
         @Suppress("DEPRECATION")
         val i = km.createConfirmDeviceCredentialIntent("KlickDock", "Unlock the private areas")
         if (i == null) { unlockedAt = System.currentTimeMillis(); ok(); return }
-        lockOk = ok; lockNo = no; unlocking = true
+        lockOk = ok; lockNo = if (hasPw) ({ askPassword(ok, no) }) else no; unlocking = true
         try { startActivityForResult(i, reqLock) } catch (e: Exception) { unlocking = false; lockOk = null; lockNo = null; no() }
+    }
+
+    /** The KlickDock password, typed into the browser's own window when the browser is up, otherwise into the page's. */
+    private fun askPassword(ok: () -> Unit, no: () -> Unit) {
+        val id = "w" + System.nanoTime()
+        Vault.wait(id) { right -> if (right) { unlockedAt = System.currentTimeMillis(); ok() } else no() }
+        if (browser.isOpen) browser.askPrivatePassword(id) else js("window.KD&&KD.askPw(" + JSONObject.quote(id) + ")")
     }
 
     /** Always asks for the phone's lock, even when it was confirmed a minute ago. The vault's Keystore key needs a fresh confirmation. */
@@ -1317,6 +1356,9 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun setSecure(on: Boolean) { this@MainActivity.setSecure(on) }
+
+        @JavascriptInterface
+        fun setPhoneUnlock(on: Boolean) { phoneUnlock = on }
 
         /** Asks for the fingerprint, face or PIN. Answers {"ok":true} or {"cancelled":true}. */
         @JavascriptInterface

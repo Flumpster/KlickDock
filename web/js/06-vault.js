@@ -98,7 +98,7 @@ function vaultWrite(env){
 function vaultSave(){
   VAULT.busy = VAULT.busy.then(async () => {
     if (!VAULT.open) return;
-    const env = Object.assign({}, VAULT.env, { data: await vEnc(VAULT.key, JSON.stringify(VAULT.data)) });
+    const env = Object.assign({}, VAULT.env, { data: await vEnc(VAULT.key, JSON.stringify(VAULT.data)), empty: !!VAULT.env.empty && !VAULT.data.items.length && !VAULT.data.folders.length });
     vaultWrite(env);
     vaultPush();
   }).catch(() => toast("Couldn’t save the vault"));
@@ -109,7 +109,7 @@ async function vaultCreate(pw){
   const mk = await vMaster(pw, salt, V_ITER);
   VAULT.raw = raw; VAULT.key = await vImport(raw);
   VAULT.data = { folders: [], items: [] };
-  const env = { v: 1, kdf: "PBKDF2-SHA256", iter: V_ITER, salt: b64(salt), wrap: await vEnc(mk, raw), quick: null, data: await vEnc(VAULT.key, JSON.stringify(VAULT.data)) };
+  const env = { v: 1, kdf: "PBKDF2-SHA256", iter: V_ITER, salt: b64(salt), wrap: await vEnc(mk, raw), quick: null, empty: true, data: await vEnc(VAULT.key, JSON.stringify(VAULT.data)) };
   VAULT.open = true; vaultWrite(env); vaultPush();
 }
 function vDropOld(items){
@@ -190,20 +190,20 @@ async function vaultShowCode(){
   if (!VAULT.open) return;
   const code = await vaultMakeCode();
   await new Promise(res => modal({ title: "Your recovery code", onClose: res,
-    body: '<p class="muted" style="margin:6px 0 10px">Write this down and keep it somewhere safe. If you forget your master password, it lets you set a new one. It is only shown now.</p><div class="vrc-code">' + code + '</div>',
+    body: '<p class="muted" style="margin:6px 0 10px">Write this down and keep it somewhere safe. If you forget your KlickDock password, it lets you set a new one. It is only shown now.</p><div class="vrc-code">' + code + '</div>',
     actions: [{ label: "Copy", fn: () => { vCopy(code, "Recovery code"); return false; } }, { label: "I’ve saved it", cls: "pri" }] }));
   if (VAULT.open) vaultDraw();
 }
 // From the lock screen: the recovery code, or wipe the vault and start again
 async function vaultForgotLocked(){
   const env = vaultEnvRead(); if (!env) return;
-  const how = await new Promise(res => modal({ title: "Forgot master password?", cancelValue: null, onClose: res,
+  const how = await new Promise(res => modal({ title: "Forgot KlickDock password?", cancelValue: null, onClose: res,
     body: '<p class="muted" style="margin:6px 0 8px">' + (env.rec ? "Use your recovery code to set a new password and keep everything." : "This vault has no recovery code.") + (env.quick && NATIVE ? " You can also unlock with your phone’s lock, then set a new one under Account security." : "") + ' Starting again wipes every saved password.</p>',
     actions: [{ label: "Cancel", value: null }, { label: "Start again", value: "wipe", cls: "danger" }].concat(env.rec ? [{ label: "Use recovery code", value: "code", cls: "pri" }] : []) }));
   if (how === "code") {
-    const v = await vPwDialog("Use your recovery code", "Type the code, then choose a new master password.", ["Recovery code", "New password", "New password again"], "Change", async v => pwWeak(v[1]) || (v[1] !== v[2] ? "The new ones don’t match." : (await vaultUnlockCode(v[0])) ? "" : "That recovery code isn’t right."));
+    const v = await vPwDialog("Use your recovery code", "Type the code, then choose a new KlickDock password.", ["Recovery code", "New password", "New password again"], "Change", async v => pwWeak(v[1]) || (v[1] !== v[2] ? "The new ones don’t match." : (await vaultUnlockCode(v[0])) ? "" : "That recovery code isn’t right."));
     if (!v || !VAULT.open) return;
-    await vaultChangePw(v[1]); render(); toast("Master password changed"); tieQuick();
+    await vaultChangePw(v[1]); render(); toast("KlickDock password changed"); tieQuick();
     await vaultShowCode();   // a used code is replaced
   } else if (how === "wipe") vaultStartAgain();
 }
@@ -614,10 +614,10 @@ function vShield(kind){
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path class="fillp" d="M12 2.4l7.8 2.9v6.2c0 4.9-3.3 8.4-7.8 10-4.5-1.6-7.8-5.1-7.8-10V5.3z"/>' + inner + '</svg>';
 }
 function setupHtml(){
-  return '<div class="empty vform"><div class="vushield">' + vShield("key") + '</div><h2>Create your vault</h2><p>Your passwords are encrypted on this device with a master password. Day to day your phone’s lock opens them. There is no account, and nothing leaves this device unless you turn on Google Drive sync, which sends them locked.</p><div class="vucard">' +
-    '<div class="vuf"><label for="vmA">Master password</label><input class="vuin" id="vmA" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><div class="vmeter" id="vmM"></div>' +
+  return '<div class="empty vform"><div class="vushield">' + vShield("key") + '</div><h2>Create your KlickDock password</h2><p>It opens your passwords and your private folder. Your passwords are encrypted on this device with it. Day to day your phone’s lock opens them. There is no account, and nothing leaves this device unless you turn on Google Drive sync, which sends them locked.</p><div class="vucard">' +
+    '<div class="vuf"><label for="vmA">KlickDock password</label><input class="vuin" id="vmA" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><div class="vmeter" id="vmM"></div>' +
     '<div class="vuf"><label for="vmB">Type it again</label><input class="vuin" id="vmB" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div>' +
-    '<span class="err" id="vmE" hidden></span><div class="acts"><button class="btn pri" id="vmGo">Create vault</button></div></div>' +
+    '<span class="err" id="vmE" hidden></span><div class="acts"><button class="btn pri" id="vmGo">Create password</button></div></div>' +
     '<div class="vnote">You need this password on a new phone or to restore a backup. Forget it and you need your recovery code, or your phone’s lock on this device, to set a new one.</div></div>';
 }
 function vEyes(c){ c.querySelectorAll(".vueye").forEach(b => b.onclick = () => { const i = b.parentNode.querySelector("input"), on = i.type === "password"; i.type = on ? "text" : "password"; b.innerHTML = on ? VIC.eyeoff : VIC.eye; b.setAttribute("aria-label", on ? "Hide password" : "Show password"); }); }
@@ -628,6 +628,7 @@ function bindSetup(c){
     const a = c.querySelector("#vmA").value, b = c.querySelector("#vmB").value, er = c.querySelector("#vmE");
     const bad = pwWeak(a) || (a !== b ? "The two don’t match." : "");
     if (bad) { pwError(er, bad); return; }
+    if (!(await vaultMayMake())) return;
     const btn = c.querySelector("#vmGo"); btn.disabled = true; btn.textContent = "Creating…";
     await vaultCreate(a); render();
     toast("Vault created");
@@ -643,19 +644,76 @@ async function tieQuick(){
   const r = await vaultQuickOn();
   toast(r === "ok" ? "Your phone’s lock now opens your passwords" : "Your phone’s lock isn’t set up for passwords yet");
 }
+// ---- the KlickDock password opens the passwords and the private folder, whichever is visited first makes it ----
+// Where private links already exist the device lock is passed first, so wiping the passwords can't be used to get at them.
+async function vaultMayMake(){
+  if (!NATIVE || vaultExists() || !KD.privateCount()) return true;
+  const r = await ask("unlock", [], null, 300000);
+  return !!(r && r.ok);
+}
+async function vaultMake(){
+  if (!(await vaultMayMake())) return false;
+  const v = await vPwDialog("Create your KlickDock password", "It opens your private folder and your passwords. Day to day your face, fingerprint or PIN does.", ["New password", "New password again"], "Create password", async v => pwWeak(v[0]) || (v[0] !== v[1] ? "The two don’t match." : ""));
+  if (!v) return false;
+  await vaultCreate(v[0]); render();
+  toast("Password created");
+  await tieQuick();
+  await vaultShowCode();
+  vaultLock();
+  return true;
+}
+// Checks the password without opening the passwords
+async function vaultPwOk(pw){
+  const env = vaultEnvRead(); if (!env) return false;
+  try { await vDec(await vMaster(pw, unb64(env.salt), env.iter || V_ITER), env.wrap, true); return true; } catch (e) { return false; }
+}
+// The app asks for this when the device lock is off, missing or was cancelled
+async function vaultAskPw(){
+  const v = await new Promise(res => {
+    let out = false;
+    const m = modal({ title: "Type your KlickDock password", cancelValue: null, onClose: () => res(out),
+      body: '<div class="fld"><label for="vpw0">KlickDock password</label>' + pwField("vpw0") + '</div><span class="err" id="vpwErr" hidden></span><button type="button" class="vuforgot" id="vpwForgot">Forgot password?</button>',
+      actions: [{ label: "Cancel", value: null }, { label: "Unlock", cls: "pri", fn: async mm => {
+        if (!(await vaultPwOk(mm.body.querySelector("#vpw0").value))) { pwError(mm.body.querySelector("#vpwErr"), "That isn’t the KlickDock password."); return false; }
+        out = true;
+      } }] });
+    pwEyes(m.body);
+    m.body.querySelector("#vpwForgot").onclick = async () => { m.close(); await vaultForgotLocked(); vaultLock(); };
+  });
+  return v;
+}
+window.KD.checkPw = (pw, id) => { vaultPwOk(String(pw)).then(ok => nat("vaultResult", String(id), !!ok)); };
+window.KD.askPw = id => { vaultAskPw().then(ok => nat("vaultResult", String(id), !!ok)); };
+// The one switch for face, fingerprint or PIN. Turning it on asks for the password, since it makes the lock easier to pass.
+async function setPhoneUnlock(on){
+  const apply = () => { db.settings.vaultPhoneOff = !on; persist(); nat("setPhoneUnlock", on); };
+  if (!vaultExists()) {
+    if (on) { apply(); return true; }
+    const was = db.settings.vaultPhoneOff; db.settings.vaultPhoneOff = true;
+    if (!(await vaultMake())) { db.settings.vaultPhoneOff = was; return false; }
+    apply(); return true;
+  }
+  if (!on) { apply(); nat("vaultQuickClear"); vaultWrite(Object.assign({}, vaultEnvRead(), { quick: null })); toast("Your KlickDock password is needed now"); return true; }
+  const shut = !VAULT.open;
+  if (shut && !(await vPwDialog("Type your KlickDock password", "To be sure it’s you.", ["KlickDock password"], "Turn on", async v => (await vaultUnlockPw(v[0])) ? "" : "That isn’t the KlickDock password."))) return false;
+  const r = await vaultQuickOn();
+  if (shut) vaultLock();
+  if (r !== "ok") { toast(r === "cancelled" ? "Not turned on" : "Couldn’t turn it on. Does your phone have a screen lock?"); return false; }
+  apply(); toast("Face, fingerprint or PIN is on"); return true;
+}
 // A forgotten master password: the phone's lock is asked again, then a new one can be set without the old one.
 async function vaultForgotPw(){
   const env = vaultEnvRead(); if (!NATIVE || !env || !env.quick) return toast("Works in the app only");
   const r = await ask("vaultQuickGet", [env.quick], null, 120000);
   if (!r || !r.raw || !VAULT.open) return toast("Not changed");
-  const v = await vPwDialog("Set a new master password", "Your old one stops working on this phone.", ["New password", "New password again"], "Change", async v => pwWeak(v[0]) || (v[0] !== v[1] ? "The new ones don’t match." : ""));
-  if (v && VAULT.open) { await vaultChangePw(v[0]); toast("Master password changed"); }
+  const v = await vPwDialog("Set a new KlickDock password", "Your old one stops working on this phone.", ["New password", "New password again"], "Change", async v => pwWeak(v[0]) || (v[0] !== v[1] ? "The new ones don’t match." : ""));
+  if (v && VAULT.open) { await vaultChangePw(v[0]); toast("KlickDock password changed"); }
 }
 function lockedHtml(){
   const env = vaultEnvRead();
-  return '<div class="empty vform"><div class="vushield">' + vShield("lock") + '</div><h2>Welcome back</h2><p>Your vault is locked. Type your master password to open it.</p><div class="vucard">' +
-    '<div class="vuf"><label for="vuPw">Master password</label><input class="vuin" id="vuPw" type="password" autocomplete="off" data-lpignore="true" data-1p-ignore="true" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><span class="err" id="vuE" hidden></span>' +
-    '<div class="acts"><button class="btn pri" id="vuGo">Unlock</button>' + (env && env.quick && NATIVE ? '<button class="btn" id="vuQ">' + VIC.finger + '<span>Fingerprint, face or PIN</span></button>' : "") + '</div><button type="button" class="vuforgot" id="vuForgot">Forgot master password?</button></div><p class="vufoot">' + IC.lock + 'Stored only on this device</p></div>';
+  return '<div class="empty vform"><div class="vushield">' + vShield("lock") + '</div><h2>Welcome back</h2><p>Your vault is locked. Type your KlickDock password to open it.</p><div class="vucard">' +
+    '<div class="vuf"><label for="vuPw">KlickDock password</label><input class="vuin" id="vuPw" type="password" autocomplete="off" data-lpignore="true" data-1p-ignore="true" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><span class="err" id="vuE" hidden></span>' +
+    '<div class="acts"><button class="btn pri" id="vuGo">Unlock</button>' + (env && env.quick && NATIVE ? '<button class="btn" id="vuQ">' + VIC.finger + '<span>Fingerprint, face or PIN</span></button>' : "") + '</div><button type="button" class="vuforgot" id="vuForgot">Forgot KlickDock password?</button></div><p class="vufoot">' + IC.lock + 'Stored only on this device</p></div>';
 }
 function bindLocked(c){
   vEyes(c);
@@ -667,13 +725,13 @@ function bindLocked(c){
     if (wait > now()) return fail("Wait a moment and try again.");
     go.disabled = true; go.textContent = "Unlocking…"; er.hidden = true;
     if (await vaultUnlockPw(pw.value)) { render(); tieQuick(); return; }
-    wait = now() + 1500; fail("That isn’t the master password."); pw.select();
+    wait = now() + 1500; fail("That isn’t the KlickDock password."); pw.select();
   };
   go.onclick = unlock;
   c.querySelector("#vuForgot").onclick = vaultForgotLocked;
   pw.addEventListener("keydown", e => { if (e.key === "Enter") unlock(); });
   const q = c.querySelector("#vuQ");
-  if (q) q.onclick = async () => { if (await vaultUnlockQuick()) render(); else fail("Couldn’t unlock that way. Type your master password."); };
+  if (q) q.onclick = async () => { if (await vaultUnlockQuick()) render(); else fail("Couldn’t unlock that way. Type your KlickDock password."); };
 }
 function vfilter(tab){
   const D = VAULT.data, q = fold((typeof query === "string" ? query : "").trim());
@@ -854,7 +912,7 @@ function itemView(it){
 const V_IDENT = [["title", "Title"], ["firstName", "First name"], ["middleName", "Middle name"], ["lastName", "Last name"], ["username", "Username"], ["company", "Company"], ["ssn", "National Insurance number"], ["passportNumber", "Passport number"], ["licenseNumber", "Licence number"], ["email", "Email"], ["phone", "Phone"], ["address1", "Address 1"], ["address2", "Address 2"], ["address3", "Address 3"], ["city", "City / town"], ["state", "County"], ["postalCode", "Postcode"], ["country", "Country"]];
 const V_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 async function vReprompt(){
-  const v = await vPwDialog("Master password re-prompt", "Type your master password to open this item.", ["Master password"], "Continue", async v => (await vaultCheckPw(v[0])) ? "" : "That isn’t the master password.");
+  const v = await vPwDialog("KlickDock password re-prompt", "Type your KlickDock password to open this item.", ["KlickDock password"], "Continue", async v => (await vaultCheckPw(v[0])) ? "" : "That isn’t the KlickDock password.");
   return !!v;
 }
 function itemEdit(it, isNew){
@@ -886,7 +944,7 @@ function itemEdit(it, isNew){
   if (T === 2) h += head("Item details") + '<div class="vgrp"><div class="vef"><textarea class="vefin vefta" id="ieNotes" placeholder=" " rows="7" autocapitalize="sentences">' + esc(it.notes) + '</textarea><label for="ieNotes">Notes</label></div></div>';
   const fields = it.fields || [];
   const extraOpen = T !== 2 && (it.notes || it.reprompt);
-  if (T !== 2) h += '<button type="button" class="vedmore" id="edMore">Additional options<span class="vedch' + (extraOpen ? " up" : "") + '">' + VIC.chev + '</span></button><div id="edExtra"' + (extraOpen ? "" : " hidden") + '><div class="vgrp"><div class="vef"><textarea class="vefin vefta" id="ieNotes" placeholder=" " rows="3" autocapitalize="sentences">' + esc(it.notes) + '</textarea><label for="ieNotes">Notes</label></div></div><div class="vgrp"><div class="vsr">' + toggleHtml("ieRe", "Master password re-prompt", "Asks for your master password before this item is opened.", !!it.reprompt) + '</div></div></div>';
+  if (T !== 2) h += '<button type="button" class="vedmore" id="edMore">Additional options<span class="vedch' + (extraOpen ? " up" : "") + '">' + VIC.chev + '</span></button><div id="edExtra"' + (extraOpen ? "" : " hidden") + '><div class="vgrp"><div class="vef"><textarea class="vefin vefta" id="ieNotes" placeholder=" " rows="3" autocapitalize="sentences">' + esc(it.notes) + '</textarea><label for="ieNotes">Notes</label></div></div><div class="vgrp"><div class="vsr">' + toggleHtml("ieRe", "KlickDock password re-prompt", "Asks for your KlickDock password before this item is opened.", !!it.reprompt) + '</div></div></div>';
   h += head("Custom fields") + '<div id="edFields"></div><div class="vedrow"><button type="button" class="vedadd" id="edAddF">Add field</button>' + (isNew ? "" : '<button type="button" class="vedadd vdanger" id="edDel">' + IC.trash + 'Delete item</button>') + '</div>';
   const wrap = document.createElement("div");
   wrap.className = "vedit"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
@@ -1032,11 +1090,11 @@ function vsHtml(sub){
   const sel = (id, label, cur, opts, hint) => '<div class="vsr"><label for="' + id + '">' + label + '</label><select class="field" id="' + id + '">' + opts.map(o => '<option value="' + o[0] + '"' + (String(cur) === String(o[0]) ? " selected" : "") + '>' + o[1] + '</option>').join("") + '</select>' + (hint ? '<div class="hint muted">' + hint + '</div>' : "") + '</div>';
   const btn = (id, ic, t, cls) => '<button class="vrow vplain' + (cls ? " " + cls : "") + '" id="' + id + '">' + ic + '<span class="lb">' + t + '</span></button>';
   const note = t => '<p class="vnote2">' + t + '</p>';
-  if (sub === "sec") { const cur = s.vaultLock || "same"; return ((NATIVE || window.__DEMO) ? vSecH("Unlock options") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsQ", "Unlock with fingerprint, face or PIN", "Opens the vault with your phone’s lock. The master password is still needed on a new phone.", !!env.quick) + '</div>' + (env.quick || window.__DEMO ? btn("vsForgot", IC.edit, "Forgot master password?") : "") + '</div>' : "") + vSecH("Recovery") + '<div class="vgrp">' + btn("vsRec", IC.edit, env.rec ? "New recovery code" : "Make a recovery code") + '</div>' + vSecH("Session timeout") + '<div class="vgrp">' +
+  if (sub === "sec") { const cur = s.vaultLock || "same"; return ((NATIVE || window.__DEMO) ? vSecH("Unlock options") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsQ", "Unlock with face, fingerprint or PIN", "For your passwords and the private folder. Off asks for your KlickDock password instead.", !s.vaultPhoneOff) + '</div>' + (env.quick || window.__DEMO ? btn("vsForgot", IC.edit, "Forgot KlickDock password?") : "") + '</div>' : "") + vSecH("Recovery") + '<div class="vgrp">' + btn("vsRec", IC.edit, env.rec ? "New recovery code" : "Make a recovery code") + '</div>' + vSecH("Session timeout") + '<div class="vgrp">' +
     sel("vsLock", "Session timeout", cur, [["same", "Same as the private folder"], ["leave", "Immediately"], ["1", "1 minute"], ["5", "5 minutes"], ["15", "15 minutes"], ["30", "30 minutes"], ["60", "1 hour"], ["240", "4 hours"], ["restart", "On app restart"], ["custom", "Custom"]]) +
     (cur === "custom" ? sel("vsCust", "Custom timeout", s.vaultCustom || 600, [[2, "2 minutes"], [10, "10 minutes"], [45, "45 minutes"], [120, "2 hours"], [360, "6 hours"], [480, "8 hours"], [600, "10 hours"], [720, "12 hours"], [1440, "24 hours"]]) : "") +
     sel("vsAct", "Session timeout action", s.vaultAct || "lock", [["lock", "Lock"], ["close", "Lock and turn off quick unlock"]]) + '</div>' +
-    vSecH("Other") + '<div class="vgrp">' + btn("vsPw", IC.edit, "Change master password") + btn("vsLockNow", IC.lock, "Lock now") + btn("vsOut", IC.x, "Log out") + btn("vsDel", IC.trash, "Delete vault", "danger") + '</div>'; }
+    vSecH("Other") + '<div class="vgrp">' + btn("vsPw", IC.edit, "Change KlickDock password") + btn("vsLockNow", IC.lock, "Lock now") + btn("vsOut", IC.x, "Log out") + btn("vsDel", IC.trash, "Delete vault", "danger") + '</div>'; }
   if (sub === "auto") return (NATIVE || window.__DEMO) ? vSecH("Autofill") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsAf", "Fill logins in the browser", "Works in KlickDock’s own browser on secure (https) pages. Never in private tabs.", nat("autofillOn") !== false) + '</div></div>' +
     vSecH("Additional options") + '<div class="vgrp"><div class="vsr">' + toggleHtml("vsTotp", "Copy TOTP automatically", "Copies the one-time code when you fill a login that has one.", s.vaultTotp !== false) + '</div><div class="vsr">' + toggleHtml("vsAsk", "Ask to add item", "Offers to save a login that isn’t in your vault.", s.vaultAsk !== false) + '</div>' +
     sel("vsMatch", "Default URI match detection", s.vaultMatch || "base", [["base", "Base domain"], ["host", "Host"], ["never", "Never"]]) + '</div>' +
@@ -1056,12 +1114,8 @@ function vsBind(c){
   if (q("#vsAf")) bindToggle(c, "vsAf", v => nat("setAutofill", v));
   if (q("#vsQ")) bindToggle(c, "vsQ", async v => {
     const t = q("#vsQ");
-    if (v && !NATIVE) { t.classList.remove("on"); t.setAttribute("aria-checked", "false"); toast("Works in the app only"); return; }
-    db.settings.vaultPhoneOff = !v; persist();
-    if (v) {
-      const r = await vaultQuickOn();
-      if (r !== "ok") { t.classList.remove("on"); t.setAttribute("aria-checked", "false"); toast(r === "cancelled" ? "Not turned on" : "Couldn’t turn it on. Does your phone have a screen lock?"); } else { toast("Quick unlock is on"); vaultDraw(); }
-    } else { vaultQuickOff(); toast("Quick unlock is off"); vaultDraw(); }
+    if (!NATIVE) { t.classList.remove("on"); t.setAttribute("aria-checked", "false"); toast("Works in the app only"); return; }
+    await setPhoneUnlock(v); vaultDraw();
   });
   if (q("#vsLock")) q("#vsLock").onchange = e => { s.vaultLock = e.target.value; persist(); vaultDraw(); };
   if (q("#vsCust")) q("#vsCust").onchange = e => { s.vaultCustom = +e.target.value; persist(); };
@@ -1080,10 +1134,10 @@ function vsBind(c){
     vaultShowCode();
   });
   on("#vsLockNow", () => { vaultLock(); toast("Vault locked"); });
-  on("#vsOut", () => { const q = VAULT.env && VAULT.env.quick; vaultLock(); if (q) vaultQuickOff(); toast("Logged out. Only your master password opens it now."); });
+  on("#vsOut", () => { const q = VAULT.env && VAULT.env.quick; vaultLock(); if (q) vaultQuickOff(); toast("Logged out. Only your KlickDock password opens it now."); });
   on("#vsPw", async () => {
-    const v = await vPwDialog("Change master password", "You will use the new one from now on.", ["Current password", "New password", "New password again"], "Change", async v => !(await vaultCheckPw(v[0])) ? "The current password is wrong." : pwWeak(v[1]) || (v[1] !== v[2] ? "The new ones don’t match." : ""));
-    if (v) { await vaultChangePw(v[1]); toast("Master password changed"); }
+    const v = await vPwDialog("Change KlickDock password", "You will use the new one from now on.", ["Current password", "New password", "New password again"], "Change", async v => !(await vaultCheckPw(v[0])) ? "The current password is wrong." : pwWeak(v[1]) || (v[1] !== v[2] ? "The new ones don’t match." : ""));
+    if (v) { await vaultChangePw(v[1]); toast("KlickDock password changed"); }
   });
   on("#vsFold", foldersDialog);
   on("#vsBreach", () => { vBreachReport(); });
@@ -1111,15 +1165,15 @@ async function vaultExportFile(){
 async function vaultExportAsk(){
   if (!vaultExists()) return toast("There are no passwords saved yet");
   const shut = !VAULT.open;
-  if (!(await vPwDialog("Type your master password", "To be sure it’s you.", ["Master password"], "Next", async v => (await (shut ? vaultUnlockPw(v[0]) : vaultCheckPw(v[0]))) ? "" : "That isn’t the master password."))) return;
+  if (!(await vPwDialog("Type your KlickDock password", "To be sure it’s you.", ["KlickDock password"], "Next", async v => (await (shut ? vaultUnlockPw(v[0]) : vaultCheckPw(v[0]))) ? "" : "That isn’t the KlickDock password."))) return;
   try { await vaultExportFile(); } finally { if (shut) vaultLock(); }
 }
 async function vaultDeleteAsk(){
   if (!vaultExists()) return toast("There are no passwords saved yet");
   if (!(await confirmBox("Delete the vault?", "Every password in it is erased from this device and can’t be brought back unless you have an export.", "Delete everything", true))) return;
   const env = vaultEnvRead();
-  const v = await vPwDialog("Type your master password", "To be sure it’s you.", ["Master password"], "Delete", async v => {
-    try { await vDec(await vMaster(v[0], unb64(env.salt), env.iter || V_ITER), env.wrap, true); return ""; } catch (e) { return "That isn’t the master password."; }
+  const v = await vPwDialog("Type your KlickDock password", "To be sure it’s you.", ["KlickDock password"], "Delete", async v => {
+    try { await vDec(await vMaster(v[0], unb64(env.salt), env.iter || V_ITER), env.wrap, true); return ""; } catch (e) { return "That isn’t the KlickDock password."; }
   });
   if (!v) return;
   vaultDelete(); VAULT.page = "home"; VAULT.sub = ""; vaultDraw(); toast("Vault deleted");

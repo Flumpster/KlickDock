@@ -38,7 +38,7 @@ const INTRO_SLIDES = [
     art: '<div class="ia a10"><div class="ed"><div class="pic"><div class="im"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="skyg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d5b9a"/><stop offset=".6" stop-color="#e8a45c"/><stop offset="1" stop-color="#f6d28b"/></linearGradient></defs><rect width="160" height="90" fill="url(#skyg)"/><circle cx="108" cy="26" r="11" fill="#fff4dc"/><path d="M0 90V62l30-26 26 30 30-34 36 34 38-22v46z" fill="#1c2c40"/><path d="M0 90V74l36-18 30 20 40-22 54 24v12z" fill="#142031"/></svg></div><span class="txt">Hello!</span></div>' +
       '<div class="tbtns"><span>Left</span><span>Right</span><span>Flip</span><span>Reset</span></div>' +
       '<div class="sl s1"><small>Zoom</small><div><i></i></div></div><div class="sl s2"><small>Brightness</small><div><i></i></div></div><div class="sl s3"><small>Colour</small><div><i></i></div></div></div></div>' },
-  { title: 'Passwords, kept with your links', text: 'Save your logins and let the browser fill them in. Your fingerprint, face or PIN opens them, with a master password underneath for a new phone.',
+  { title: 'Passwords, kept with your links', text: 'Save your logins and let the browser fill them in. Your fingerprint, face or PIN opens them, with your KlickDock password underneath for a new phone.',
     art: '<div class="ia iwp"><div class="iwp-key">' + IC.lock + '</div>' +
       '<div class="iwp-rows"><div class="iwp-rw r1"><i style="--c:#4fb52e">G</i><b>GitHub</b><small>••••••••</small></div>' +
       '<div class="iwp-rw r2"><i style="--c:#a9c92a">W</i><b>Wikipedia</b><small>••••••••</small></div></div>' +

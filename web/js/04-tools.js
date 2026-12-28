@@ -212,7 +212,8 @@ function mergeImport(data, replace){
     setFolders(l, fids(l).map(mapFolder));
     db.links.push(l); added++;
   });
-  if (replace && data.own && data.settings) db.settings = { ...DEFAULTS, ...data.settings };
+  // how this device is unlocked stays as it is, a backup file doesn't get to change it
+  if (replace && data.own && data.settings) db.settings = { ...DEFAULTS, ...data.settings, vaultPhoneOff: !!db.settings.vaultPhoneOff };
   persist(); render();
   const back = undoer(before);
   // a Replace can list the same folders in another order, so Undo puts yours back as well
@@ -287,7 +288,7 @@ async function restorePrivate(list, replace){
 // Restored settings take effect at once.
 // the lock timing as the app takes it, a custom one carries its minutes
 function lockSpec(){ const s = db.settings, p = s.lockWhen || "away"; return p === "custom" ? "custom:" + (s.lockCustom || 10) : p; }
-function applySettings(){ applyTheme(); pushEngine(); nat("setLock", lockSpec()); nat("setAdblock", db.settings.adblock !== false); render(); }
+function applySettings(){ applyTheme(); pushEngine(); nat("setLock", lockSpec()); nat("setPhoneUnlock", !db.settings.vaultPhoneOff); nat("setAdblock", db.settings.adblock !== false); render(); }
 function shieldNow(){ try { return JSON.parse(nat("shieldExport") || "null") || undefined; } catch (e) { return undefined; } }
 function restoreShield(sh, replace){ if (!NATIVE || !sh || typeof sh !== "object") return false; nat("shieldImport", JSON.stringify(sh), !!replace); return true; }
 async function runImport(text, name, m){
@@ -315,7 +316,7 @@ async function runImport(text, name, m){
     const v = data.own && data.vault ? await vaultRestore(data.vault) : "";
     const sh = data.own && data.shield ? restoreShield(data.shield, false) : false;
     if (sh && !pn && !v) { toast("Shield settings restored"); return; }
-    toast((pn ? plural(pn, "private link") + " restored" : "") + (pn && v === "restored" ? ", " : "") + (v === "restored" ? "passwords restored, unlock them with their master password" : v === "kept" && !pn ? "Kept your passwords" : v === "bad" ? "The passwords in that file couldn’t be read" : !pn ? "Nothing new to restore" : ""));
+    toast((pn ? plural(pn, "private link") + " restored" : "") + (pn && v === "restored" ? ", " : "") + (v === "restored" ? "passwords restored, unlock them with their KlickDock password" : v === "kept" && !pn ? "Kept your passwords" : v === "bad" ? "The passwords in that file couldn’t be read" : !pn ? "Nothing new to restore" : ""));
     return;
   }
   // an empty library takes the whole backup, settings and folder order included
@@ -397,7 +398,7 @@ function backupChoice(send){
     m.body.querySelector("#cbWhat").innerHTML = row("links", "Links and folders", plural(db.links.filter(l => !isPrivLink(l)).length, "link") + ", tags, notes, pins, pictures") + row("settings", "Settings", "Colours, layout and your other choices") +
       (hasShield() ? row("shield", "Shield", "Your rules, filter lists and protection switches") : "") +
       (!enc && hasPriv() ? '<label class="imp-row dup"><input type="checkbox" disabled><span class="imp-t"><b>Private folder</b><i>Not included. Choose Encrypted to back it up</i></span></label>' : "") +
-      (enc && hasPriv() ? row("priv", "Private folder", plural(KD.privateCount(), "private link")) : "") + (enc && hasVault() ? row("vault", "Passwords", "Your vault, still locked by its master password") : "");
+      (enc && hasPriv() ? row("priv", "Private folder", plural(KD.privateCount(), "private link")) : "") + (enc && hasVault() ? row("vault", "Passwords", "Your vault, still locked by its KlickDock password") : "");
     m.body.querySelectorAll("#cbSeg button").forEach(x => x.classList.toggle("on", (x.dataset.e === "1") === enc));
   };
   m.body.querySelector("#cbSeg").addEventListener("click", e => { const x = e.target.closest("[data-e]"); if (!x) return; enc = x.dataset.e === "1"; m.body.querySelector("#pwErr").hidden = true; note(); });

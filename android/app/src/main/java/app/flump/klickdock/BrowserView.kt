@@ -725,7 +725,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         return RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), shape, mask)
     }
 
-    private fun syncNavBar() { act.setStatusBar(if (isOpen) barC else null) }
+    private fun syncNavBar() { act.setStatusBar(if (isOpen) barC else null); act.underNav() }
 
     private fun applyColors() {
         act.setPrivateBars(priv)
@@ -7434,19 +7434,41 @@ else setv(ae,c);
     private fun unlockSheet(done: () -> Unit) {
         val ctx: Context = act
         val box = LinearLayout(ctx); box.orientation = LinearLayout.VERTICAL
-        val f = field(ctx, "Master password")
+        val f = field(ctx, "KlickDock password")
         f.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        val err = txt(ctx, "That isn’t the master password.", 13f, badC)
+        val err = txt(ctx, "That isn’t the KlickDock password.", 13f, badC)
         err.visibility = View.GONE
         err.setPadding(dp(4), dp(8), 0, 0)
         box.addView(f); box.addView(err)
-        sheet(ctx, "Unlock passwords", "Type your master password.", box, "Unlock") { d ->
+        sheet(ctx, "Unlock passwords", "Type your KlickDock password.", box, "Unlock") { d ->
             val pw = f.text.toString()
             if (pw.isEmpty()) return@sheet
             val id = "p" + System.nanoTime()
             Vault.wait(id) { ok -> if (ok) { d.dismiss(); done() } else { err.visibility = View.VISIBLE } }
             act.js("try{KD.vaultUnlockPw(" + JSONObject.quote(pw) + "," + JSONObject.quote(id) + ")}catch(e){}")
         }
+    }
+
+    /** The KlickDock password for private browsing. The page does the checking. Closing the window answers no. */
+    fun askPrivatePassword(id: String) {
+        hideAf()
+        val ctx: Context = act
+        val box = LinearLayout(ctx); box.orientation = LinearLayout.VERTICAL
+        val f = field(ctx, "KlickDock password")
+        f.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        val err = txt(ctx, "That isn’t the KlickDock password.", 13f, badC)
+        err.visibility = View.GONE
+        err.setPadding(dp(4), dp(8), 0, 0)
+        box.addView(f); box.addView(err)
+        var right = false
+        val dlg = sheet(ctx, "Private browsing", "Type your KlickDock password.", box, "Unlock") { d ->
+            val pw = f.text.toString()
+            if (pw.isEmpty()) return@sheet
+            val check = "c" + System.nanoTime()
+            Vault.wait(check) { ok -> if (ok) { right = true; d.dismiss() } else err.visibility = View.VISIBLE }
+            act.js("try{KD.checkPw(" + JSONObject.quote(pw) + "," + JSONObject.quote(check) + ")}catch(e){}")
+        }
+        dlg.setOnDismissListener { Vault.result(id, right) }
     }
 
     var themeMode = "system"

@@ -157,6 +157,8 @@ async function syVault(theirs, st){
   const m = syVaultSig(mine), t = syVaultSig(theirs);
   if (m === t) return done(mine);
   if (m === base.vault) return done(theirs, theirs);
+  // a password made on this device with nothing saved under it yet gives way to the set already on Drive
+  if (mine.empty && !base.vault) return done(theirs, theirs);
   if (t === base.vault) return done(mine);
   if (VAULT.open) {
     let data = null;
