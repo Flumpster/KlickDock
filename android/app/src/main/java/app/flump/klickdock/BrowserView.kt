@@ -450,7 +450,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val chipOnC: Int get() = if (priv) (if (light) 0xFFDDD3F2.toInt() else 0xFF4A3D6E.toInt()) else if (light) 0xFFEDE8DC.toInt() else 0xFF2B303C.toInt()
     private val inkC: Int get() = if (priv) (if (light) 0xFF1E1633.toInt() else 0xFFEAE6F7.toInt()) else if (light) 0xFF14161C.toInt() else 0xFFEEF1F6.toInt()
     private val mutedC: Int get() = if (priv) (if (light) 0xFF6A5F8C.toInt() else 0xFFB9AEDB.toInt()) else if (light) 0xFF3A4050.toInt() else 0xFF98A1B3.toInt()
-    private val lineC: Int get() = if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF3F3460.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF2A2F3A.toInt()
+    private val lineC: Int get() = if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF495061.toInt()
     private val pillC: Int get() = if (!priv && !light) 0xFF272C37.toInt() else chipOnC   // inside the address bar and the home button, a touch darker than the selected tab in dark
     private val edgeC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFF857D69.toInt() else 0xFF495061.toInt()   // the brighter outline of the address bar
     private val splitC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF7565A8.toInt()) else if (light) lineC else 0xFF59617A.toInt()   // the line between the Shield button and the site's icon
@@ -5303,7 +5303,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private fun tint(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a shl 24)
     private val fieldC: Int get() = if (priv) (if (light) 0xFFF3EEFB.toInt() else 0xFF211A36.toInt()) else if (light) 0xFFF4F0E6.toInt() else 0xFF11141A.toInt()
     private fun roundBg(fill: Int, r: Int, stroke: Int = 0): GradientDrawable = GradientDrawable().also { it.cornerRadius = dp(r).toFloat(); it.setColor(fill); if (stroke != 0) it.setStroke(dp(1), stroke) }
-    private fun lineSoft(): Int = tint(lineC, 0x88)
+    private fun lineSoft(): Int = if (light) tint(lineC, 0x88) else lineC   // thinned in the dark it could hardly be seen
 
     private fun card(ctx: Context, padV: Int = 14): LinearLayout {
         val c = LinearLayout(ctx); c.orientation = LinearLayout.VERTICAL
