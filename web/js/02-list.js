@@ -99,7 +99,7 @@ function setLayout(mode){ if (mode !== layoutMode()) kzForget(layoutKey()); db.s
 function setView(t, id){
   const came = view.t;
   view = { t, id: id || "" };
-  shown = 120; clearSel(); reordering = false;
+  shown = 120; clearSel(); reordering = false; VAULT.forPriv = false;
   closeDrawer();
   render();
   $("content").scrollTop = 0;

@@ -629,11 +629,13 @@ function bindSetup(c){
     const bad = pwWeak(a) || (a !== b ? "The two don’t match." : "");
     if (bad) { pwError(er, bad); return; }
     if (!(await vaultMayMake())) return;
+    const forPriv = VAULT.forPriv;
     const btn = c.querySelector("#vmGo"); btn.disabled = true; btn.textContent = "Creating…";
     await vaultCreate(a); render();
     toast("Vault created");
     await tieQuick();
     await vaultShowCode();
+    if (forPriv) { vaultLock(); unlockPriv(); setView("folder", PRIV); }   // he came for the Private folder, so he ends up in it
   };
 }
 // The phone's own lock is the everyday way in, the same as the Private folder. The master password stays underneath for a new phone,

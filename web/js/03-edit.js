@@ -440,7 +440,7 @@ async function folderAct(f, what){
 // ---- private folder: unlock and lock ----
 async function openPrivate(){
   if ((NATIVE || window.__DEMO) && !vaultExists()) {   // the first visit makes the password, and is let straight in
-    if (await vaultMake()) { unlockPriv(); setView("folder", PRIV); }
+    setView("vault"); VAULT.forPriv = true;   // the same page as Passwords, which goes on to the folder once it is made
     return;
   }
   const r = await ask("unlock", [], () => ({ ok: true }), 300000);

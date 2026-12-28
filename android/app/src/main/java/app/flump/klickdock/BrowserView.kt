@@ -5380,6 +5380,25 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         }
     }
 
+    /**
+     * For a list that runs off the bottom of the screen: scrolled to its end, the last card stops level with the foot of the
+     * scroll handle, which is the gesture bar and 6dp up. Margins the list already ends with count towards that.
+     */
+    private fun endLevel(holder: FrameLayout) {
+        // room under the last thing drawn, looking down through plain boxes and stopping at a card
+        fun spare(v: View): Int {
+            if (v !is LinearLayout || v.orientation != LinearLayout.VERTICAL || v.background != null) return 0
+            val last = (v.childCount - 1 downTo 0).map { v.getChildAt(it) }.firstOrNull { it.visibility != View.GONE && (it !is ViewGroup || it.childCount > 0) } ?: return 0
+            return v.paddingBottom + ((last.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0) + spare(last)
+        }
+        // lists fill in after the window opens, so it is worked out again before each draw and only set when it changes
+        holder.viewTreeObserver.addOnPreDrawListener {
+            val want = (navH() + dp(6) - (holder.getChildAt(0)?.let { spare(it) } ?: 0)).coerceAtLeast(0)
+            if (holder.paddingBottom == want) true
+            else { holder.setPadding(holder.paddingLeft, holder.paddingTop, holder.paddingRight, want); false }
+        }
+    }
+
     private fun divider(ctx: Context): View { val v = View(ctx); v.setBackgroundColor(tint(lineC, 0x66)); return v }
 
     /** The accent colour for small text and outlines. In the light theme it is a deeper shade so it can be read on white. */
@@ -5688,36 +5707,21 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         tabScroll.addView(tabs)
         root.addView(tabScroll)
         root.addView(divider(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
-        // the bottom of the list fades into the window itself, so nothing is painted over the cards and no corner is left showing
-        val scroll = object : android.widget.ScrollView(ctx) { override fun getTopFadingEdgeStrength(): Float = 0f }
+        val scroll = android.widget.ScrollView(ctx)
         scroll.isVerticalScrollBarEnabled = false
-        scroll.isVerticalFadingEdgeEnabled = true
-        scroll.setFadingEdgeLength(dp(100))
-        // the list runs down to the bottom of the window and fades out behind the tab's button, with room left at its end so the last card can be scrolled clear
+        // the list runs off the bottom of the screen, see endLevel
         val holder = FrameLayout(ctx)
-        holder.setPadding(0, 0, 0, dp(70))   // padding on the scrolling content, not the scroll view, so the fade reaches the true bottom
         scroll.addView(holder)
-        // the content fades out above that button instead of ending on a hard line
+        endLevel(holder)
         val scrollBox = FrameLayout(ctx)
         scrollBox.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        var runsOff = false   // the tab has no button, so its list runs to the bottom of the screen
-        attachHandle(ctx, scrollBox, scroll, 6) { if (runsOff) navH() else 0 }
+        attachHandle(ctx, scrollBox, scroll, 6) { navH() }
         // a tab's search box and buttons stay here, above the list, so the scroll handle starts under them
         val pinned = LinearLayout(ctx); pinned.orientation = LinearLayout.VERTICAL
         pinned.setPadding(dp(20), dp(14), dp(20), 0)
         pinned.visibility = View.GONE
         root.addView(pinned)
-        root.addView(scrollBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).also { it.bottomMargin = dp(16) + navH() })   // the list ends level with the bottom of that button
-        // where a tab's own button goes
-        val doneRow = LinearLayout(ctx)
-        doneRow.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        doneRow.setPadding(dp(20), dp(4), dp(20), 0)
-        // filled with the window colour so the list doesn't show through it
-        val footBtn = pill(ctx, "", false) {}
-        footBtn.background = roundBg(sheetC, 22, tint(accent, 0x8C))
-        footBtn.visibility = View.GONE
-        doneRow.addView(footBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
-        scrollBox.addView(doneRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
+        root.addView(scrollBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // message strip at the bottom
         val snack = txt(ctx, "", 14f, inkC, true)
         snack.background = roundBg(chipOnC, 14, accent)
@@ -5732,24 +5736,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         fun select(i: Int, h: String) {
             holder.removeAllViews()
             pinned.removeAllViews()
-            footBtn.visibility = View.GONE
             val pin = if (roomToPin()) pinned else null
             val v: View = when (i) {
                 0 -> statsView(ctx)
                 1 -> listsView(ctx, pin)
-                2 -> rulesView(ctx, footBtn)
-                3 -> logView(ctx, footBtn, pin) { hh -> select(4, hh) }
+                2 -> rulesView(ctx)
+                3 -> logView(ctx, pin) { hh -> select(4, hh) }
                 else -> checkView(ctx, h)
             }
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, 0)
             holder.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            // a tab with a button down there fades out behind it, the others run straight off the bottom of the screen,
-            // with room after the last row so it can be scrolled clear of the gesture bar
-            val foot = footBtn.visibility == View.VISIBLE
-            runsOff = !foot
-            holder.setPadding(0, 0, 0, if (foot) dp(70) else dp(12) + navH())
-            scroll.isVerticalFadingEdgeEnabled = foot
-            (scrollBox.layoutParams as LinearLayout.LayoutParams).bottomMargin = if (foot) dp(16) + navH() else 0
-            scrollBox.requestLayout()
             pinned.visibility = if (pinned.childCount > 0) View.VISIBLE else View.GONE
             scroll.scrollTo(0, 0)
             for (k in 0 until tabs.childCount) styleChip(tabs.getChildAt(k) as TextView, k == i)
@@ -5919,7 +5915,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (long && !runsOff) { sc.isVerticalFadingEdgeEnabled = true; sc.setFadingEdgeLength(dp(if (buttons) 100 else 28)) }
         // the scrolling part reaches into the window's right margin, so the scroll handle sits there and not on the words
         val holder = FrameLayout(ctx)
-        holder.setPadding(0, 0, dp(side), if (!long) 0 else if (runsOff) dp(12) + navH() else dp(if (buttons) 70 else 12))
+        holder.setPadding(0, 0, dp(side), if (!long || runsOff) 0 else dp(if (buttons) 70 else 12))
         sc.addView(holder)
         val pin = if (roomToPin()) head else null
         // the list runs up behind a pinned search box by its corner radius, so rows go out of sight under its curve with no gap
@@ -5930,6 +5926,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             all.addView(head); all.addView(body)
             holder.addView(all)
         } else holder.addView(body)
+        if (runsOff) { body.setPadding(body.paddingLeft, body.paddingTop, body.paddingRight, 0); endLevel(holder) }
         val lpBody = if (tall) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lpBody.topMargin = dp(if (pin == null) 14 else 4) - tuck
         // a head stays put above the scrolling part, so the scroll handle starts under it
@@ -6136,7 +6133,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     /** The person's own rules in a text box, like "Custom filtering rules" in AdGuard Home. */
-    private fun rulesView(ctx: Context, footBtn: TextView): View {
+    private fun rulesView(ctx: Context): View {
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
         outer.setPadding(dp(20), dp(14), dp(20), dp(24))
@@ -6144,6 +6141,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val textBox = LinearLayout(ctx); textBox.orientation = LinearLayout.VERTICAL
         textBox.visibility = View.GONE
         var drawCards: () -> Unit = {}
+        var swapText: () -> Unit = {}
         var addMode = 0   // 0 block, 1 allow
         val modeRow = LinearLayout(ctx); modeRow.orientation = LinearLayout.HORIZONTAL
         val input = field(ctx, "ads.example.com")
@@ -6158,7 +6156,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val addCard = card(ctx, 14)
         addCard.addView(txt(ctx, "Custom filtering rules", 17f, inkC, true))
         addCard.addView(txt(ctx, "Add a host to block, or allow one a list blocks.", 13f, mutedC).also { it.setPadding(0, dp(2), 0, dp(10)) })
-        addCard.addView(modeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
+        val topRow = LinearLayout(ctx); topRow.orientation = LinearLayout.HORIZONTAL; topRow.gravity = Gravity.CENTER_VERTICAL
+        topRow.addView(modeRow)
+        topRow.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+        topRow.addView(chip(ctx, "Edit as text", false) { swapText() })
+        addCard.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
         val addRow = LinearLayout(ctx); addRow.orientation = LinearLayout.HORIZONTAL; addRow.gravity = Gravity.CENTER_VERTICAL
         addRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addRow.addView(pill(ctx, "Add", true, true) {
@@ -6221,7 +6223,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         }
         val c = card(ctx, 16)
         c.addView(txt(ctx, "Custom filtering rules", 17f, inkC, true))
-        c.addView(txt(ctx, "One rule per line. Adblock rules and hosts file lines both work.", 13f, mutedC).also { it.setPadding(0, dp(2), 0, dp(12)) })
+        c.addView(txt(ctx, "One rule per line. Adblock rules and hosts file lines both work.", 13f, mutedC).also { it.setPadding(0, dp(2), 0, dp(10)) })
+        // in the same spot as Edit as text, so it takes one tap there and back
+        val backRow = LinearLayout(ctx); backRow.gravity = Gravity.END
+        backRow.addView(chip(ctx, "Back to rule cards", false) { swapText() })
+        c.addView(backRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
         val ed = EditText(ctx)
         ed.setText(AdBlock.userRules(act))
         ed.typeface = android.graphics.Typeface.MONOSPACE
@@ -6258,14 +6264,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (i < items.size - 1) ex.addView(divider(ctx), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         }
         textBox.addView(ex, cardLp())
-        footBtn.text = "Edit as text"
-        footBtn.visibility = View.VISIBLE
-        footBtn.setOnClickListener {
+        swapText = {
             val toText = textBox.visibility == View.GONE
             if (toText) ed.setText(AdBlock.userRules(act)) else drawCards()
             textBox.visibility = if (toText) View.VISIBLE else View.GONE
             cardsBox.visibility = if (toText) View.GONE else View.VISIBLE
-            footBtn.text = if (toText) "Back to rule cards" else "Edit as text"
         }
         outer.addView(cardsBox)
         outer.addView(textBox)
@@ -6345,7 +6348,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     }
 
     /** The requests pages made, blocked or processed, with a button to block or unblock a host. Like the query log in AdGuard Home. */
-    private fun logView(ctx: Context, footBtn: TextView, pin: LinearLayout?, openCheck: (String) -> Unit): View {
+    private fun logView(ctx: Context, pin: LinearLayout?, openCheck: (String) -> Unit): View {
         val outer = LinearLayout(ctx)
         outer.orientation = LinearLayout.VERTICAL
         outer.setPadding(dp(20), dp(if (pin == null) 14 else 0), dp(20), dp(24))
@@ -6356,6 +6359,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         chips.orientation = LinearLayout.HORIZONTAL
         chips.gravity = Gravity.CENTER_VERTICAL
         (pin ?: outer).addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
+        val narrow = resources.displayMetrics.widthPixels / resources.displayMetrics.density < 600
+        val actions = LinearLayout(ctx)
+        actions.orientation = LinearLayout.HORIZONTAL
+        actions.gravity = Gravity.CENTER_VERTICAL
+        if (narrow) (pin ?: outer).addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
         var refill: () -> Unit = {}
         var drawChipsRef: () -> Unit = {}
         val painters = HashMap<String, MutableList<() -> Unit>>()
@@ -6458,9 +6466,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             arrayOf("All", "Blocked", "Processed").forEachIndexed { i, name ->
                 chips.addView(chip(ctx, name + " " + String.format("%,d", counts[i]), i == mode) { mode = i; drawChips(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(6) })
             }
-            chips.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-            chips.addView(pill(ctx, "\u21BB", false, true) { drawChips(); fill() })
-            chips.addView(pill(ctx, "Clear", false, true) { QueryLog.clear(); drawChips(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(6); it.rightMargin = dp(if (pin == null) 16 else 0) })
+            // a phone has no room for the buttons beside the chips, so they get a row of their own under them
+            actions.removeAllViews()
+            val row = if (narrow) actions else chips
+            row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+            row.addView(pill(ctx, "\u21BB", false, true) { drawChips(); fill() })
+            row.addView(pill(ctx, "Export", false, true) {
+                if (QueryLog.list().isEmpty()) flash("Nothing to export yet")
+                else act.saveTextFile("KlickDock-query-log.txt", QueryLog.export())
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(6) })
+            row.addView(pill(ctx, "Clear", false, true) { QueryLog.clear(); drawChips(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(6); it.rightMargin = dp(if (pin == null) 16 else 0) })
         }
         drawChipsRef = { drawChips() }
         search.addTextChangedListener(object : android.text.TextWatcher {
@@ -6470,12 +6485,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         })
         drawChips(); fill()
         outer.addView(listBox)
-        footBtn.text = "Export log"
-        footBtn.visibility = View.VISIBLE
-        footBtn.setOnClickListener {
-            if (QueryLog.list().isEmpty()) flash("Nothing to export yet")
-            else act.saveTextFile("KlickDock-query-log.txt", QueryLog.export())
-        }
         return outer
     }
 
