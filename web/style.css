@@ -430,6 +430,13 @@ body.freordering .side-h .addbtn span { display: none; }
 
 .imp-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px}
 .imp-list{max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.kds-box{position:relative}
+.kds-h{position:absolute;top:0;right:-19px;width:26px;height:54px;padding-left:13px;touch-action:none;cursor:grab}
+.kds-h[hidden]{display:none}
+#layer .kds-h svg{display:block;width:10px;height:54px;fill:var(--accent)}
+#layer .kds-h circle{fill:var(--accent-ink)}
+.imp-list.kds-on{scrollbar-width:none}
+.imp-list.kds-on::-webkit-scrollbar{display:none}
 .imp-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
 .imp-row:last-child{border-bottom:0}
 .imp-row input{width:20px;height:20px;accent-color:var(--accent);flex:none}

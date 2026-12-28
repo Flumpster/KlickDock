@@ -257,6 +257,7 @@ function pickLinks(links){
     const boxes = () => [...m.body.querySelectorAll('input[type=checkbox]:not(:disabled)')];
     const upd = () => { const on = boxes().filter(c => c.checked).length; m.body.querySelector("#impCount").textContent = on + " of " + links.length + " ticked"; m.body.querySelector("#impAll").textContent = on ? "None" : "All"; m.foot.querySelector("#impAdd").disabled = !on; };
     m.body.addEventListener("change", upd);
+    kdsGrip(m.body.querySelector(".imp-list"));
     m.body.querySelector("#impAll").onclick = () => { const on = boxes().some(c => c.checked); boxes().forEach(c => c.checked = !on); upd(); };
     upd();
   });

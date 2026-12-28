@@ -550,6 +550,28 @@ function sfLeave(wrap){
   queueMicrotask(() => { if (sfOpened !== opened) ghost.classList.add("sf-under"); setTimeout(() => ghost.remove(), 210); });
 }
 // the end of a long window fades out while there is more below
+// The yellow grip of the long lists, for a list that scrolls inside a window. It sits beside the list so it never covers a row.
+function kdsGrip(list){
+  const box = document.createElement("div"); box.className = "kds-box";
+  list.before(box); box.appendChild(list);
+  const h = document.createElement("div"); h.className = "kds-h"; h.hidden = true; h.setAttribute("aria-hidden", "true");
+  h.innerHTML = '<svg viewBox="0 0 10 54" width="10" height="54"><rect width="10" height="54" rx="5"/>' + [20, 27, 34].map(y => '<circle cx="3.2" cy="' + y + '" r="1.2"/><circle cx="6.8" cy="' + y + '" r="1.2"/>').join("") + '</svg>';
+  box.appendChild(h);
+  const range = () => list.scrollHeight - list.clientHeight, track = () => Math.max(1, list.clientHeight - 54 - 12);
+  const place = () => {
+    const long = range() > Math.max(200, list.clientHeight / 2);
+    h.hidden = !long; list.classList.toggle("kds-on", long);
+    if (long) h.style.transform = "translateY(" + (6 + track() * list.scrollTop / range()) + "px)";
+  };
+  list.addEventListener("scroll", place, { passive: true });
+  new ResizeObserver(place).observe(list);
+  let grab = null;
+  h.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); grab = e.clientY - h.getBoundingClientRect().top; h.setPointerCapture(e.pointerId); });
+  h.addEventListener("pointermove", e => { if (grab === null) return; const y = e.clientY - grab - list.getBoundingClientRect().top - 6; list.scrollTop = range() * Math.min(1, Math.max(0, y / track())); });
+  h.addEventListener("pointerup", () => grab = null);
+  h.addEventListener("pointercancel", () => grab = null);
+  place();
+}
 function sfFade(body){
   const look = () => body.classList.toggle("sf-more", body.scrollHeight - body.scrollTop - body.clientHeight > 4);
   body.addEventListener("scroll", look, { passive: true });
