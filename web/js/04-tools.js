@@ -446,6 +446,17 @@ function applyCheck(l, r){
 // Asks the app about one address. The wait is longer than the app can take, so a slow site isn't called dead while it is still being tried.
 const askCheck = url => ask("checkLink", [url], () => webCheck(url), 90000);
 const noAnswer = r => !+r.code && !r.cert;
+// An ended listing and the like can answer "not found" while still showing everything, so a heading that names the saved link counts.
+// Short names are left out, a site's own name is often the heading of its "not found" page.
+const plainName = s => String(s || "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+function stillShows(l, heads){
+  if (!Array.isArray(heads)) return false;
+  // the site's name on the end of a title, as in "Thing | Shop", is not part of the heading
+  const name = plainName(String(l.title || "").replace(/\s+[|–—·-]\s+[^|–—·-]*$/, ""));
+  const tight = /[\u3040-\u9fff\uac00-\ud7af]/.test(name);   // writing that needs few letters and no spaces
+  if (tight ? name.length < 8 : name.length < 15 || name.split(" ").length < 3) return false;
+  return heads.some(h => (" " + plainName(h) + " ").includes(" " + name + " "));
+}
 // A link that fails the quick check gets opened out of sight in a real page before it is called dead. Private links stay out of it.
 // Only so many pages are opened at once, fewer on a device with less memory. The rest wait here, so Stop can drop them.
 let looks = 0; const lookQueue = [];
@@ -459,6 +470,7 @@ async function realLook(l, r, stopped){
   try {
     if (stopped && stopped()) return r;
     const b = await ask("openCheck", [l.url], null, 90000);
+    if (!b.ok && stillShows(l, b.heads)) return { code: 200 };
     if (unsure) return b.gone ? { code: 404, err: "Page not found" } : r;
     return b.ok ? { code: 200, final: b.final } : r;
   } finally { looks--; const go = lookQueue.shift(); if (go) go(); }
@@ -479,9 +491,10 @@ async function secondLook(l, r, stopped){
 let netErr = "";   // why that last failed, shown when a check gives up
 async function online(){ const r = await askCheck("https://www.google.com/generate_204"); netErr = r.err || ""; return !noAnswer(r); }
 // A page that opens properly in the browser is proof enough, so its Dead mark comes off.
-window.KD.pageOk = urls => {
+window.KD.pageOk = (urls, heads) => {
   const keys = new Set(urls.filter(Boolean).map(normKey));
-  const hit = db.links.filter(l => isDead(l) && keys.has(normKey(l.url)));
+  // headings are only sent for a page that answered "not found", and then they have to name the link
+  const hit = db.links.filter(l => isDead(l) && keys.has(normKey(l.url)) && (heads === undefined || stillShows(l, heads)));
   if (!hit.length) return;
   hit.forEach(l => { l.st = { ok: true, c: 200, t: now(), to: "", e: "" }; });
   persist(); render();

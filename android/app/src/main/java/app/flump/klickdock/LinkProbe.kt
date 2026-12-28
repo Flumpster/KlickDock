@@ -35,6 +35,13 @@ class LinkProbe(private val act: MainActivity) {
   return /$JUNK_TEXT/i.test(t + ' ' + b);
 })()"""
 
+        /** The page's main headings, or its title when it has none. Ones that only say "not found" are left out. */
+        const val HEADS_JS = """(function(){
+  var h = [].map.call(document.querySelectorAll('h1'), function(e){ return (e.innerText || e.textContent || '').trim(); }).filter(Boolean);
+  if (!h.length) h = [(document.title || '').trim()];
+  return h.filter(function(s){ return !/$JUNK_TITLE/i.test(s); }).slice(0, 5).map(function(s){ return s.slice(0, 300); });
+})()"""
+
         private const val LIMIT_MS = 7000L
         private const val SETTLE_MS = 1500L
     }
@@ -107,12 +114,23 @@ class LinkProbe(private val act: MainActivity) {
             job.done(answer)
             next()
         }
+        // some pages answer "not found" and still show everything, so the headings go back for the saved name to be looked for
+        fun finishWithHeads(answer: JSONObject) {
+            w.evaluateJavascript(HEADS_JS) { h ->
+                try { answer.put("heads", org.json.JSONArray(h)) } catch (e: Exception) { }
+                finish(answer.toString())
+            }
+        }
+        fun notThere() = code.get() == 404 || code.get() == 410
         open[w] = { finish(no) }
         fun yes(url: String) = JSONObject().put("ok", true).put("final", url).toString()
         // Out of time. A page that has put real words on screen works even if it is still loading, anything else gets no more waiting.
         limit = Runnable {
             val url = w.url ?: ""
-            if (failed.get() || !url.startsWith("http")) finish(no)
+            if (url.startsWith("http") && notThere()) {
+                main.postDelayed({ finish(no) }, 1000)
+                finishWithHeads(JSONObject().put("ok", false))
+            } else if (failed.get() || !url.startsWith("http")) finish(no)
             else {
                 main.postDelayed({ finish(no) }, 1000)   // in case the page is too stuck to be read
                 w.evaluateJavascript(JUNK_JS) { junk ->
@@ -125,7 +143,7 @@ class LinkProbe(private val act: MainActivity) {
         val gone = JSONObject().put("ok", false).put("gone", true).toString()
         judge = Runnable {
             val url = w.url ?: ""
-            if (code.get() == 404 || code.get() == 410) finish(gone)
+            if (notThere()) finishWithHeads(JSONObject().put("ok", false).put("gone", true))
             else if (!url.startsWith("http")) finish(no)
             else w.evaluateJavascript(JUNK_JS) { junk -> finish(if (junk == "true") gone else if (failed.get()) no else yes(url)) }
         }

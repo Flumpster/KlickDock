@@ -147,6 +147,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         // the address a page load started from, before any redirect. A retry starts again from here, like typing it in again does
         @Volatile var firstUrl = ""
         @Volatile var httpFail = false   // the page itself answered with an error, such as 404
+        @Volatile var httpGone = false   // that error was "not found" or "gone"
         var failedUrl = ""   // the address the site answered with an error, so it isn't counted as a page that works
     }
 
@@ -1566,9 +1567,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** Tells the library a saved address opened, so a Dead mark on it comes off. The address first asked for counts as well as where it led. */
-    private fun pageWorks(t: Tab, url: String) {
+    private fun pageWorks(t: Tab, url: String, heads: String? = null) {
         if (t.priv) return
-        act.js("try{KD.pageOk([" + JSONObject.quote(t.firstUrl) + "," + JSONObject.quote(url) + "])}catch(e){}")
+        act.js("try{KD.pageOk([" + JSONObject.quote(t.firstUrl) + "," + JSONObject.quote(url) + "]" + (if (heads != null) ",$heads" else "") + ")}catch(e){}")
     }
 
     private fun loadIfNeeded(t: Tab) {
@@ -4527,7 +4528,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (!request.isForMainFrame && t.ident == "pc" && request.url.host == "challenges.cloudflare.com") view.post { dropPc(t, t.url) }
             if (request.isForMainFrame) {
                 t.asking = hostOf(request.url.toString())
-                if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false }
+                if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false; t.httpGone = false }
                 synchronized(t.stopped) { t.stopped.clear() }; synchronized(t.errors) { t.errors.clear() }
                 if (request.url.scheme == "http" || request.url.scheme == "https") { if (devMode && !isBank(request.url.host ?: "", t.priv)) noteLoad(t, request) }
                 t.blocked = 0   // a new page starts here, ahead of every request it makes, so the page count can't be wiped late by the page-started callback
@@ -4629,6 +4630,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // a holding or "not found" page can answer as if all is well, so the page is read before a Dead mark comes off
                 if (view.url == url && !t.httpFail) view.evaluateJavascript(LinkProbe.JUNK_JS) { junk -> if (junk != "true") pageWorks(t, url) }
             }, 1500)
+            // a page can answer "not found" and still be all there, so its headings are checked against the saved name
+            if (!t.errorShown && t.httpGone && url.startsWith("http")) view.postDelayed({
+                if (view.url == url && t.httpGone) view.evaluateJavascript(LinkProbe.HEADS_JS) { heads -> pageWorks(t, url, heads) }
+            }, 1500)
             t.failedUrl = ""
             if (!t.priv && (url.startsWith("http://") || url.startsWith("https://"))) { suggest.visit(url, view.title ?: ""); saveVisitedSoon() }
             bgDone(t)
@@ -4691,6 +4696,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
             if (request.isForMainFrame) {
                 t.failedUrl = request.url.toString(); t.httpFail = true
+                t.httpGone = errorResponse.statusCode == 404 || errorResponse.statusCode == 410
                 if (errorResponse.responseHeaders?.any { it.key.equals("cf-mitigated", true) } == true) dropPc(t, request.url.toString())
             }
         }
