@@ -83,6 +83,7 @@ private val engines = listOf(
 class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private class Tab(var web: WebView) {
+        var stuck = 0   // how many things the page keeps on its bottom edge
         var opener: Tab? = null   // the tab whose link opened this one, Back returns there
         val failed = HashSet<String>()   // addresses that ended on an error page here, so Back steps over them
         @Volatile var asking = ""   // the site being opened right now, before its page shows
@@ -1765,6 +1766,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val cover = prev?.takeIf { t.painted && t.shownW != it.web.width }
         current = t
         barsFinger = false
+        pinned?.let { removeView(it) }; pinned = null; pinTurn++; pinAsked = 0L
+        (t.web as? PullWeb)?.below = barsExtra()
         if (barsExtra() > 0) barsPut(barsAt(), true)
         barsFitSoon(120L)
         chipShown = null
@@ -3150,6 +3153,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsFresh() {
         barsFinger = true
         barsStop()   // a touch while they are still sliding takes hold of them where they are
+        pinStart()
     }
 
     private fun barsStop() {
@@ -3172,7 +3176,108 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val v = content.getChildAt(i)
             if (((v.layoutParams as? FrameLayout.LayoutParams)?.gravity ?: 0) and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM) v.translationY = off - barsExtra()
         }
-        current?.let { barsTell(it, still); followPageColour(it) }
+        current?.let {
+            if (still && !barsFinger) pinEnd(it) else if (pinned == null) barsTell(it, still)
+            followPageColour(it)
+        }
+    }
+
+    // What a page has stuck to its bottom edge can only be moved by the page, a few frames late, which looked like a stutter. So while
+    // a finger is down a still picture of it is pinned to the edge of the screen, and the real one is hidden until all is at rest
+    private class PinView(context: Context) : View(context) {
+        var pic: Bitmap? = null
+        var top = 0f                                   // where the picture starts
+        var shapes: List<Pair<RectF, Float>> = emptyList()   // the parts of it that are shown, with how round their corners are
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val path = android.graphics.Path()
+        override fun onDraw(c: Canvas) {
+            val p = pic ?: return
+            for ((r, round) in shapes) {
+                c.save()
+                path.reset(); path.addRoundRect(r, round, round, android.graphics.Path.Direction.CW)
+                c.clipPath(path)
+                c.drawBitmap(p, 0f, top, paint)
+                c.restore()
+            }
+        }
+    }
+    private var pinned: PinView? = null
+    private var pinTurn = 0
+    private var pinAsked = 0L        // when a finger came down on a page that has something to pin, 0 once it is dealt with
+
+    private fun pinStart() {
+        val t = current ?: return
+        val turn = ++pinTurn
+        pinAsked = 0L
+        if (pinned != null) { pinHide(t, turn); return }   // still up from the last touch
+        val at = barsAt()
+        if (android.os.Build.VERSION.SDK_INT < 26 || t.stuck == 0 || barsExtra() == 0 || (at != 0f && at != barsExtra().toFloat()) || width <= 0) return
+        pinAsked = android.os.SystemClock.uptimeMillis()
+        val web = IntArray(2); t.web.getLocationInWindow(web)
+        val own = IntArray(2); getLocationInWindow(own)
+        val from = height / 2
+        val pic = Bitmap.createBitmap(width, height - from, Bitmap.Config.ARGB_8888)
+        var boxes: JSONArray? = null
+        var copied = false
+        fun both() {
+            val l = boxes ?: return
+            if (!copied || turn != pinTurn || t !== current || pinned != null) return
+            if (l.length() == 0 || !barsFinger || barsAt() != at) { pinAsked = 0L; return }
+            val wide = t.web.width.toFloat()
+            val x = (web[0] - own[0]).toFloat(); val y = (web[1] - own[1]).toFloat()
+            val v = PinView(context)
+            v.shapes = (0 until l.length()).mapNotNull { i ->
+                val r = l.optJSONArray(i) ?: return@mapNotNull null
+                val box = RectF(x + r.optDouble(0).toFloat() * wide, y + r.optDouble(1).toFloat() * wide, x + r.optDouble(2).toFloat() * wide, y + r.optDouble(3).toFloat() * wide)
+                if (box.top < from) null else Pair(box, r.optDouble(4).toFloat() * wide)
+            }
+            if (v.shapes.size < l.length()) { pinAsked = 0L; return }
+            v.pic = pic; v.top = from.toFloat()
+            pinned = v
+            addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            pinHide(t, turn)
+        }
+        barsAsk(t, false) { boxes = it; both() }
+        try {
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(own[0], own[1] + from, own[0] + width, own[1] + height), pic, { res ->
+                if (res == android.view.PixelCopy.SUCCESS) { copied = true; both() } else if (turn == pinTurn) pinAsked = 0L
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (e: Exception) { pinAsked = 0L }
+    }
+
+    /** The picture is up, so the page can hide the real one. The bars wait for that, and the page scrolls as usual meanwhile. */
+    private fun pinHide(t: Tab, turn: Int) {
+        barsAsk(t, true) {
+            t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) { if (turn == pinTurn) pinAsked = 0L }
+            })
+        }
+    }
+
+    /** All is still, so the real one is put in its place and shown, and then the picture goes. */
+    private fun pinEnd(t: Tab) {
+        val turn = ++pinTurn
+        pinAsked = 0L
+        val v = pinned
+        fun gone() { if (v != null && pinned === v) { removeView(v); pinned = null } }
+        barsAsk(t, false) {
+            if (v != null && turn == pinTurn) t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) { v.postDelayed({ if (turn == pinTurn) gone() }, 32L) }
+            })
+        }
+        v?.postDelayed({ if (turn == pinTurn) gone() }, 600L)   // never left up, even if the page doesn't answer
+    }
+
+    /** Tells the page how much of it is on screen now that all is still, and hears what it has stuck to its bottom edge. */
+    private fun barsAsk(t: Tab, hide: Boolean, then: (JSONArray) -> Unit) {
+        val wide = t.web.width
+        val seen = shell.height - body.top + barsAt()
+        if (wide <= 0 || seen <= 0f || !barsPage(t)) { t.stuck = 0; then(JSONArray()); return }
+        t.web.evaluateJavascript(BarLift.JS + ";window.__kdb?__kdb(" + (seen / wide) + ",1," + (if (hide) 1 else 0) + "):[]") { r ->
+            val l = try { JSONArray(r) } catch (e: Exception) { JSONArray() }
+            t.stuck = l.length()
+            then(l)
+        }
     }
 
     /** Tells the page how much of it is on screen. */
@@ -3180,9 +3285,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val wide = t.web.width
         val seen = shell.height - body.top + barsAt() - (if (still) 0f else barsLead)
         if (wide <= 0 || seen <= 0f || !barsPage(t)) { then?.invoke(); return }
-        val call = "__kdb(" + (seen / wide) + "," + (if (still) 1 else 0) + ")"
-        if (still) t.web.evaluateJavascript(BarLift.JS + ";window.__kdb&&" + call) { then?.invoke() }
-        else t.web.evaluateJavascript("window.__kdb&&$call", null)
+        if (still) barsAsk(t, false) { then?.invoke() }
+        else t.web.evaluateJavascript("window.__kdb&&__kdb(" + (seen / wide) + ",0)", null)
     }
 
     /** A web page the bars can slide away on. Error pages, the start page and banking sites are left as they are. */
@@ -3212,6 +3316,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val lp = column.layoutParams as LinearLayout.LayoutParams
                 lp.bottomMargin = -want
                 column.layoutParams = lp
+                tabs.forEach { (it.web as? PullWeb)?.below = want }
                 barsPut(if (barsAt() > 0f) want.toFloat() else 0f)
             }
         }
@@ -3219,7 +3324,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** Whether the bars would move if the finger went up (true) or down. */
     private fun barsCan(up: Boolean): Boolean =
-        !barsStay() && barsGoing == null && barsExtra() > 0 && (if (up) barsAt() < barsExtra() else barsAt() > 0f)
+        !barsStay() && barsGoing == null && barsExtra() > 0 && (pinAsked == 0L || android.os.SystemClock.uptimeMillis() - pinAsked > 250L) && (if (up) barsAt() < barsExtra() else barsAt() > 0f)
+
+    /** Whether a flick that way moves the page, so the bars should go with it. */
+    private fun barsWay(up: Boolean): Boolean {
+        val w = current?.web as? PullWeb ?: return false
+        return !barsStay() && barsExtra() > 0 && w.scrolled == (if (up) 1 else -1) && (if (up) barsAt() < barsExtra() else barsAt() > 0f)
+    }
 
     /** The finger moving on the page, up being more than 0. Gives back what is left once the bars are all the way. */
     private fun barsDrag(d: Float): Float {
@@ -3240,8 +3351,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             // the bars had the finger, so a flick is passed on to the page
             if (had && flick) current?.web?.flingScroll(0, speed.toInt())
             barsAway(away && !barsStay() && (current?.web?.scrollY ?: 0) > 0)
+        } else if (!had && Math.abs(speed) > dp(300) && barsWay(speed > 0)) {
+            barsAway(speed > 0)   // flicked before the bars could take the finger
         } else {
-            if (had) barsPut(at, true)
+            if (had || pinned != null) barsPut(at, true)
+            pinTurn += if (pinned == null) 1 else 0
+            pinAsked = 0L
             current?.let { barsFollow(it.web.scrollY) }
         }
     }

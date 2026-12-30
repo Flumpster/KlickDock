@@ -1,5 +1,6 @@
 set -x
-mkdir -p out
+mkdir -p out; rm -f out/*
+($ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -E "system-images;android-3[6-9]" | grep x86_64 > out/images.txt)
 (cd .github/bars && python3 -m http.server 8000 >/dev/null 2>&1 &)
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 P=app.flump.klickdock
