@@ -6960,6 +6960,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             }
             blockedBox.addView(line)
         }
+        val segs = ArrayList<View>()
         val items = ArrayList<View>()   // the protection settings, laid out in two columns on wide screens so nothing needs scrolling
         // more room between the settings on tablets, phones stay tight so they scroll less
         val air = if (winDp >= 600) 10 else 7
@@ -6995,6 +6996,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             col.addView(text(caption, 12f, mutedC))
             val seg = LinearLayout(ctx); seg.orientation = LinearLayout.HORIZONTAL
             seg.setPadding(0, dp(12), 0, 0)
+            segs.add(seg)
             val opts = listOf("ask" to "Ask", "always" to "Always", "off" to "Off")
             val views = ArrayList<TextView>()
             fun paint(sel: String) {
@@ -7088,6 +7090,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             var gap = air
             var noteTop = air + 7
             var foot = 44
+            // a phone also gives up some of the room at the bottom, which otherwise leaves it scrolling over nothing
+            var segTop = 12
+            var botRoom = 16
+            var noteFoot = 8
+            var headTop = 14
             while (over()) {
                 if (secTop > 12) secTop -= 2
                 else if (noteTop > gap + 3) noteTop -= 2
@@ -7095,10 +7102,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 else if (gap > 7) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
                 else if (foot > 32) foot -= 4
                 else if (phoneUp && gap > 3) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
+                else if (phoneUp && foot > 12) foot -= 4
+                else if (phoneUp && segTop > 6) { segTop -= 2; segs.forEach { it.setPadding(0, dp(segTop), 0, 0) } }
+                else if (phoneUp && botRoom > 6) { botRoom -= 2; outer.setPadding(0, 0, 0, dp(botRoom) + navH()) }
+                else if (phoneUp && noteFoot > 2) noteFoot -= 2
+                else if (phoneUp && headTop > 8) headTop -= 2
                 else break
                 secPad(false)
-                note.setPadding(0, dp(noteTop), 0, dp(8))
-                box.setPadding(dp(24), dp(14), dp(24), dp(foot))
+                note.setPadding(0, dp(noteTop), 0, dp(noteFoot))
+                box.setPadding(dp(24), dp(headTop), dp(24), dp(foot))
             }
         }
         AlertDialog.Builder(ctx).setView(outer)

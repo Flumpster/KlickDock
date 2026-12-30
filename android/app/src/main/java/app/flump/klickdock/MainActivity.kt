@@ -127,7 +127,6 @@ class MainActivity : Activity() {
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
         if (Build.VERSION.SDK_INT >= 30) root.viewTreeObserver.addOnPreDrawListener { clearTop(); slideTop(); keyboardRoom(); true }
-        if (Build.VERSION.SDK_INT >= 30) followKeyboard()
         if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(android.content.res.Resources.ID_NULL)
         // after a change of screen the cover stays on until the page has drawn
         DevTools.quickWords(this)?.let { words ->
@@ -646,38 +645,6 @@ class MainActivity : Activity() {
         seenTop = top
     }
 
-    private var keysSliding = false
-    /** The library makes its own room for the keyboard. While the keyboard is rising the page stays full size behind it, so no gap
-     *  shows, and is told how far it will come so it can glide the box being typed in out of the way. A web page is left to Android. */
-    private fun followKeyboard() {
-        if (Build.VERSION.SDK_INT < 30) return
-        val kb = android.view.WindowInsets.Type.ime()
-        root.setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-            override fun onPrepare(a: android.view.WindowInsetsAnimation) {
-                if (a.typeMask and kb != 0 && !browser.isOpen) keysSliding = true
-            }
-            override fun onStart(a: android.view.WindowInsetsAnimation, bounds: android.view.WindowInsetsAnimation.Bounds): android.view.WindowInsetsAnimation.Bounds {
-                if (a.typeMask and kb != 0 && !browser.isOpen) {
-                    val want = keyboardOverlap()
-                    val now = (web.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
-                    // going down, the page is full size straight away and the keyboard uncovers it
-                    // turned back before it was up, so the page is told nothing is coming after all
-                    if (want == 0 && now == 0) web.evaluateJavascript("window.kbComing&&kbComing(0)", null)
-                    else if (want <= now) setKeyboardRoom(want)
-                    // only a window that can glide its box clear waits for the keyboard, anything else makes room at once
-                    else web.evaluateJavascript("window.kbComing&&kbComing(${((want - now) / resources.displayMetrics.density).toInt()})") { r ->
-                        if (r != "true" && !browser.isOpen) setKeyboardRoom(want)
-                    }
-                }
-                return bounds
-            }
-            override fun onProgress(insets: android.view.WindowInsets, running: MutableList<android.view.WindowInsetsAnimation>) = insets
-            override fun onEnd(a: android.view.WindowInsetsAnimation) {
-                if (a.typeMask and kb != 0) { keysSliding = false; root.invalidate() }
-            }
-        })
-    }
-
     /** How much of the app the keyboard covers once it is up. */
     private fun keyboardOverlap(): Int {
         if (Build.VERSION.SDK_INT < 30) return 0
@@ -693,13 +660,31 @@ class MainActivity : Activity() {
         web.layoutParams = lp
     }
 
+    private var keysWanted = 0
+    private val keysArrived = Runnable { if (!browser.isOpen) setKeyboardRoom(keysWanted) }
+
+    /** The library makes its own room for the keyboard. While it is rising the page stays full size behind it, so no gap shows, and
+     *  is told how far it will come so it can glide the box being typed in out of the way. A web page is left to Android. */
     @Suppress("DEPRECATION")
     private fun keyboardRoom() {
         if (Build.VERSION.SDK_INT < 30) return
         val mode = if (browser.isOpen) android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE else android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         if (window.attributes.softInputMode and android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST != mode) window.setSoftInputMode(mode)
-        if (browser.isOpen) { keysSliding = false; setKeyboardRoom(0) }
-        else if (!keysSliding) setKeyboardRoom(keyboardOverlap())
+        if (browser.isOpen) { web.removeCallbacks(keysArrived); keysWanted = 0; setKeyboardRoom(0); return }
+        val want = keyboardOverlap()
+        if (want == keysWanted) return
+        keysWanted = want
+        web.removeCallbacks(keysArrived)
+        val now = (web.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
+        // gone again before room was made for it, so the page is told nothing is coming after all
+        if (want == 0 && now == 0) web.evaluateJavascript("window.kbComing&&kbComing(0)", null)
+        // going down, the page is full size straight away and the keyboard uncovers it
+        else if (want <= now) setKeyboardRoom(want)
+        // only a window that can glide its box clear waits for the keyboard, anything else makes room at once
+        else web.evaluateJavascript("window.kbComing&&kbComing(${((want - now) / resources.displayMetrics.density).toInt()})") { r ->
+            if (keysWanted != want || browser.isOpen) return@evaluateJavascript
+            if (r == "true") web.postDelayed(keysArrived, 400) else setKeyboardRoom(want)
+        }
     }
 
     private var privBars = false

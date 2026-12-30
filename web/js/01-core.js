@@ -653,16 +653,24 @@ function kbStay(){
     const wrap = m.el, sheet = wrap.querySelector(".sheet"), body = m.body, at = document.activeElement;
     if (["km-wrap", "sf-own", "iex-wrap", "m-tuck"].some(c => wrap.classList.contains(c))) return;
     const typing = !!(at && wrap.contains(at) && at.matches(KB_BOX));
+    // with no keyboard about, remember how tall the window is and put back anything that was scrolled for one
+    const down = !kbUnder && kbTall[innerWidth] - innerHeight <= 150;
+    if (down && !wrap.classList.contains("kb-stay")) m.kbHigh = sheet.offsetHeight;
     // a window without buttons has nothing to leave behind, and its results want to sit above the keyboard
     const stay = typing && m.foot.children.length > 0 && kbTall[innerWidth] - innerHeight + kbUnder > 150;
     if (!stay) {
-      if (wrap.classList.contains("kb-stay")) { wrap.classList.remove("kb-stay"); wrap.style.height = wrap.style.bottom = sheet.style.maxHeight = sheet.style.translate = ""; }
+      if (wrap.classList.contains("kb-stay")) { wrap.classList.remove("kb-stay"); wrap.style.height = wrap.style.bottom = sheet.style.height = sheet.style.maxHeight = sheet.style.translate = ""; }
+      if (down && m.kbScroll != null) { body.scrollTo({ top: m.kbScroll, behavior: "smooth" }); m.kbScroll = null; }
       return;
     }
     const full = kbTall[innerWidth];
     wrap.classList.add("kb-stay");
     wrap.style.bottom = "auto"; wrap.style.height = full + "px";
-    sheet.style.maxHeight = Math.round(full * (innerWidth >= 600 ? .88 : .92)) + "px";
+    // exactly as tall as it was, or its title moves
+    const high = m.kbHigh || Math.round(full * (innerWidth >= 600 ? .88 : .92));
+    if (m.kbHigh) sheet.style.height = high + "px";
+    sheet.style.maxHeight = high + "px";
+    if (m.kbScroll == null) m.kbScroll = body.scrollTop;
     // where things are without the lift that may already be on
     const was = sheet.style.translate, off = () => sheet.getBoundingClientRect().top - sheet.offsetTop;
     sheet.style.transition = "none"; sheet.style.translate = "";
