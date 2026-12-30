@@ -1540,7 +1540,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
-            p.onScrolled = { y, dy, room -> if (t === current) { barsFollow(y, dy, room); snapSoon(t, 350L); followPageColour(t) } }
+            p.onScrolled = { y, dy, room -> if (t === current) { barsFollow(y, dy, room); snapSoon(t, 350L) } }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
