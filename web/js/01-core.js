@@ -560,7 +560,7 @@ async function sfAside(){
   return () => { el.classList.remove("ep-wait"); el.classList.add("ep-back"); el._in = Date.now(); };
 }
 // still waiting below the screen for the one before to go, so there is nothing to slide down
-function sfUnseen(wrap){ return Date.now() - (wrap._in || 0) < 70; }
+function sfUnseen(wrap){ return Date.now() - (wrap._in || 0) < 200; }
 function sfLeave(wrap){
   if (["km-wrap", "iex-wrap", "sf-own", "ep-out", "sf-away"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
   if (sfUnseen(wrap)) return;

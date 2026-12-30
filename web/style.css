@@ -1460,13 +1460,14 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 #layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more:has(+ .sh-foot:empty) { -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
 /* a window on the bottom edge of the screen with no buttons runs straight off it */
 @media (max-width: 719px) { #layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more:has(+ .sh-foot:empty) { -webkit-mask-image: none; mask-image: none; } }
-#layer .modal.ep-win > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
+#layer .modal.ep-win > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); will-change: transform; }
 #layer .modal.ep-win.ep-out > .sheet { animation: epDown .2s ease-in forwards; pointer-events: none; }
 #layer .modal.ep-win.ep-out { background: transparent; transition: background .2s; }
 #layer .modal.ep-wait:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .22s ease-in forwards; pointer-events: none; }
 #layer .modal.ep-back:not(.km-wrap):not(.iex-wrap) > .sheet, #layer .modal.m-over.ep-in > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
 #layer .modal.m-over.ep-in.ep-out > .sheet { animation: epDown .2s ease-in forwards; }
 @media (min-width: 600px) { #layer .modal.ep-in > .sheet { max-width: 544px; } }
+#layer .modal.ep-win.ep-hold > .sheet.sheet { animation: none; transform: translateY(100vh); }
 @keyframes epUp { from { transform: translateY(100vh); } to { transform: none; } }
 @keyframes epDown { from { visibility: visible; transform: none; } to { visibility: hidden; transform: translateY(100vh); } }
 #layer .modal.m-over, #layer .modal.m-over .sheet { animation: none; }
@@ -1942,9 +1943,11 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 #layer .modal.ov-dim > .sheet { filter: brightness(.45); }
 /* one swapped for another slides away behind it */
 #layer .modal.sf-gone.sf-under:not(.km-wrap):not(.iex-wrap) { background: transparent; animation: none; }
+/* the one going stays in front of the new window's shade, so it isn't darkened on the way out */
+#layer .modal.sf-gone.sf-under:not(.km-wrap):not(.iex-wrap) { z-index: 51; }
 #layer .modal.m-over.m-tuck.sf-gone:not(.km-wrap) > .sheet { animation: tkIn .2s ease-in forwards; }
 /* one window at a time: the next starts to rise as the one before is on its way down (sfStack) */
-#layer .modal.sf-after:not(.km-wrap):not(.iex-wrap):not(.sf-gone):not(.ep-out):not(.ep-wait) > .sheet, #layer .modal.sf-return:not(.km-wrap):not(.iex-wrap):not(.sf-gone):not(.ep-out):not(.ep-wait) > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1) .07s backwards; }
+#layer .modal.sf-after:not(.km-wrap):not(.iex-wrap):not(.sf-gone):not(.ep-out):not(.ep-wait) > .sheet, #layer .modal.sf-return:not(.km-wrap):not(.iex-wrap):not(.sf-gone):not(.ep-out):not(.ep-wait) > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1) .2s backwards; }   /* only once the one before has gone, so one thing moves at a time */
 #layer .modal.sf-away:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .2s ease-in forwards; pointer-events: none; }
 
 /* a drop-down's names stay on one line, with the tick a little way off */
@@ -2054,11 +2057,9 @@ html[data-th] :is(#content .head, .tx-prev) :is(h1, .sub), html[data-th] :is(#co
 .tx-prev h1 { margin: 0; font-size: 26px; } .tx-prev .sec-t { margin: 0; }
 .tx-prev { height: 120px; flex: none; justify-content: center; overflow: hidden; }
 .tx-btns { display: flex; gap: 8px; justify-content: center; }
-.tx-parts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-.tx-parts button { height: 34px; padding: 0 13px; border-radius: 17px; border: 1px solid var(--edge); font-size: 13px; color: var(--muted); }
-.tx-parts button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.tx-part { width: 100%; }
 .tx-prev .side-item { min-height: 40px; }
-html[data-tb~="tTitle"] :is(#content .card, #content .row, .tx-prev) .ttl, html[data-tb~="tTitle"] #content .tile .nm, html[data-tb~="tHead"] :is(#content .head, .tx-prev) h1, html[data-tb~="tHead"] :is(#content, .tx-prev) .sec-t, html[data-tb~="tHead"] #side .side-h > span { font-weight: 900; }
+html[data-tb~="tTitle"] :is(#content .card, #content .row, .tx-prev) .ttl, html[data-tb~="tTitle"] #content .tile .nm, html[data-tb~="tHead"] :is(#content .head, .tx-prev) h1, html[data-tb~="tHead"] :is(#content, .tx-prev) .sec-t, html[data-tb~="tHead"] #side .side-h > span { font-weight: 900; -webkit-text-stroke: .35px; }   /* the stroke is for phone fonts that are no heavier at 900 than at bold */
 html[data-tz~="tTitle"] :is(#content .card, #content .row, .tx-prev) .ttl { font-size: 17.5px; }
 html[data-tz~="tTitle"] #content .tile .nm { font-size: 14.5px; }
 html[data-tz~="tMeta"] :is(#content .card, #content .row, .tx-prev) .meta { font-size: 14.5px; }

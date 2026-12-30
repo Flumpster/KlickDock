@@ -56,7 +56,7 @@ function textDialog(){
   const side = (icon, name, n) => '<div class="side-item">' + icon + '<span class="nm">' + name + '</span><span class="ct">' + n + '</span></div>';
   // the name, the sample, and what Standard looks like. Where Standard is already white, Grey takes White's place
   const parts = {
-    tTitle: ["Titles", card, "--ink"], tMeta: ["Card details", card, "--tx-detail"], tTags: ["Tags", card, "--muted"],
+    tTitle: ["Card titles", card, "--ink"], tMeta: ["Card details", card, "--tx-detail"], tTags: ["Tags", card, "--muted"],
     tSide: ["Side bar", side(IC.layers, "All links", 13) + side(IC.later, "Reading list", 3), "--muted"],
     tButtons: ["Buttons", '<div class="tx-btns"><span class="btn">Reorder</span><span class="btn">Select</span><span class="btn pri">Save</span></div>', "--ink"],
     tHead: ["Headings", '<h1>All links</h1><div class="sec-t">' + IC.pin + 'Pinned</div>', "--ink"]
@@ -64,18 +64,18 @@ function textDialog(){
   let part = "tTitle";
   const m = modal({ title: "App text", icon: IC.edit,
     body: '<div class="tx-prev" id="txPrev"></div>' +
-      '<div class="tx-parts" id="txPart">' + Object.keys(parts).map(k => '<button type="button" data-v="' + k + '">' + parts[k][0] + '</button>').join("") + '</div>' +
+      '<select class="field tx-part" id="txPart" aria-label="Part of the app">' + Object.keys(parts).map(k => '<option value="' + k + '">' + parts[k][0] + '</option>').join("") + '</select>' +
       '<div class="tx-cols" id="txCols"></div>' +
       '<div id="txSw"></div>',
     actions: [{ label: "Done", cls: "pri" }] });
   const q = k => m.body.querySelector(k);
-  const change = () => { persist(); applyText(); render(); };
+  // the text is all styled by CSS, so the page behind isn't rebuilt (that could flash)
+  const change = () => { persist(); applyText(); };
   const has = key => String(s[key] || "").split(" ").includes(part);
   const flip = (key, on) => { s[key] = String(s[key] || "").split(" ").filter(x => x && x !== part).concat(on ? [part] : []).join(" "); change(); };
   const draw = () => {
     const [, sample, std] = parts[part];
     q("#txPrev").innerHTML = sample;
-    q("#txPart").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === part));
     q("#txCols").innerHTML = names.map(c => c[0] === "white" && std === "--ink" ? ["grey", "Grey"] : c).map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + ((s[part] || "") === k ? "on" : "") + '"><i style="background:var(' + (k ? "--tx-" + k : std) + ')"></i><span>' + n + '</span></button>').join("");
     // the two switches always do something to the part being shown. Titles and headings are bold to begin with
     const tags = part === "tTags", heavy = part === "tTitle" || part === "tHead";
@@ -83,7 +83,7 @@ function textDialog(){
     bindToggle(m.body, "txOne", on => { if (tags) { s.tSolid = on; change(); } else flip("tBig", on); });
     bindToggle(m.body, "txBold", on => flip("tBold", on));
   };
-  q("#txPart").onclick = e => { const b = e.target.closest("button"); if (b) { part = b.dataset.v; draw(); } };
+  q("#txPart").onchange = e => { part = e.target.value; draw(); };
   q("#txCols").onclick = e => { const b = e.target.closest("button"); if (!b) return; s[part] = b.dataset.v; draw(); change(); };
   draw();
 }

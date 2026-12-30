@@ -136,7 +136,6 @@ function renderSide(){
   if (dead) h += sideItem("dead", "", IC.alert, "Dead links", dead, " bad");
   if (moved) h += sideItem("moved", "", IC.link, "Address changed", moved);
   h += sideItem("trash", "", IC.trash, "Trash", (db.trash || []).length);
-  h += sideItem("vault", "", VIC.key, "Passwords", VAULT.open ? VAULT.data.items.length : vaultExists() ? "Locked" : "New");
   h += '<div class="side-h"><span>Folders</span><span class="side-btns">' + (folderReordering ? "" : '<button class="addbtn" data-act="newFolder" aria-label="New folder">' + IC.folderPlus + '<span>New folder</span></button>') + '<button class="fre' + (folderReordering ? ' on' : '') + '" data-act="reorderFolders" aria-label="' + (folderReordering ? 'Done' : 'Reorder folders') + '">' + GRIP + (folderReordering ? '<span>Done</span>' : '') + '</button></span></div>';
   const tree = folderTree().filter(x => x.f.id !== PRIV);
   // The private folder is always last in the list and can't be moved.

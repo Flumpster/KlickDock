@@ -107,7 +107,7 @@ async function icoFit(src){
 // a window that slides down and away when it closes. A second tap while it goes does nothing.
 function slideShut(m){
   const shut = m.close; let going = false;
-  m.close = v => { if (going) return; going = true; if (sfUnseen(m.el)) return shut(v); m.el.classList.add("ep-out"); setTimeout(() => shut(v), 200); };
+  m.close = v => { if (going) return; going = true; if (sfUnseen(m.el)) return shut(v); m.el.classList.remove("ep-back", "ep-wait", "ep-hold"); m.el.classList.add("ep-out"); setTimeout(() => shut(v), 200); };
 }
 function openEditor(link, pre){
   const isNew = !link;
@@ -126,6 +126,8 @@ function openEditor(link, pre){
     toggleHtml("eLater", "Reading list", "Keep it to read later", d.later);
   const m = modal({ title: isNew ? "Add a link" : "Edit link", body: html, wide: false, focus: !isNew, actions: (isNew ? [] : [{ label: "Delete", cls: "danger e-del", icon: IC.trash, fn: () => { withUndo("Link deleted", () => { trashLinks([link]); db.links = db.links.filter(x => x.id !== link.id); }); } }]).concat([{ label: "Cancel" }, { label: isNew ? "Save" : "Save changes", cls: "pri", fn: save }]) });
   m.el.classList.add("ep-win"); slideShut(m);   // Edit link slides up and down like the picture editor
+  // it is a long window and slow to draw the first time, so it is held below the screen until drawn. Otherwise the start of the slide is skipped
+  m.el.classList.add("ep-hold"); requestAnimationFrame(() => requestAnimationFrame(() => { m.el.classList.remove("ep-hold"); if (m.el.classList.contains("sf-after")) m.el._in = Date.now(); }));
   const del = m.foot.querySelector(".e-del"); if (del) del.setAttribute("aria-label", "Delete link");
   const q = s => m.body.querySelector(s);
   const urlIn = q("#eUrl"), titleIn = q("#eTitle"), chips = q("#eChips"), tagIn = q("#eTag"), err = q("#eErr");

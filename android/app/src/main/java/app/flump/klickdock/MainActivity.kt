@@ -917,6 +917,10 @@ class MainActivity : Activity() {
             ?: Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         return try {
             startActivityForResult(i, reqFile)
+            // the photo picker rises from the bottom like KlickDock's own windows, where Android allows it
+            if (params?.acceptTypes?.any { it.startsWith("image/") } == true) {
+                @Suppress("DEPRECATION") overridePendingTransition(R.anim.pick_up, R.anim.pick_stay)
+            }
             true
         } catch (e: Exception) {
             fileCb = null
