@@ -30,16 +30,33 @@ class PullWeb(context: Context) : WebView(context) {
 
     /** How much of the page is below the bottom of the screen while the browser's bars show. */
     var below = 0
-        set(v) { if (field != v) { field = v; if (android.os.Build.VERSION.SDK_INT >= 30) requestApplyInsets() } }
+        set(v) { if (field != v) { field = v; tellBelow() } }
 
     // The engine takes a page that runs below the screen for one with a keyboard over it. It then lets the whole page slide up by that
-    // much, leaving a blank strip, and only looks again every fifth of a second. The keyboard is told as that much lower, which evens it out
-    override fun dispatchApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets {
-        if (below == 0 || android.os.Build.VERSION.SDK_INT < 30) return super.dispatchApplyWindowInsets(insets)
+    // much, leaving a blank strip, and only looks again every fifth of a second. The keyboard is told as that much lower, which evens
+    // it out. The app uses the insets up before they get this far, so they are handed to the page here
+    private var given: android.view.WindowInsets? = null
+    private fun tellBelow() {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && isAttachedToWindow) super.dispatchApplyWindowInsets(evened(given ?: android.view.WindowInsets.Builder().build()))
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    private fun evened(insets: android.view.WindowInsets): android.view.WindowInsets {
         val type = android.view.WindowInsets.Type.ime()
         val keys = insets.getInsets(type)
-        super.dispatchApplyWindowInsets(android.view.WindowInsets.Builder(insets).setInsets(type, android.graphics.Insets.of(keys.left, keys.top, keys.right, keys.bottom - below)).build())
+        return android.view.WindowInsets.Builder(insets).setInsets(type, android.graphics.Insets.of(keys.left, keys.top, keys.right, keys.bottom - below)).build()
+    }
+
+    override fun dispatchApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets {
+        given = insets
+        if (below == 0 || android.os.Build.VERSION.SDK_INT < 30) return super.dispatchApplyWindowInsets(insets)
+        super.dispatchApplyWindowInsets(evened(insets))
         return insets
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (below != 0) tellBelow()
     }
 
     /** How far the page can scroll. */
