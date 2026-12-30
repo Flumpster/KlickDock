@@ -45,7 +45,7 @@ window.KD = {
   deleteLink(id){ const l = byId(id); if (l) { trashLinks([l]); db.links = db.links.filter(x => x.id !== id); persist(); render(); } },
   saveFromBrowser(url, title, later){
     const had = findByUrl(url);
-    if (had) { if (later && !had.later) { had.later = true; had.read = false; persist(); render(); return "later:" + had.id; } return "exists:" + had.id; }
+    if (had) { if (later && !had.later && !isPrivLink(had)) { had.later = true; had.read = false; persist(); render(); return "later:" + had.id; } return "exists:" + had.id; }
     const l = quickSave(url, title, null, later); return l ? (later ? "later:" : "added:") + l.id : "bad";
   },
   isSaved(url){ return !!findByUrl(url); },
@@ -139,21 +139,15 @@ function openEditor(link, pre){
   let noPg = !!d.noimg;   // the page's picture was removed for this link
   const pageImg = () => !noPg && link && link.img ? link.img : "";
   // a picture from a file is cut to the shape it will be shown in, centred. The Edit button moves, zooms and changes it.
-  // Edit link steps out of sight while the phone's photo picker is up. Left there, it showed for a split second between the
-  // picker closing and the picture editor arriving.
+  // Edit link slides out of the way for the picture editor, and comes back after it
   let waiting = false;
   function showAgain(){
     if (!waiting || waitOn.classList.contains("m-under")) return;   // not while the picture editor is over it
     waiting = false; waitOn.classList.remove("ep-wait"); waitOn.classList.add("ep-back");
-    removeEventListener("pointerdown", showAgain, true);
   }
   let waitOn = null;
-  function pickFile(input){
-    waitOn = input.closest(".modal");
-    if (waitOn) { waiting = true; waitOn.classList.remove("ep-back"); waitOn.classList.add("ep-wait"); addEventListener("pointerdown", showAgain, true); }   // a touch on the page means the picker has gone
-    input.oncancel = showAgain;
-    input.click();
-  }
+  // Edit link stays where it is while the phone's photo picker is up, and is still there if nothing is picked
+  function pickFile(input){ input.click(); }
   // the Edit buttons do the same as picking a photo: Edit link slides away, the picture editor slides up, then both go back
   async function editAside(from, how){
     if (waiting) return null;
@@ -223,10 +217,9 @@ function openEditor(link, pre){
     if (r) { d.ico = await icoFit(r); drawIco(); }
   };
   icoIn.onchange = async () => {
-    const f = icoIn.files && icoIn.files[0]; icoIn.value = ""; if (!f) { showAgain(); return; }
+    const f = icoIn.files && icoIn.files[0]; icoIn.value = ""; if (!f) return;
     // the whole picture goes to the editor, so the part to keep can be chosen
-    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 1, outW: 192, mime: "image/png", title: "Position your icon", clear: true, fade: true }); if (r) { d.ico = await icoFit(r); drawIco(); } } catch (e) { toast("That file isn’t a picture I can use"); }
-    showAgain();
+    try { const im = await readPic(f), r = await editAside(icoPrev, { src: im.src, ratio: 1, outW: 192, mime: "image/png", title: "Position your icon", clear: true }); if (r) { d.ico = await icoFit(r); drawIco(); } } catch (e) { toast("That file isn’t a picture I can use"); }
   };
   titleIn.addEventListener("input", paintCover); urlIn.addEventListener("input", paintCover);
   // a picture found online goes to the editor like one from a file, so the part to keep can be chosen
@@ -268,9 +261,8 @@ function openEditor(link, pre){
     await loadPre(); toast("Page picture updated. Tap Edit to adjust it");
   };
   picIn.onchange = async () => {
-    const f = picIn.files && picIn.files[0]; picIn.value = ""; if (!f) { showAgain(); return; }
-    try { const im = await readPic(f), r = await openImageEditor({ src: im.src, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Position your picture", fade: true }); if (r) { d.pic = r; drawPic(); } } catch (e) { toast("That file isn’t a picture I can use"); }
-    showAgain();
+    const f = picIn.files && picIn.files[0]; picIn.value = ""; if (!f) return;
+    try { const im = await readPic(f), r = await editAside(picPrev, { src: im.src, ratio: 16 / 9, outW: 720, mime: "image/jpeg", title: "Position your picture" }); if (r) { d.pic = r; drawPic(); } } catch (e) { toast("That file isn’t a picture I can use"); }
   };
   q("#eHue").onclick = e => { const b = e.target.closest("button"); if (!b) return; d.hue = b.dataset.h === "" ? null : +b.dataset.h; paintHue(); drawIco(); q("#eHue").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); };
   q("#eOpen").onclick = e => { const b = e.target.closest("button"); if (!b) return; openIn = b.dataset.v; q("#eOpen").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); hint(); };
@@ -301,7 +293,8 @@ function openEditor(link, pre){
   tagIn.addEventListener("blur", () => { sugs.hidden = true; });
   tagIn.addEventListener("change", takeTags);
   tagIn.addEventListener("blur", takeTags);
-  const fsel = new Set(fids(d)); bindFSummary(q("#eFolders"), fsel);
+  const fsel = new Set(fids(d)); // a private link can't go on the reading list, so that switch is put away
+  bindFSummary(q("#eFolders"), fsel, () => { const t = q("#eLater"); if (t) (t.closest(".sw") || t).style.display = fsel.has(PRIV) ? "none" : ""; });
   bindToggle(m.body, "ePin", on => { d.pin = on; });
   bindToggle(m.body, "eLater", on => { d.later = on; });
   m.body.addEventListener("click", async e => {
@@ -336,7 +329,7 @@ function openEditor(link, pre){
     const dup = findByUrl(u);
     if (dup && (!link || dup.id !== link.id)) { err.textContent = "Already saved as “" + (dup.title || domain(dup.url)) + "”."; err.hidden = false; return false; }
     const fl = [...fsel], fid = fl[0] || null;
-    const fields = { url: u, title: titleIn.value.trim(), note: q("#eNote").value.trim(), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, later: d.later, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "", noimg: noPg };
+    const fields = { url: u, title: titleIn.value.trim(), note: q("#eNote").value.trim(), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, later: d.later && fid !== PRIV, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "", noimg: noPg };
     if (noPg && link) link.img = "";
     if (link) {
       const urlChanged = normKey(link.url) !== normKey(u), wasLater = link.later;
@@ -381,10 +374,11 @@ function bindFChecks(root, sel){
   });
 }
 // The edit window only shows the folders a link is in, with a button for the full list, so it stays short however many folders there are
-function bindFSummary(root, sel){
+function bindFSummary(root, sel, changed){
   const draw = () => {
     const ch = [...sel].map(id => { const f = id === PRIV ? { name: "Private folder" } : db.folders.find(x => x.id === id); return f ? '<span class="fchip">' + (id === PRIV ? IC.lock : IC.folder) + esc(f.name) + '</span>' : ""; }).join("");
     root.innerHTML = '<div class="fsum">' + (ch || '<span class="muted">No folder</span>') + '<button type="button" class="fchoose">' + (sel.size ? "Change…" : "Choose folders…") + '</button></div>';
+    if (changed) changed();
   };
   draw();
   root.addEventListener("click", async e => {

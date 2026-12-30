@@ -167,13 +167,14 @@ function openFinder(o){
     if (at === "main") await loadMain(mine, word);
     else loadWeb(word);
   }
-  function show(k){
+  function show(k, wait){
     if (tab !== k) words[tab] = input.value;
     tab = k;
     q("#fpTabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === k));
     input.value = words[k] || "";
     shutMenu(); engBtn.hidden = k !== "web";
-    load();
+    // the first search waits until the window is up, starting it sooner made the slide stutter
+    if (wait) { const was = run; setTimeout(() => { if (!m.closed && run === was) load(); }, wait); } else load();
   }
   async function use(kind){
     if (!chosen || busy) return false;
@@ -197,6 +198,6 @@ function openFinder(o){
   };
   q("#fpTabs").onclick = e => { const b = e.target.closest("button"); if (b) show(b.dataset.t); };
   bar.onsubmit = e => { e.preventDefault(); input.blur(); shutMenu(); load(); };
-  engShow(); show(tab); place();
+  engShow(); show(tab, 380); place();
   return m;
 }

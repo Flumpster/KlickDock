@@ -2277,6 +2277,22 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private val DARK_ICON = 1
+    private val ICON_JS = """(function(){
+        window.__kdIcon='';
+        var list=[].slice.call(document.querySelectorAll('link[rel~="icon" i],link[rel^="apple-touch-icon" i]')).map(function(l){return l.href});
+        var saved=__SAVED__; if(saved)list.unshift(saved);
+        list=list.concat(['/favicon.svg','/apple-touch-icon.png','/favicon.ico'].map(function(p){return location.origin+p})).slice(0,10);
+        (function next(){
+            var u=list.shift(); if(!u)return;
+            var i=new Image(); i.crossOrigin='anonymous'; i.onerror=next;
+            i.onload=function(){try{
+                var w=i.naturalWidth||96,h=i.naturalHeight||96,k=96/Math.max(w,h),c=document.createElement('canvas');
+                c.width=c.height=96; c.getContext('2d').drawImage(i,(96-w*k)/2,(96-h*k)/2,w*k,h*k);
+                window.__kdIcon=c.toDataURL('image/png');
+            }catch(e){next()}};
+            i.src=u;
+        })();
+    })()"""
     private val PALE_ICON = 2
     private val iconTones = android.util.LruCache<Bitmap, Int>(128)
     /** Whether a see-through icon is drawn almost all in dark or almost all in white. */
@@ -2369,6 +2385,56 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (!t.iconWait) return
         val run = t.iconRun
         t.web.postDelayed({ if (run == t.iconRun && t.iconWait) { t.iconWait = false; tabMark(t, sideMode()) } }, 800)
+    }
+
+    /**
+     * When the engine hands over no icon, the page is asked for one: the saved link's first, then the ones it names, then the usual
+     * addresses. The page draws it as a small PNG, so an SVG icon works too. A saved icon the page isn't allowed to read back is
+     * fetched by the app instead.
+     */
+    private fun findOwnIcon(t: Tab, url: String) {
+        val host = hostOf(url)
+        fun wanted() = !t.closing && t.web.url == url && markFor(url) == null && iconOf(t, host) == null
+        if (host.isEmpty() || !wanted()) return
+        val saved = savedByHost[host] ?: ""
+        t.web.evaluateJavascript(ICON_JS.replace("__SAVED__", org.json.JSONObject.quote(saved)), null)
+        fun show(icon: Bitmap) {
+            t.icon = icon; t.iconHost = host
+            keepIcon(host, icon, t.priv)
+            if (t === current) updateNav()
+            redrawChips()
+        }
+        fun fetchSaved() {
+            if (saved.isEmpty() || t.priv) return
+            Thread {
+                val icon = try {
+                    val bytes = android.util.Base64.decode(org.json.JSONObject(Net.image(saved)).optString("data").substringAfter(','), android.util.Base64.DEFAULT)
+                    val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+                    size.inSampleSize = maxOf(1, maxOf(size.outWidth, size.outHeight) / 96)
+                    size.inJustDecodeBounds = false
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+                } catch (e: Throwable) { null } ?: return@Thread
+                post { if (wanted()) show(icon) }
+            }.start()
+        }
+        fun take(left: Int) {
+            if (!wanted()) return
+            t.web.evaluateJavascript("window.__kdIcon||''") { r ->
+                val data = try { org.json.JSONTokener(r ?: "").nextValue() as? String } catch (e: Exception) { null } ?: ""
+                if (data.isEmpty()) { if (left > 0) t.web.postDelayed({ take(left - 1) }, 1500) else fetchSaved(); return@evaluateJavascript }
+                // the answer comes from the page, so only a small PNG is taken
+                if (!wanted() || data.length > 200_000 || !data.startsWith("data:image/png;base64,")) return@evaluateJavascript
+                val icon = try {
+                    val bytes = android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT)
+                    val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+                    if (size.outWidth in 1..256 && size.outHeight in 1..256) android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) else null
+                } catch (e: Exception) { null } ?: return@evaluateJavascript
+                show(icon)
+            }
+        }
+        t.web.postDelayed({ take(3) }, 600)
     }
 
     /** The site's icon at the start of a top tab, or its first letter while there is none. Always the same size, so a tab doesn't change width when the icon arrives. */
@@ -2742,6 +2808,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** The library sends each saved link's colour, so a tab's letter matches the link it came from. */
     /** Pin icons chosen for saved links, by address, so their tabs show them too. */
     private val iconByUrl = HashMap<String, Bitmap>()
+    /** The address of the icon the library found for each saved site, used when the engine hands a tab none. */
+    private val savedByHost = HashMap<String, String>()
     // http or https, www, capitals and a last slash don't make it a different page as far as its icon goes
     private fun iconKey(url: String) = url.substringAfter("://").lowercase().removePrefix("www.").removeSuffix("/")
     /** The chosen icon of the saved link this page is, or sits under. The nearest one wins, so a repo keeps its own over the profile's. */
@@ -2800,13 +2868,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     fun setHues(json: String) {
         try {
             val arr = JSONArray(json)
-            hueByUrl.clear(); hueByHost.clear(); iconByUrl.clear()
+            hueByUrl.clear(); hueByHost.clear(); iconByUrl.clear(); savedByHost.clear()
             val kept = HashMap<String, Bitmap>()   // only the icons still in use stay
             for (i in 0 until arr.length()) {
                 val e = arr.getJSONArray(i)
                 val h = e.getDouble(2).toFloat()
                 hueByUrl.putIfAbsent(e.getString(0), h)
                 hueByHost.putIfAbsent(e.getString(1), h)
+                e.optString(4).takeIf { it.isNotEmpty() }?.let { savedByHost.putIfAbsent(hostOf(e.getString(0)), it) }
                 val data = e.optString(3)
                 chosenIcon(data)?.let { iconByUrl[iconKey(e.getString(0))] = it; kept[data] = it; iconCache[data] = it }
             }
@@ -4618,6 +4687,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             t.asking = ""
             if (url.startsWith("http") && !t.errorShown && !t.httpFail) t.failed.remove(url)
             settleIcon(t)
+            if (url.startsWith("http") && !t.errorShown) view.postDelayed({ findOwnIcon(t, url) }, 900)   // after the engine has had its turn
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
             if (t.resetZoom) { t.resetZoom = false; view.postDelayed({ view.zoomBy(0.1f) }, 300) }   // all the way out, which is how a fresh page sits

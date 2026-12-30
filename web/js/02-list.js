@@ -124,13 +124,13 @@ const held = () => dragEnd ? (dragMissed = true) : false;
 function dragOver(){ dragEnd = null; setTimeout(() => { if (dragMissed && !dragEnd) { dragMissed = false; render(); } }, 500); }
 function renderSide(){
   if (held()) return;
-  const L = db.links.filter(l => !isPrivLink(l) || view.id === PRIV);
+  const L = db.links.filter(l => !isPrivLink(l));   // private links never count here, the lists don’t show them
   const unread = L.filter(l => l.later && !l.read).length;
   const dead = L.filter(isDead).length, moved = L.filter(isMoved).length;
   let h = '<div class="side-h"><span>Library</span></div>';
   h += sideItem("all", "", IC.layers, "All links", L.length);
   h += sideItem("pinned", "", IC.pin, "Pinned", L.filter(l => l.pin).length);
-  h += sideItem("later", "", IC.later, "Reading list", unread ? unread + " new" : L.filter(l => l.later).length);
+  h += sideItem("later", "", IC.later, "Reading list", unread || L.filter(l => l.later).length).replace("Reading list</span>", "Reading list" + (unread ? '<span class="rl-new">New</span>' : "") + "</span>");
   h += sideItem("recent", "", IC.clock, "Last opened", L.filter(l => l.opened).length);
   if (db.folders.length) h += sideItem("inbox", "", IC.inbox, "No folder", L.filter(l => !l.folder).length);
   if (dead) h += sideItem("dead", "", IC.alert, "Dead links", dead, " bad");
@@ -477,7 +477,7 @@ function renderSel(){
   const pinName = (unpinMode ? "Unpin" : "Pin") + (pinnedN > 0 && pinnedN < selL.length ? " " + (unpinMode ? pinnedN : selL.length - pinnedN) : "");
   const b = (act, ic, nm) => '<button class="icon-btn" data-sel="' + act + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '<span>' + nm + '</span></button>';
   bar.innerHTML = '<button class="icon-btn" data-sel="cancel" aria-label="Cancel">' + IC.x + '</button><span class="cnt">' + sel.size + '<span class="w"> selected</span></span>' +
-    b("all", IC.select, allSel ? "None" : "All") + b("open", IC.tabs, "Open") + b("move", IC.folder, "Move") + b("tag", IC.tag, "Tag") + b("read", IC.later, "Reading") + b("pin", IC.pin, pinName) + b("del", IC.trash, "Delete");
+    b("all", IC.select, allSel ? "None" : "All") + b("open", IC.tabs, "Open") + b("move", IC.folder, "Move") + b("tag", IC.tag, "Tag") + (selL.length && selL.every(isPrivLink) ? "" : b("read", IC.later, "Reading")) + b("pin", IC.pin, pinName) + b("del", IC.trash, "Delete");
 }
 function render(){
   const q = $("q"); if (q.value !== query) q.value = query;
@@ -532,6 +532,7 @@ function selTags(L){
   }))));
 }
 function selReading(L){
+  L = L.filter(l => !isPrivLink(l));
   const out = L.filter(l => !l.later), unread = L.filter(l => l.later && !l.read), inl = L.filter(l => l.later);
   const go = (list, label, fn) => () => { withUndo(label + " " + plural(list.length, "link"), () => list.forEach(fn)); clearSel(); render(); };
   menuSheet("Reading list", [
@@ -588,7 +589,7 @@ function linkMenu(l, btn){
     "-",
     { icon: IC.edit, label: "Edit", fn: () => openEditor(l) },
     { icon: IC.pin, label: l.pin ? "Unpin" : "Pin", fn: () => { l.pin = !l.pin; persist(); render(); toast(l.pin ? "Pinned" : "Unpinned"); } },
-    { icon: IC.later, label: l.later ? "Remove from reading list" : "Add to reading list", fn: () => { l.later = !l.later; if (l.later) l.read = false; persist(); render(); toast(l.later ? "Added to the reading list" : "Removed from the reading list"); } },
+    isPrivLink(l) ? null : { icon: IC.later, label: l.later ? "Remove from reading list" : "Add to reading list", fn: () => { l.later = !l.later; if (l.later) l.read = false; persist(); render(); toast(l.later ? "Added to the reading list" : "Removed from the reading list"); } },
     l.later ? { icon: IC.check, label: l.read ? "Mark as unread" : "Mark as read", fn: () => { l.read = !l.read; persist(); render(); } } : null,
     { icon: IC.folder, label: "Folders", small: l.folder ? folderName(l.folder) + ((l.xf || []).length ? " +" + l.xf.length : "") : "", fn: async () => { const ids = await pickFolders("Folders", fids(l)); if (ids !== undefined) { setFolders(l, ids); persist(); render(); toast("Saved"); } } },
     "-",
@@ -882,6 +883,9 @@ function kzApply(){
   set("--kz-card", own.cards && own.cards + "px"); set("--kz-ck", own.cards && kzCk(own.cards));
   // a pinched launcher keeps that icon size, and its slots share out what is left of the line
   set("--kz-tile", own.grid && kzSlot(own.grid) + "px"); set("--kz-tk", own.grid && kzTk(own.grid));
+  // the pinned row is pinched on its own, as cards or as icons
+  set("--kz-pin", own.pins && own.pins + "px");
+  set("--kz-pinw", own.pinTiles && own.pinTiles + "px"); set("--kz-pk", own.pinTiles && (own.pinTiles / 92).toFixed(3));
 }
 function kzTk(width){ return Math.min(1.75, Math.max(0.78, width / 98)).toFixed(3); }
 // how much a card's menu button gives way on a small card. Half as much as the card does, and it never grows
@@ -889,6 +893,19 @@ function kzCk(width){ return Math.min(1, 0.5 + 0.5 * width / (innerWidth > 560 ?
 // the least room an icon of this size needs. Bigger icons need less spare space round them, so more fit on a line
 function kzSlot(size){ return Math.round(size > 98 ? 98 + (size - 98) * 0.65 : size); }
 function kzGrid(){ return document.querySelector("#content #items.cards, #content #items.grid-tiles") || document.querySelector("#content .cards"); }
+// a pinch that starts on the pinned row sizes the pins, which stay in their one line
+function kzPins(){
+  const strip = $("pinStrip"), first = strip && strip.firstElementChild; if (!first) return null;
+  const tiles = !strip.classList.contains("pcards"), w = strip.getBoundingClientRect().width;
+  const start = first.getBoundingClientRect().width;
+  return { key: layoutKey(), grid: strip, pins: true, tiles, start, size: start, narrowest: tiles ? 76 : 100, widest: tiles ? 150 : Math.max(100, Math.min(320, Math.floor(w - 30))) };
+}
+function kzPinSize(k, size){
+  k.size = size;
+  const r = document.documentElement.style;
+  if (k.tiles) { r.setProperty("--kz-pinw", size + "px"); r.setProperty("--kz-pk", (size / 92).toFixed(3)); }
+  else r.setProperty("--kz-pin", size + "px");
+}
 // what a pinch is working on: the grid, how wide a card is now, and the narrowest and widest it can go
 function kzBegin(){
   const grid = kzGrid(); if (!grid) return null;
@@ -967,6 +984,7 @@ function initPinch(){
   // at the smallest or largest size nothing is touched, so nothing can shift
   const draw = () => { if (!pin) return; pin.raf = 0;
     const off = Math.abs(pin.want - pin.k.size);
+    if (pin.k.pins) { if (off >= 1) { pin.changed = true; kzPinSize(pin.k, pin.want); } return; }
     if (pin.k.grid.isConnected && (off >= 2.5 || pin.changed && off && kzEnd(pin.k, pin.want))) { pin.changed = true; kzResize(pin.k, pin.want); } };
   const lift = e => {
     // only the lift that ends a pinch holds taps back. An ordinary tap must go through
@@ -975,12 +993,16 @@ function initPinch(){
     const p = pin; pin = null; settling = true;
     cancelAnimationFrame(p.raf);
     if (!p.changed) { settling = false; c.style.overflowAnchor = ""; return; }
+    if (p.k.pins) {
+      (kzSize[p.k.key] = kzSize[p.k.key] || {})[p.k.tiles ? "pinTiles" : "pins"] = Math.round(p.k.size);
+      kzApply(); kzStore(); settling = false; c.style.overflowAnchor = ""; return;
+    }
     kzSettle(p.k, () => { settling = false; c.style.overflowAnchor = ""; });
   };
   c.addEventListener("touchstart", e => {
     if (e.touches.length === 1) two = false;   // a fresh touch is never part of the last pinch
     if (e.touches.length !== 2 || reordering || settling || pin) return;
-    const k = kzBegin(); if (!k) return;
+    const k = e.touches[0].target.closest("#pinStrip") ? kzPins() : kzBegin(); if (!k) return;
     e.preventDefault();
     c.dispatchEvent(new PointerEvent("pointercancel"));   // two fingers are never a long press
     c.style.overflowAnchor = "none";

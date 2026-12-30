@@ -243,25 +243,81 @@ function importDialog(){
     runImport(text, f.name, m);
   };
 }
-function pickLinks(links){
+// The links to choose from, shown in the file's own folders. A folder's box ticks everything inside it, and tapping its name opens or closes it.
+function pickLinks(links, folders){
   return new Promise(res => {
     const have = new Set(db.links.map(l => normKey(l.url)));
-    let h = '<div class="imp-top"><span class="muted" id="impCount"></span><button class="btn" id="impAll" type="button">None</button></div><div class="imp-list">';
-    // the ones already saved go to the bottom, out of the way of the ones to choose from
-    const rows = links.map((l, i) => ({ l, i, dup: have.has(normKey(l.url)) })).sort((a, b) => a.dup - b.dup);
-    const dups = rows.filter(r => r.dup).length;
-    rows.forEach(({ l, i, dup }) => {
-      h += '<label class="imp-row' + (dup ? ' dup' : '') + '"><input type="checkbox" data-i="' + i + '"' + (dup ? '' : ' checked') + (dup ? ' disabled' : '') + '><span class="imp-t"><b>' + esc(l.title || domain(l.url)) + '</b><i>' + esc(domain(l.url)) + (dup ? ' (already saved)' : '') + '</i></span></label>';
+    const byId = new Map((Array.isArray(folders) ? folders : []).filter(f => f && f.id && f.name && String(f.id) !== PRIV).map(f => [String(f.id), f]));
+    const node = () => ({ subs: [], links: [] }), root = node(), nodes = new Map([...byId.keys()].map(id => [id, node()]));
+    // a broken file can have folders inside each other, those go to the top level
+    const parentOf = id => { const p = String(byId.get(id).parent || ""), seen = new Set([id]); for (let q = p; byId.has(q); q = String(byId.get(q).parent || "")) { if (seen.has(q)) return ""; seen.add(q); } return byId.has(p) ? p : ""; };
+    byId.forEach((f, id) => (nodes.get(parentOf(id)) || root).subs.push(id));
+    let dups = 0;
+    links.forEach((l, i) => {
+      const home = fids(l).map(String).find(x => byId.has(x)), dup = have.has(normKey(l.url));
+      if (dup) dups++;
+      (home ? nodes.get(home) : root).links.push({ l, i, dup });
     });
-    h += '</div>';
+    const count = n => n.links.length + n.subs.reduce((t, id) => t + count(nodes.get(id)), 0);
+    const fresh = n => n.links.some(x => !x.dup) || n.subs.some(id => fresh(nodes.get(id)));
+    const pad = d => ' style="padding-left:' + (12 + Math.min(d, 6) * 20) + 'px"';
+    // the ones already saved go to the bottom, out of the way of the ones to choose from
+    const draw = (n, d) => n.subs.filter(id => count(nodes.get(id))).map(id =>
+      '<div class="ip-f"><div class="ip-head"' + pad(d) + '><input type="checkbox" class="ip-all" aria-label="Tick folder"><button type="button" class="ip-tw" aria-expanded="false"><span class="imp-t"><b>' + esc(byId.get(id).name) + '</b><i>' + plural(count(nodes.get(id)), "link") + (fresh(nodes.get(id)) ? "" : " (already saved)") + '</i></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div><div class="ip-kids" hidden>' + draw(nodes.get(id), d + 1) + '</div></div>').join("") +
+      n.links.slice().sort((a, b) => a.dup - b.dup).map(({ l, i, dup }) =>
+      '<label class="imp-row' + (dup ? ' dup' : '') + '"' + pad(d) + '><input type="checkbox" data-i="' + i + '"' + (dup ? ' disabled' : ' checked') + '><span class="imp-t"><b>' + esc(l.title || domain(l.url)) + '</b><i>' + esc(domain(l.url)) + (dup ? ' (already saved)' : '') + '</i></span></label>').join("");
+    const h = '<div class="imp-top"><span class="muted" id="impCount"></span><button class="btn" id="impAll" type="button">None</button></div><div class="imp-list">' + draw(root, 0) + '</div>';
     let chosen = null;
     const m = modal({ title: "Choose links to import", wide: true, body: h, cancelValue: null, onClose: () => res(chosen),
-      actions: [{ label: "Cancel", value: null }, { id: "impAdd", label: "Add", cls: "pri", fn: () => { chosen = boxes().filter(c => c.checked).map(c => links[+c.dataset.i]); if (!chosen.length) { chosen = null; toast("Nothing ticked"); return false; } } }] });
-    const boxes = () => [...m.body.querySelectorAll('input[type=checkbox]:not(:disabled)')];
-    const upd = () => { const on = boxes().filter(c => c.checked).length; m.body.querySelector("#impCount").textContent = dups ? on + " ticked, " + dups + " already saved" : on + " of " + links.length + " ticked"; m.body.querySelector("#impAll").textContent = on ? "None" : "All"; m.foot.querySelector("#impAdd").disabled = !on; };
-    m.body.addEventListener("change", upd);
-    kdsGrip(m.body.querySelector(".imp-list"));
+      actions: [{ label: "Cancel", value: null }, { id: "impAdd", label: "Add", cls: "pri", fn: () => { chosen = boxes().filter(c => c.checked).sort((a, b) => a.dataset.i - b.dataset.i).map(c => links[+c.dataset.i]); if (!chosen.length) { chosen = null; toast("Nothing ticked"); return false; } } }] });
+    const boxes = () => [...m.body.querySelectorAll('input[data-i]:not(:disabled)')];
+    const upd = () => {
+      const on = boxes().filter(c => c.checked).length;
+      m.body.querySelector("#impCount").textContent = dups ? on + " ticked, " + dups + " already saved" : on + " of " + links.length + " ticked";
+      m.body.querySelector("#impAll").textContent = on ? "None" : "All"; m.foot.querySelector("#impAdd").disabled = !on;
+      m.body.querySelectorAll(".ip-f").forEach(f => {
+        const inside = [...f.querySelectorAll('input[data-i]:not(:disabled)')], k = inside.filter(c => c.checked).length, all = f.querySelector(".ip-all");
+        all.disabled = !inside.length; all.checked = !!k && k === inside.length; all.indeterminate = k > 0 && k < inside.length;
+      });
+    };
+    const list = m.body.querySelector(".imp-list");
+    m.body.addEventListener("change", e => {
+      if (e.target.classList.contains("ip-all")) e.target.closest(".ip-f").querySelectorAll('input[data-i]:not(:disabled)').forEach(c => c.checked = e.target.checked);
+      upd();
+    });
+    list.addEventListener("click", e => {
+      const t = e.target.closest(".ip-tw"); if (!t) return;
+      const kids = t.closest(".ip-f").querySelector(".ip-kids");
+      kids.hidden = !kids.hidden; t.setAttribute("aria-expanded", String(!kids.hidden));
+      list.dispatchEvent(new Event("scroll"));   // the scroll handle is worked out again for the new length
+    });
+    kdsGrip(list);
     m.body.querySelector("#impAll").onclick = () => { const on = boxes().some(c => c.checked); boxes().forEach(c => c.checked = !on); upd(); };
+    upd();
+  });
+}
+// What to take from a KlickDock backup, and whether it is added to what is here or takes its place.
+function restoreChoice(data, emptyLib){
+  return new Promise(res => {
+    const rows = [], row = (k, t, sub) => rows.push('<label class="imp-row"><input type="checkbox" data-k="' + k + '" checked><span class="imp-t"><b>' + t + '</b><i>' + sub + '</i></span></label>');
+    if (data.links.length || (data.folders || []).length) row("links", "Links and folders", plural(data.links.length, "link") + ", " + plural((data.folders || []).length, "folder"));
+    if (data.settings) row("settings", "Settings", "Colours, layout and your other choices");
+    if (data.shield && (NATIVE || window.__DEMO)) row("shield", "Shield", "Your rules, filter lists and protection switches");
+    if ((data.priv || []).length) row("priv", "Private folder", plural(data.priv.length, "private link"));
+    if (data.vault) row("vault", "Passwords", "The password vault in this backup");
+    let out = null;
+    const inc = () => Object.fromEntries([...m.body.querySelectorAll("[data-k]")].map(c => [c.dataset.k, c.checked]));
+    const done = replace => () => { const i = inc(); if (!Object.values(i).some(Boolean)) { toast("Nothing ticked"); return false; } out = { inc: i, replace: replace && !m.foot.querySelector("#rsRep").hidden }; };
+    const m = modal({ title: "Restore this backup", body: '<p class="muted" style="margin:6px 0 10px">Tick what to restore.</p><div class="imp-list bk-what">' + rows.join("") + '</div>', cancelValue: null, onClose: () => res(out),
+      actions: [{ id: "rsRep", label: "Replace", cls: "danger", fn: done(true) }, { id: "rsAdd", label: "Add to mine", cls: "pri", fn: done(false) }] });
+    // with nothing here that could be replaced there is only one way to do it
+    const upd = () => {
+      const i = inc(), two = !emptyLib && !!(i.links || i.priv || i.shield);
+      m.foot.querySelector("#rsRep").hidden = !two;
+      m.foot.querySelector("#rsAdd span").textContent = two ? "Add to mine" : "Restore";
+      m.foot.querySelector("#rsAdd").disabled = !Object.values(i).some(Boolean);
+    };
+    m.body.addEventListener("change", upd);
     upd();
   });
 }
@@ -308,50 +364,55 @@ async function runImport(text, name, m){
     }
     data = parseAnyImport(text, name);
   } catch (e) { toast("No links found in that file"); return; }
-  if (!data.links.length && !data.vault && !(data.priv || []).length && !data.shield) { toast("No links found in that file"); return; }
-  const bare = data.own && !db.links.length && !db.folders.length && ((data.folders || []).length || data.settings);
-  if (!data.links.length && !bare) {
-    if (m && !m.closed) m.close();
-    const pn = data.own && (data.priv || []).length ? await restorePrivate(data.priv, false) : 0;
-    const v = data.own && data.vault ? await vaultRestore(data.vault) : "";
-    const sh = data.own && data.shield ? restoreShield(data.shield, false) : false;
-    if (sh && !pn && !v) { toast("Shield settings restored"); return; }
-    toast((pn ? plural(pn, "private link") + " restored" : "") + (pn && v === "restored" ? ", " : "") + (v === "restored" ? "passwords restored, unlock them with their KlickDock password" : v === "kept" && !pn ? "Kept your passwords" : v === "bad" ? "The passwords in that file couldn’t be read" : !pn ? "Nothing new to restore" : ""));
-    return;
-  }
+  if (!data.links.length && !(data.own && (data.vault || data.shield || data.settings || (data.priv || []).length || (data.folders || []).length))) { toast("No links found in that file"); return; }
   // an empty library takes the whole backup, settings and folder order included
   const emptyLib = !db.links.length && !db.folders.length;
-  let replace = !!data.own && emptyLib;
-  if (data.own && !replace && db.links.length) {
-    const r = await new Promise(res => modal({ title: "Restore this backup", body: '<p class="muted" style="margin:6px 0">The backup has ' + plural(data.links.length, "link") + ' and ' + plural(data.folders.length, "folder") + '. Add them to what you have, or replace everything with the backup?</p>', cancelValue: "no", onClose: res,
-      actions: [{ label: "Cancel", value: "no" }, { label: "Replace all", value: "replace", cls: "danger" }, { label: "Add to mine", value: "merge", cls: "pri" }] }));
-    if (r === "no" || r === undefined) return;
-    replace = r === "replace";
+  let replace = false, hasLib = true;
+  if (data.own) {
+    const c = await restoreChoice(data, emptyLib);
+    if (!c) return;
+    const i = c.inc;
+    hasLib = !!i.links;
+    replace = emptyLib || c.replace;
+    data = { ...data, links: i.links ? data.links : [], folders: i.links ? data.folders : [], settings: i.settings ? data.settings : undefined, shield: i.shield ? data.shield : null, priv: i.priv ? data.priv : [], vault: i.vault ? data.vault : null };
   }
-  if (!replace) {
+  if (hasLib && !replace && data.links.length) {
     if (m && !m.closed) m.close();
-    // when every link is already saved there is nothing to tick, but the private folder, passwords and Shield still need restoring
+    // when every link is already saved there is nothing to tick, but the other parts still need restoring
     const have = new Set(db.links.map(l => normKey(l.url)));
-    const pick = data.own && data.links.every(l => have.has(normKey(l.url || ""))) ? data.links : await pickLinks(data.links);
+    const pick = data.own && data.links.every(l => have.has(normKey(l.url || ""))) ? data.links : await pickLinks(data.links, data.folders);
     if (!pick) return;
     data = { ...data, links: pick };
   }
-  const oldSettings = replace ? JSON.stringify(db.settings) : "", oldShield = replace && data.own && data.shield ? shieldNow() : null;
+  const oldSettings = data.own && data.settings ? JSON.stringify(db.settings) : "", oldShield = replace && data.own && data.shield ? shieldNow() : null;
   const oldPriv = replace && !emptyLib && data.own && (data.priv || []).length ? JSON.parse(JSON.stringify(privateLinksNow())) : null;
-  const res = mergeImport(data, replace);
-  if (replace && data.own && data.settings) applySettings();
-  if (data.own && data.shield) restoreShield(data.shield, replace);
+  // the library is only touched when it was asked for, so restoring other parts can never empty it
+  const res = hasLib ? mergeImport(data, replace) : { added: 0, skipped: 0, undo: () => {} };
+  if (oldSettings) {
+    // a whole replace has put the settings in already. Otherwise your folders stay in the order they are in
+    if (!(hasLib && replace)) { db.settings = { ...DEFAULTS, ...data.settings, vaultPhoneOff: !!db.settings.vaultPhoneOff, folderMine: db.settings.folderMine }; persist(); }
+    applySettings();
+  }
+  const shieldIn = data.own && data.shield ? restoreShield(data.shield, replace) : false;
   if (m && !m.closed) m.close();
   const privN = data.own && (data.priv || []).length ? await restorePrivate(data.priv, replace && !emptyLib) : 0;
-  let vN = "";
-  if (data.own && data.vault) { const v = await vaultRestore(data.vault); vN = v === "restored" ? ", passwords restored" : ""; }
-  toast(plural(res.added, "link") + " added" + (privN ? ", " + plural(privN, "private link") : "") + vN + (res.skipped ? ", " + res.skipped + " already saved" : ""), { action: "Undo", fn: async () => {
+  const v = data.own && data.vault ? await vaultRestore(data.vault) : "";
+  const said = [];
+  if (hasLib) said.push(plural(res.added, "link") + " added");
+  if (privN) said.push(plural(privN, "private link") + " restored");
+  if (v === "restored") said.push("passwords restored"); else if (v === "kept") said.push("kept your passwords"); else if (v === "bad") said.push("the passwords couldn’t be read");
+  if (!hasLib && oldSettings) said.push("settings restored");
+  if (!hasLib && shieldIn) said.push("Shield restored");
+  if (res.skipped) said.push(res.skipped + " already saved");
+  const summary = said.join(", ") || "Nothing new to restore";
+  const canUndo = hasLib || oldSettings || oldShield || (oldPriv && privN);
+  toast(summary[0].toUpperCase() + summary.slice(1), canUndo ? { action: "Undo", fn: async () => {
     res.undo();
-    if (replace && data.own && data.settings) { db.settings = JSON.parse(oldSettings); applySettings(); }
+    if (oldSettings) { db.settings = JSON.parse(oldSettings); applySettings(); }
     persist(); render();
     if (oldShield) restoreShield(oldShield, true);
     if (oldPriv && privN) await restorePrivate(oldPriv, true);
-  } });
+  } } : {});
   // fetch titles and icons for the new ones, a few at a time. They are saved and shown in batches, so a big import doesn't keep redrawing the list
   if (NATIVE) { const todo = db.links.filter(l => !l.title || !l.icon); (async () => { let i = 0, n = 0; const show = () => { persist(); render(); }; await Promise.all([0, 1, 2].map(async () => { while (i < todo.length) { await enrich(todo[i++], false, false, true); if (++n % 12 === 0) show(); } })); show(); })(); }
 }

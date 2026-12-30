@@ -48,12 +48,52 @@ function dvErrorDialog(){
   const m = modal({ title: "Error page preview", body: '<div class="ksd-list">' + list.map(([k, n]) => '<button type="button" class="ksd-row" data-dv="' + k + '">' + IC.ext + '<span><b>' + n + '</b></span></button>').join("") + '</div>', actions: [{ label: "Done", cls: "pri" }] });
   m.body.onclick = e => { const b = e.target.closest("[data-dv]"); if (b) { m.close(); nat("previewError", b.dataset.dv); } };
 }
+// One part of the app at a time, with a sample of it at the top, so there is only one row of colours to look at
+function textDialog(){
+  const s = db.settings, dark = document.documentElement.getAttribute("data-theme") !== "light";
+  const names = [["", "Standard"], ["white", dark ? "White" : "Black"], ["cream", dark ? "Cream" : "Brown"], ["ice", dark ? "Ice blue" : "Deep blue"], ["amber", "Amber"]];
+  const card = '<div class="ttl">Can I use</div><div class="meta"><span class="dm">caniuse.com</span><span class="dot"></span><span class="fold">' + IC.folder + 'Dev</span></div><div class="tags"><span class="tg">web</span><span class="tg">reference</span></div>';
+  const side = (icon, name, n) => '<div class="side-item">' + icon + '<span class="nm">' + name + '</span><span class="ct">' + n + '</span></div>';
+  // the name, the sample, and what Standard looks like. Where Standard is already white, Grey takes White's place
+  const parts = {
+    tTitle: ["Titles", card, "--ink"], tMeta: ["Card details", card, "--tx-detail"], tTags: ["Tags", card, "--muted"],
+    tSide: ["Side bar", side(IC.layers, "All links", 13) + side(IC.later, "Reading list", 3), "--muted"],
+    tButtons: ["Buttons", '<div class="tx-btns"><span class="btn">Reorder</span><span class="btn">Select</span><span class="btn pri">Save</span></div>', "--ink"],
+    tHead: ["Headings", '<h1>All links</h1><div class="sec-t">' + IC.pin + 'Pinned</div>', "--ink"]
+  };
+  let part = "tTitle";
+  const m = modal({ title: "App text", icon: IC.edit,
+    body: '<div class="tx-prev" id="txPrev"></div>' +
+      '<div class="tx-parts" id="txPart">' + Object.keys(parts).map(k => '<button type="button" data-v="' + k + '">' + parts[k][0] + '</button>').join("") + '</div>' +
+      '<div class="tx-cols" id="txCols"></div>' +
+      '<div id="txSw"></div>',
+    actions: [{ label: "Done", cls: "pri" }] });
+  const q = k => m.body.querySelector(k);
+  const change = () => { persist(); applyText(); render(); };
+  const has = key => String(s[key] || "").split(" ").includes(part);
+  const flip = (key, on) => { s[key] = String(s[key] || "").split(" ").filter(x => x && x !== part).concat(on ? [part] : []).join(" "); change(); };
+  const draw = () => {
+    const [, sample, std] = parts[part];
+    q("#txPrev").innerHTML = sample;
+    q("#txPart").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === part));
+    q("#txCols").innerHTML = names.map(c => c[0] === "white" && std === "--ink" ? ["grey", "Grey"] : c).map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + ((s[part] || "") === k ? "on" : "") + '"><i style="background:var(' + (k ? "--tx-" + k : std) + ')"></i><span>' + n + '</span></button>').join("");
+    // the two switches always do something to the part being shown. Titles and headings are bold to begin with
+    const tags = part === "tTags", heavy = part === "tTitle" || part === "tHead";
+    q("#txSw").innerHTML = toggleHtml("txOne", tags ? "Solid tags" : "Bigger text", "", tags ? !!s.tSolid : has("tBig")) + toggleHtml("txBold", heavy ? "Extra bold" : "Bold", "", has("tBold"));
+    bindToggle(m.body, "txOne", on => { if (tags) { s.tSolid = on; change(); } else flip("tBig", on); });
+    bindToggle(m.body, "txBold", on => flip("tBold", on));
+  };
+  q("#txPart").onclick = e => { const b = e.target.closest("button"); if (b) { part = b.dataset.v; draw(); } };
+  q("#txCols").onclick = e => { const b = e.target.closest("button"); if (!b) return; s[part] = b.dataset.v; draw(); change(); };
+  draw();
+}
 // Settings is split into sections. Wide screens list them down the side, narrow ones show a menu that opens one at a time.
 const KSET_WIDE = window.matchMedia("(min-width: 720px)");
 function settingsDialog(start){
   const s = db.settings;
   const look =
     '<div class="fld"><span class="lbl">Theme</span>' + segHtml("sTheme", [["system", "Device"], ["dark", "Dark"], ["light", "Light"]], s.theme) + '</div>' +
+    '<div class="ksd-list tx-row"><button type="button" class="ksd-row" data-s="cardtext">' + IC.edit + '<span><b>App text</b><i>Colours and bold</i></span></button></div>' +
     toggleHtml("sPinIcons", "Show pinned links as icons", "Off shows the Pinned row as cards. On shows small icon tiles.", !s.pinCards) +
     '<div class="fld"><span class="lbl">Launch animation</span>' + segHtml("sSplash", [["on", "On"], ["day", "Off for a day"], ["week", "Off for a week"], ["off", "Off"]], splashChoice()) + '<span class="hint">A short logo animation when KlickDock opens. Tap it to skip.</span></div>' +
     toggleHtml("sSplashSound", "Launch sound", "A short jingle with the launch animation", s.splashSound !== false) +
@@ -140,7 +180,8 @@ function settingsDialog(start){
   }
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-s]"); if (!b) return;
-    if (b.dataset.s === "backup") backupDialog();
+    if (b.dataset.s === "cardtext") textDialog();
+    else if (b.dataset.s === "backup") backupDialog();
     else if (b.dataset.s === "clear") clearDataDialog(false);
     else if (b.dataset.s === "dvlog") dvLogDialog();
     else if (b.dataset.s === "dvdevice") dvDeviceDialog();

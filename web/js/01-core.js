@@ -123,12 +123,12 @@ const plural = (n, a, b) => n + " " + (n === 1 ? a : (b || a + "s"));
 
 // ---- saved data ----
 const KEY = "kd1";
-const DEFAULTS = { lockWhen: "away", theme: "system", openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
+const DEFAULTS = { lockWhen: "away", theme: "system", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tBold: "", tBig: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
 let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [] };
 // A link has one main folder (folder) and any number of extra ones (xf). It shows up in every one of them.
 const fids = l => l.folder ? [l.folder].concat(l.xf || []) : [];
 const inFolders = (l, set) => fids(l).some(i => set.has(i));
-function setFolders(l, ids){ ids = [...new Set(ids.filter(Boolean))]; l.folder = ids[0] || null; l.xf = ids.slice(1); }
+function setFolders(l, ids){ ids = [...new Set(ids.filter(Boolean))]; l.folder = ids[0] || null; l.xf = ids.slice(1); if (l.folder === PRIV) l.later = l.read = false; }   // the reading list never holds private links
 // Ids from a file are put straight into the page, so only plain characters are let through. The same id always comes out the same.
 const safeId = v => String(v).replace(/[^\w.:-]/g, "_").slice(0, 80);
 const NOTE_MAX = 20000, ICO_MAX = 100000;
@@ -141,7 +141,7 @@ function fixLink(l){
     img: String(l.img || ""), icon: String(l.icon || ""), folder: l.folder ? safeId(l.folder) : null,
     xf: l.folder && l.folder !== PRIV && Array.isArray(l.xf) ? [...new Set(l.xf.filter(Boolean).map(safeId).filter(x => x !== safeId(l.folder) && x !== PRIV))].slice(0, 60) : [],
     tags: [...new Set((Array.isArray(l.tags) ? l.tags : []).map(t => String(t).trim()).filter(Boolean))].slice(0, 100),
-    pin: !!l.pin, later: !!l.later, read: !!l.read, note: String(l.note || "").slice(0, NOTE_MAX * 5),   // two merged notes can be longer than one typed
+    pin: !!l.pin, later: !!l.later && l.folder !== PRIV, read: !!l.read && l.folder !== PRIV, note: String(l.note || "").slice(0, NOTE_MAX * 5),   // two merged notes can be longer than one typed
     noimg: !!l.noimg,
     cv: typeof l.cv === "string" && /^[a-z]{1,12}$/.test(l.cv) ? l.cv : "",
     ico: typeof l.ico === "string" && l.ico.startsWith("data:image/") && l.ico.length < ICO_MAX ? l.ico : "",
@@ -346,7 +346,7 @@ function pushStart(){ try {
 } catch (e) {} }
 let lastSug = "";
 function pushSuggest(){ try { const s = JSON.stringify((db.links || []).filter(l => !isPrivLink(l)).map(l => [l.url, (l.title || "").slice(0, 120)])); if (s !== lastSug) { lastSug = s; nat("setSuggest", s); } } catch (e) {} }
-function pushHues(){ pushSuggest(); pushStart(); try { const s = JSON.stringify((db.links || []).map(l => l.ico && !isPrivLink(l) ? [l.url, domain(l.url), linkHue(l), l.ico] : [l.url, domain(l.url), linkHue(l)])); if (s !== lastHues) { lastHues = s; nat("setHues", s); } } catch (e) {} }
+function pushHues(){ pushSuggest(); pushStart(); try { const s = JSON.stringify((db.links || []).map(l => isPrivLink(l) ? [l.url, domain(l.url), linkHue(l)] : [l.url, domain(l.url), linkHue(l), l.ico || "", /^https?:/i.test(l.icon || "") && l.icon.length < 2000 ? l.icon : ""])); if (s !== lastHues) { lastHues = s; nat("setHues", s); } } catch (e) {} }
 window.addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 const byId = id => db.links.find(l => l.id === id);
@@ -776,7 +776,8 @@ function menuSheet(title, items, sub, at, from){
     b.className = "mi" + (it.danger ? " danger" : "");
     b.innerHTML = (it.icon || "") + "<span>" + esc(it.label) + "</span>" + (it.small ? "<small>" + esc(it.small) + "</small>" : "");
     if (typeof it.on === "boolean") { b.insertAdjacentHTML("beforeend", '<i class="toggle km-tg' + (it.on ? " on" : "") + '" aria-hidden="true"></i>'); b.setAttribute("role", "switch"); b.setAttribute("aria-checked", String(it.on)); }
-    b.onclick = () => { m.close(); if (it.fn) setTimeout(it.fn, 0); };
+    // straight on from a sheet menu, so the next window rises the way one opened from another does
+    b.onclick = () => { m.close(); if (!it.fn) return; if (at) setTimeout(it.fn, 0); else it.fn(); };
     list.appendChild(b);
   });
   // the button that opened the menu stays lit while it is up
@@ -831,6 +832,17 @@ function applyTheme(){
   document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   nat("setThemeMode", t || "system");
   nat("setTheme", dark ? "dark" : "light");
+  applyText();
+}
+// the colours and weight of the writing round the app
+const TEXT_COLOURS = ["white", "grey", "cream", "ice", "amber"];
+function applyText(){
+  const s = db.settings, r = document.documentElement;
+  [["data-tt", s.tTitle], ["data-tm", s.tMeta], ["data-tg", s.tTags], ["data-tv", s.tSide], ["data-tk", s.tButtons], ["data-th", s.tHead]].forEach(([a, v]) => TEXT_COLOURS.includes(v) ? r.setAttribute(a, v) : r.removeAttribute(a));
+  // each part remembers its own switches, as a list of part names
+  r.setAttribute("data-tb", String(s.tBold || ""));
+  r.setAttribute("data-tz", String(s.tBig || ""));
+  r.toggleAttribute("data-ts", !!s.tSolid);
 }
 if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", () => { if (db.settings.theme === "system") applyTheme(); });
 

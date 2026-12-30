@@ -157,6 +157,8 @@ class MainActivity : Activity() {
         val web = WebView(this)
         web.isVerticalScrollBarEnabled = false
         web.isHorizontalScrollBarEnabled = false
+        // a phone being tried must not stretch at the ends the way the tablet's own screen does
+        if (DevTools.layout(this) == "phone") web.overScrollMode = View.OVER_SCROLL_NEVER
         web.setBackgroundColor(back)
         val s = web.settings
         s.setSupportZoom(false)   // pinching resizes the cards, the page handles that itself
