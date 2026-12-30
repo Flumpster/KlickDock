@@ -1543,8 +1543,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         (w as? PullWeb)?.let { p ->
             p.onScrolled = { y, _, _ -> if (t === current) { barsFollow(y); snapSoon(t, 350L); followPageColour(t) } }
             p.onDragStart = { barsFresh() }
-            p.onDrag = { d, room -> if (t === current) barsDrag(d, room) else -1 }
-            p.onDragEnd = { speed, lifted -> if (t === current) barsRelease(speed, lifted) }
+            p.onDrag = { d, room -> if (t === current) barsDrag(d, room) }
+            p.onDragEnd = { speed -> if (t === current) barsRelease(speed) }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
@@ -3128,72 +3128,66 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private var barsAway = false    // fully out of sight
     private var barsGoing: Boolean? = null   // where they are gliding to, if they are
 
-    // The bars and the page under them move as one piece, exactly as far as the finger. The page is made taller while they are
-    // part way, so the extra is off the bottom of the screen, and it is only sized to fit again once everything is still
+    // The bars follow the finger and the page is resized as they go, so its bottom edge stays put and anything stuck to it
+    // (a cookie box, a bottom menu) stays in sight
     private var barsHeld = false   // the finger has hold of them
     private fun barsFresh() {
         // a touch while they are still sliding takes hold of them where they are
-        if (barsGoing != null) { column.animate().setUpdateListener(null); column.animate().cancel(); barsGoing = null; barsTurn++ }
+        if (barsGoing != null) barsStop()
         barsHeld = false
     }
     private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode()) 0 else topRow.layoutParams.height).toFloat()
-    private fun barsMoving() = (column.layoutParams as LinearLayout.LayoutParams).bottomMargin != 0
-    private fun barsAt(): Float = if (barsMoving()) -column.translationY else if (barsAway) barsHigh() else 0f
+    private fun barsMoving() = (column.layoutParams as LinearLayout.LayoutParams).topMargin != 0
+    private fun barsAt(): Float = if (barsAway) barsHigh() else -(column.layoutParams as LinearLayout.LayoutParams).topMargin.toFloat()
+    private var barsSlide: android.animation.ValueAnimator? = null
+    private fun barsStop() {
+        barsTurn++
+        barsGoing = null
+        barsSlide?.cancel()
+        barsSlide = null
+    }
     private fun barsStay() = address.hasFocus() || findBar.visibility == View.VISIBLE
 
     private fun barsPut(off: Float) {
-        if (!barsMoving()) {
-            val lp = column.layoutParams as LinearLayout.LayoutParams
-            bar.visibility = View.VISIBLE
-            topRow.visibility = if (sideMode()) View.GONE else View.VISIBLE
-            lp.bottomMargin = -barsHigh().toInt()
-            current?.web?.settings?.offscreenPreRaster = true   // draws the extra before it slides into sight, or it shows white
-            column.layoutParams = lp
-        }
-        column.translationY = -off
+        bar.visibility = View.VISIBLE
+        topRow.visibility = if (sideMode()) View.GONE else View.VISIBLE
+        val lp = column.layoutParams as LinearLayout.LayoutParams
+        lp.topMargin = -Math.round(off)
+        column.layoutParams = lp
         barsAway = false
     }
 
     private fun barsLand(away: Boolean) {
-        barsGoing = null
-        barsTurn++
-        column.animate().setUpdateListener(null)
-        current?.web?.settings?.offscreenPreRaster = false
+        barsStop()
         barsAway = away
         bar.visibility = if (away) View.GONE else View.VISIBLE
         topRow.visibility = if (away || sideMode()) View.GONE else View.VISIBLE
         val lp = column.layoutParams as LinearLayout.LayoutParams
-        if (lp.bottomMargin != 0) { lp.bottomMargin = 0; column.layoutParams = lp }
-        column.translationY = 0f
+        if (lp.topMargin != 0) { lp.topMargin = 0; column.layoutParams = lp }
         current?.let { followPageColour(it) }
     }
 
-    /** The finger moving on the page, up being more than 0. Gives back what PullWeb.onDrag asks for. */
-    private fun barsDrag(d: Float, room: Int): Int {
-        if (barsStay() || barsGoing != null) return -1
+    /** The finger moving on the page, up being more than 0. */
+    private fun barsDrag(d: Float, room: Int) {
+        if (barsStay() || barsGoing != null) return
         val high = barsHigh()
         val at = barsAt()
         val to = (at + d).coerceIn(0f, high)
         // a page with barely anything to scroll keeps its bars
-        if (to == at || (d > 0 && !barsMoving() && room <= dp(200))) return -1
-        // bars coming back from hidden push the page down only once the screen is laid out again
-        val late = if (barsAway && !barsMoving()) high.toInt() else 0
+        if (to == at || (d > 0 && at == 0f && room <= dp(200))) return
         barsPut(to)
         barsHeld = true
         current?.let { followPageColour(it) }   // the strip beside the side rail moves with the page
-        return late
     }
 
     /** The finger has gone. Bars left part way finish the way they were flicked, or else to whichever end is nearer. */
-    private fun barsRelease(speed: Float, lifted: Boolean) {
+    private fun barsRelease(speed: Float) {
         barsHeld = false
         if (!barsMoving() || barsGoing != null) return
         val at = barsAt()
         val high = barsHigh()
         val flick = Math.abs(speed) > dp(300)
         val away = if (flick) speed > 0 else at > high / 2
-        // the page was held still while the bars moved, so a flick that ends part way is passed on to it
-        if (flick && lifted && at > 0f && at < high) current?.web?.let { w -> w.post { w.flingScroll(0, speed.toInt()) } }
         if (at == (if (away) high else 0f)) barsLand(away) else barsAway(away)
     }
 
@@ -3204,18 +3198,24 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsAway(away: Boolean, glide: Boolean = true) {
         if (away && barsStay()) return
         if (glide && (barsGoing == away || (!barsMoving() && barsAway == away))) return
-        column.animate().setUpdateListener(null)
-        column.animate().cancel()
+        barsStop()
         val high = barsHigh()
         val to = if (away) high else 0f
         val at = barsAt()
         if (!glide || !isShown || at == to) { barsLand(away); return }
         barsPut(at)
         barsGoing = away
-        val turn = ++barsTurn
-        column.animate().translationY(-to).setDuration((250 * Math.abs(to - at) / high).toLong().coerceAtLeast(80L))
-            .setInterpolator(android.view.animation.DecelerateInterpolator())
-            .withEndAction { if (turn == barsTurn) barsLand(away) }.start()
+        val turn = barsTurn
+        barsSlide = android.animation.ValueAnimator.ofFloat(at, to).apply {
+            duration = (250 * Math.abs(to - at) / high).toLong().coerceAtLeast(80L)
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener {
+                if (turn != barsTurn) return@addUpdateListener
+                val now = it.animatedValue as Float
+                if (it.animatedFraction >= 1f) barsLand(away) else barsPut(now)
+            }
+            start()
+        }
     }
     private var barsTurn = 0
 

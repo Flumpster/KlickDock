@@ -27,13 +27,11 @@ class PullWeb(context: Context) : WebView(context) {
         onScrolled?.invoke(t, t - oldt, computeVerticalScrollRange() - height)
     }
 
-    // the finger moved up (more than 0) or down, and how far the page can scroll. Less than 0 if the page stayed where it was on
-    // screen, otherwise how far it has still to drop when the screen is next laid out
-    var onDrag: ((Float, Int) -> Int)? = null
+    var onDrag: ((Float, Int) -> Unit)? = null   // the finger moved up (more than 0) or down, and how far the page can scroll
     var onDragStart: (() -> Unit)? = null
-    var onDragEnd: ((Float, Boolean) -> Unit)? = null   // the finger lifted: how fast it was going up, and whether it lifted rather than was taken away
+    var onDragEnd: ((Float) -> Unit)? = null   // the finger lifted: how fast it was going up
     private var speed: android.view.VelocityTracker? = null
-    private var shifted = false   // the page has moved on screen during this touch
+    private var downTop = 0f   // where the top of the page was on screen when this touch began
     private var barX = 0f
     private var barY = 0f
     private var lastY = 0f
@@ -56,12 +54,11 @@ class PullWeb(context: Context) : WebView(context) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // the finger is read off the screen, as the page itself moves while the bars do
-        var late = 0
         val onScreen = MotionEvent.obtain(event)
         onScreen.offsetLocation(event.rawX - event.x, event.rawY - event.y)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                barX = event.rawX; barY = event.rawY; lastY = event.rawY; axis = 0; shifted = false
+                barX = event.rawX; barY = event.rawY; lastY = event.rawY; axis = 0; downTop = event.rawY - event.y
                 speed?.recycle(); speed = android.view.VelocityTracker.obtain()
                 onDragStart?.invoke()
             }
@@ -72,8 +69,7 @@ class PullWeb(context: Context) : WebView(context) {
                     val dx = Math.abs(event.rawX - barX); val dy = Math.abs(event.rawY - barY)
                     if (dx > slop || dy > slop) axis = if (dy > dx) 1 else 2
                 }
-                val moved = if (axis == 1 && event.pointerCount == 1) onDrag?.invoke(d, computeVerticalScrollRange() - height) ?: -1 else -1
-                if (moved >= 0) { shifted = true; late = moved }
+                if (axis == 1 && event.pointerCount == 1) onDrag?.invoke(d, computeVerticalScrollRange() - height)
             }
             MotionEvent.ACTION_POINTER_DOWN -> axis = 2
         }
@@ -81,7 +77,7 @@ class PullWeb(context: Context) : WebView(context) {
         onScreen.recycle()
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             speed?.computeCurrentVelocity(1000)
-            onDragEnd?.invoke(-(speed?.yVelocity ?: 0f), event.actionMasked == MotionEvent.ACTION_UP)
+            onDragEnd?.invoke(-(speed?.yVelocity ?: 0f))
             speed?.recycle(); speed = null
         }
         when (event.actionMasked) {
@@ -105,11 +101,10 @@ class PullWeb(context: Context) : WebView(context) {
             MotionEvent.ACTION_UP -> stop(amount >= 1f)
             MotionEvent.ACTION_CANCEL -> stop(false)
         }
-        if (!shifted) return super.onTouchEvent(event)
-        // this touch was placed before the page moved, so it is placed again. Without this the page scrolls as well and twitches
-        val at = IntArray(2); getLocationOnScreen(at)
+        // The page moves and resizes under the finger while the bars do. It is always given the finger's own movement, measured
+        // from where the page was when the touch began, so it never takes a moving finger for one held still
         val placed = MotionEvent.obtain(event)
-        placed.setLocation(event.rawX - at[0], event.rawY - at[1] - late)
+        placed.offsetLocation(0f, event.rawY - downTop - event.y)
         val taken = super.onTouchEvent(placed)
         placed.recycle()
         return taken
