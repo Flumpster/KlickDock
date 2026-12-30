@@ -1543,7 +1543,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         (w as? PullWeb)?.let { p ->
             p.onScrolled = { y, _, _ -> if (t === current) { barsFollow(y); snapSoon(t, 350L); followPageColour(t) } }
             p.onDragStart = { barsFresh() }
-            p.onDrag = { d, room -> if (t === current) barsDrag(d, room) }
+            p.onDrag = { d, room -> if (t === current) barsDrag(d, room) else -1 }
+            p.onDragEnd = { speed, lifted -> if (t === current) barsRelease(speed, lifted) }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
@@ -3127,12 +3128,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private var barsAway = false    // fully out of sight
     private var barsGoing: Boolean? = null   // where they are gliding to, if they are
 
-    // The bars slide as one piece with the page under them. While they move the page is made taller, so the extra is off the
-    // bottom of the screen and it is resized only when they set off, not on every frame
-    private var barsPos = 0f    // how far the finger has gone, and the furthest it has been each way since the bars last set off
-    private var barsLow = 0f
-    private var barsTop = 0f
-    private fun barsFresh() { barsPos = 0f; barsLow = 0f; barsTop = 0f }
+    // The bars and the page under them move as one piece, exactly as far as the finger. The page is made taller while they are
+    // part way, so the extra is off the bottom of the screen, and it is only sized to fit again once everything is still
+    private var barsHeld = false   // the finger has hold of them
+    private fun barsFresh() {
+        // a touch while they are still sliding takes hold of them where they are
+        if (barsGoing != null) { column.animate().setUpdateListener(null); column.animate().cancel(); barsGoing = null; barsTurn++ }
+        barsHeld = false
+    }
     private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode()) 0 else topRow.layoutParams.height).toFloat()
     private fun barsMoving() = (column.layoutParams as LinearLayout.LayoutParams).bottomMargin != 0
     private fun barsAt(): Float = if (barsMoving()) -column.translationY else if (barsAway) barsHigh() else 0f
@@ -3162,22 +3165,40 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val lp = column.layoutParams as LinearLayout.LayoutParams
         if (lp.bottomMargin != 0) { lp.bottomMargin = 0; column.layoutParams = lp }
         column.translationY = 0f
+        current?.let { followPageColour(it) }
     }
 
-    /** The finger moving on the page. It has to go a fair way before the bars set off, and they finish one way before they will go the other. */
-    private fun barsDrag(d: Float, room: Int) {
-        if (barsStay() || barsGoing != null) { barsFresh(); return }
-        barsPos += d
-        barsLow = minOf(barsLow, barsPos)
-        barsTop = maxOf(barsTop, barsPos)
+    /** The finger moving on the page, up being more than 0. Gives back what PullWeb.onDrag asks for. */
+    private fun barsDrag(d: Float, room: Int): Int {
+        if (barsStay() || barsGoing != null) return -1
+        val high = barsHigh()
+        val at = barsAt()
+        val to = (at + d).coerceIn(0f, high)
         // a page with barely anything to scroll keeps its bars
-        val away = if (barsPos - barsLow > dp(48) && room > dp(200)) true else if (barsTop - barsPos > dp(48)) false else return
-        barsFresh()
-        barsAway(away)
+        if (to == at || (d > 0 && !barsMoving() && room <= dp(200))) return -1
+        // bars coming back from hidden push the page down only once the screen is laid out again
+        val late = if (barsAway && !barsMoving()) high.toInt() else 0
+        barsPut(to)
+        barsHeld = true
+        current?.let { followPageColour(it) }   // the strip beside the side rail moves with the page
+        return late
+    }
+
+    /** The finger has gone. Bars left part way finish the way they were flicked, or else to whichever end is nearer. */
+    private fun barsRelease(speed: Float, lifted: Boolean) {
+        barsHeld = false
+        if (!barsMoving() || barsGoing != null) return
+        val at = barsAt()
+        val high = barsHigh()
+        val flick = Math.abs(speed) > dp(300)
+        val away = if (flick) speed > 0 else at > high / 2
+        // the page was held still while the bars moved, so a flick that ends part way is passed on to it
+        if (flick && lifted && at > 0f && at < high) current?.web?.let { w -> w.post { w.flingScroll(0, speed.toInt()) } }
+        if (at == (if (away) high else 0f)) barsLand(away) else barsAway(away)
     }
 
     private fun barsFollow(y: Int) {
-        if (y <= 0 && barsAway && barsGoing == null) barsAway(false)
+        if (y <= 0 && barsAway && barsGoing == null && !barsHeld) barsAway(false)
     }
 
     private fun barsAway(away: Boolean, glide: Boolean = true) {
@@ -3192,31 +3213,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         barsPut(at)
         barsGoing = away
         val turn = ++barsTurn
-        var set = false
-        // The page is scrolled back by as much as the bars slide, so it only ever moves as far as the finger took it.
-        // At the very top it is left alone, so it stays at the top
-        val page = current?.web
-        var was = -at
-        fun hold() {
-            val w = page ?: return
-            val step = Math.round(column.translationY - was)
-            if (step == 0) return
-            was += step
-            if (w.scrollY > 0) w.scrollBy(0, maxOf(step, -w.scrollY))
-        }
-        val off = Runnable {
-            if (!set && turn == barsTurn) {
-                set = true
-                column.animate().translationY(-to).setDuration((350 * Math.abs(to - at) / high).toLong().coerceAtLeast(120L))
-                    .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
-                    .setUpdateListener { hold() }.withEndAction { hold(); barsLand(away) }.start()
-            }
-        }
-        // the page says when it has drawn itself at the new size, and it isn't waited on for long
-        current?.web?.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
-            override fun onComplete(requestId: Long) { column.post(off) }
-        })
-        column.postDelayed(off, 160L)
+        column.animate().translationY(-to).setDuration((250 * Math.abs(to - at) / high).toLong().coerceAtLeast(80L))
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .withEndAction { if (turn == barsTurn) barsLand(away) }.start()
     }
     private var barsTurn = 0
 
