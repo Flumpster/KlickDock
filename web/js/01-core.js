@@ -648,7 +648,9 @@ kbTall[window.innerWidth] = window.innerHeight;
 let kbUnder = 0;   // how much of the page a rising keyboard is about to cover, before the page is made smaller
 function kbComing(h){ kbUnder = h; kbStay(); return !!document.querySelector(".kb-stay"); }
 function kbStay(){
-  kbTall[innerWidth] = Math.max(kbTall[innerWidth] || 0, innerHeight);
+  // with no box in use the page may have become shorter for good, as when Full screen is turned off
+  const tall = kbTall[innerWidth] || 0, idle = !kbUnder && !(document.activeElement && document.activeElement.matches(KB_BOX));
+  if (innerHeight > tall || (idle && tall - innerHeight <= 150)) kbTall[innerWidth] = innerHeight;
   modals.forEach(m => {
     const wrap = m.el, sheet = wrap.querySelector(".sheet"), body = m.body, at = document.activeElement;
     if (["km-wrap", "sf-own", "iex-wrap", "m-tuck"].some(c => wrap.classList.contains(c))) return;
