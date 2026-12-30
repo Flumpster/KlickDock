@@ -3138,6 +3138,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     // showing, its end is off the bottom of the screen by their height, and BarLift lifts what a page keeps stuck there.
     // The bars and the page slide as one piece (column).
     private var barsGoing: Boolean? = null   // where they are gliding to, if they are
+    private var barsWhen = 0L                // when they last moved
+    private var barsLead = 0f                // how much further they are about to come back
     private var barsFinger = false           // there is a finger on the page
     private var barsSlide: android.animation.ValueAnimator? = null
     private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode()) 0 else topRow.layoutParams.height).toFloat()
@@ -3158,6 +3160,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun barsPut(off: Float, still: Boolean = false) {
+        // A page moves what is stuck to its bottom edge a moment after the bars have moved. Coming back they would push it out of
+        // sight, so then the page is told where they are about to be
+        val time = android.os.SystemClock.uptimeMillis()
+        val pace = if (time > barsWhen) (barsAt() - off) / (time - barsWhen) else 0f   // pixels a millisecond, coming back being more than 0
+        barsLead = if (still || time - barsWhen > 100L || pace <= 0f) 0f else minOf(pace * 40f, off)
+        barsWhen = time
         column.translationY = -off
         // the app's own buttons at the bottom of the page stay on the edge as well
         for (i in 0 until content.childCount) {
@@ -3170,7 +3178,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Tells the page how much of it is on screen. */
     private fun barsTell(t: Tab, still: Boolean, then: (() -> Unit)? = null) {
         val wide = t.web.width
-        val seen = shell.height - body.top + barsAt()
+        val seen = shell.height - body.top + barsAt() - (if (still) 0f else barsLead)
         if (wide <= 0 || seen <= 0f || !barsPage(t)) { then?.invoke(); return }
         val call = "__kdb(" + (seen / wide) + "," + (if (still) 1 else 0) + ")"
         if (still) t.web.evaluateJavascript(BarLift.JS + ";window.__kdb&&" + call) { then?.invoke() }

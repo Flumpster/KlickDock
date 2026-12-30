@@ -16,13 +16,13 @@ function calm(e,o){var c=getComputedStyle(e),t=c.translate&&c.translate!='none'?
 o.x=t[0]||'0px';o.y=t[1]||'0px';o.z=t[2]?' '+t[2]:'';o.was=[keep(e,'translate'),keep(e,'box-shadow'),keep(e,'transition')];
 if(!/^(none|all) 0s/.test(c.transition)&&c.transition!='all')e.style.setProperty('transition',c.transition+', translate 0s, box-shadow 0s','important');
 o.sh='';if(o.edge){var b=c.backgroundColor;for(var k=e.firstElementChild,d=0;k&&d<3&&!/^rgb\(/.test(b);k=k.firstElementChild,d++)if(k.offsetWidth>=e.offsetWidth-2)b=getComputedStyle(k).backgroundColor;
-if(/^rgb\(/.test(b))o.sh=(c.boxShadow&&c.boxShadow!='none'?c.boxShadow+', ':'')+'0 '+Math.min(Math.round(e.offsetHeight*.9),90)+'px 0 0 '+b}}
+if(/^rgb\(/.test(b))o.sh=(c.boxShadow&&c.boxShadow!='none'?c.boxShadow+', ':'')+'0 '+Math.min(Math.round(e.offsetHeight*.9),130)+'px 0 0 '+b}}
 function put(){var n=lift();for(var i=list.length-1;i>=0;i--){var o=list[i],s=o.e.style;
 if(!o.e.isConnected){list.splice(i,1);continue}
 if(!n&&rest){if(o.on){o.on=0;back(o)}continue}
 if(!o.on){o.on=1;if(o.k==1)calm(o.e,o);else o.was=[keep(o.e,o.k==2?'bottom':'max-height')]}
 if(o.k==1){s.setProperty('translate',o.x+' calc('+o.y+' - '+n+'px)'+o.z,'important');
-if(o.sh){if(rest)s.removeProperty('box-shadow');else s.setProperty('box-shadow',o.sh,'important');if(rest&&o.was[1][1])s.setProperty('box-shadow',o.was[1][1],o.was[1][2])}}
+if(o.sh)s.setProperty('box-shadow',o.sh,'important')}
 else if(o.k==2)s.setProperty('bottom',(o.b+n)+'px','important');
 else if(!n)s.removeProperty('max-height');else if(rest)s.setProperty('max-height',Math.max(0,innerHeight-n-o.t-o.p)+'px','important')}}
 function take(e){for(var i=0;i<list.length;i++)if(list[i].e===e)return;
