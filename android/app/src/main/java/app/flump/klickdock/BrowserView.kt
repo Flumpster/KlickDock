@@ -7056,9 +7056,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (tall > 0) outer.minimumHeight = tall
         outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // a minimum alone lets the content push this panel past the filters window, so spacing is taken back until they match
-        if (wideP && isTablet()) {
-            val across = View.MeasureSpec.makeMeasureSpec(dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
-            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > tall }
+        // on an upright phone it is squeezed only as far as it needs to show without scrolling
+        val phoneUp = !wideP && !sideways
+        if ((wideP && isTablet()) || phoneUp) {
+            val across = View.MeasureSpec.makeMeasureSpec(if (phoneUp) dmP.widthPixels else dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
+            val top = if (android.os.Build.VERSION.SDK_INT >= 30) act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0 else dp(32)
+            val most = if (phoneUp) act.window.decorView.height - top - solidBar() - dp(4) else tall
+            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > most }
             var gap = air
             var noteTop = air + 7
             var foot = 44
@@ -7068,6 +7072,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 else if (secBottom > 4) secBottom -= 2
                 else if (gap > 7) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
                 else if (foot > 32) foot -= 4
+                else if (phoneUp && gap > 3) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
                 else break
                 secPad(false)
                 note.setPadding(0, dp(noteTop), 0, dp(8))
