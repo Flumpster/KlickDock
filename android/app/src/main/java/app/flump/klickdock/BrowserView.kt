@@ -182,12 +182,14 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private val column = LinearLayout(act)
     // The space under the side rail and round its corner is the page itself, drawn once more with its left edge stretched across. Being
-    // the same page in the same frame, it can't fall behind the one beside it the way a copy of the screen did
+    // the same page in the same frame, it can't fall behind the one beside it the way a copy of the screen did.
+    // The page has to be on a layer of its own: that is painted once and used twice. Without it the engine is asked to
+    // paint the stretched one too, takes the left edge for all there is to see, and leaves out pictures further right
     private val shell = object : LinearLayout(act) {
         private val pinPaint = Paint(Paint.FILTER_BITMAP_FLAG)
         override fun dispatchDraw(canvas: Canvas) {
             val gap = column.left
-            if (gap > 0 && canvas.isHardwareAccelerated && sideMode() && current?.painted == true) {
+            if (gap > 0 && canvas.isHardwareAccelerated && column.layerType == View.LAYER_TYPE_HARDWARE && current?.painted == true) {
                 canvas.save()
                 canvas.clipRect(0, height - dp(34), gap, height)
                 canvas.save()
@@ -2584,6 +2586,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         layoutBtn.contentDescription = if (side) "Tabs on top" else "Tabs on the side"
         val addr = LinearLayout.LayoutParams(0, dp(40), 1f).also { it.setMargins(dp(4), 0, dp(4), 0) }
         topRow.visibility = if (side) View.GONE else View.VISIBLE
+        column.setLayerType(if (side) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
         railBox.visibility = if (side) View.VISIBLE else View.GONE
         railLine.visibility = View.GONE
         if (side) {
