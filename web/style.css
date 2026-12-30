@@ -638,6 +638,9 @@ textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
 /* pinned cards on every screen: smaller round menu button and pin badge (phones go a little smaller, see the phone block) */
 .strip.pcards .card .more { width: 28px; height: 28px; border-radius: 14px; right: 6px; top: 6px; }
 .strip.pcards .card .more svg { width: 16px; height: 16px; }
+/* pinned cards are too small for the address as well as the folder, so only the folder shows */
+.strip.pcards .card .meta .dm, .strip.pcards .card .meta .dot { display: none; }
+.strip.pcards .card .meta:not(:has(.fold)) { display: none; }
 .strip.pcards .flags { left: 6px; top: 6px; }
 .strip.pcards .flag.pin { width: 28px; height: 28px; min-width: 28px; padding: 0; border-radius: 14px; justify-content: center; }
 .strip.pcards .flag.pin svg { width: 16px; height: 16px; }
@@ -2046,6 +2049,9 @@ html[data-ts] :is(#content .card, #content .row, .tx-prev) .tg:not(.tgx) { backg
 .tx-cols i { width: 30px; height: 30px; border-radius: 15px; border: 1px solid var(--edge); }
 .tx-cols button.on { color: var(--ink); }
 .tx-cols button.on i { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+/* no grey box behind a colour as it is pressed, the dot dips instead */
+.tx-cols button:not(:disabled):hover, .tx-cols button:not(:disabled):active { background-image: none; }
+.tx-cols button:active i { transform: scale(.92); }
 html[data-tv="cream"] { --tvc: var(--tx-cream); } html[data-tv="ice"] { --tvc: var(--tx-ice); } html[data-tv="amber"] { --tvc: var(--tx-amber); } html[data-tv="white"] { --tvc: var(--tx-white); }
 html[data-tk="white"] { --tkc: var(--tx-white); } html[data-tk="grey"] { --tkc: var(--tx-grey); } html[data-tk="cream"] { --tkc: var(--tx-cream); } html[data-tk="ice"] { --tkc: var(--tx-ice); } html[data-tk="amber"] { --tkc: var(--tx-amber); }
 html[data-th="grey"] { --thc: var(--tx-grey); } html[data-th="cream"] { --thc: var(--tx-cream); } html[data-th="ice"] { --thc: var(--tx-ice); } html[data-th="amber"] { --thc: var(--tx-amber); } html[data-th="white"] { --thc: var(--tx-white); }
@@ -2097,8 +2103,12 @@ html[data-fk] :is(.btn, .sortsel, .seg button, .mi, .side-h button.addbtn) { fon
 html[data-fh] :is(#content .head, .tx-prev) :is(h1, .sub), html[data-fh] :is(#content, .tx-prev) .sec-t, html[data-fh] #side .side-h > span { font-family: var(--fh); }
 /* tags were too dim to read in the dark. A colour picked for them still wins */
 :root { --tx-tag: var(--muted); }
-:root[data-theme="dark"] { --tx-tag: #d3d8e3; }
-:root[data-theme="dark"] :is(#content, .tx-prev) .tg:not(.tgx), :root[data-theme="dark"] #side .tagpill:not(.on) { color: var(--tx-tag); }
+:root[data-theme="dark"] { --tx-tag: var(--tx-detail); --tx-tagline: #6f788c; }
+:root[data-theme="dark"] :is(#content, .tx-prev) .tg:not(.tgx), :root[data-theme="dark"]:not([data-tg]):not([data-ts]) #side .tagpill:not(.on) { color: var(--tx-tag); }
+/* in the dark, standard tags have a grey edge so each one stands out from the card */
+:root[data-theme="dark"]:not([data-tg]):not([data-ts]) :is(#content, .tx-prev) .tg:not(.tgx), :root[data-theme="dark"]:not([data-tg]):not([data-ts]) #side .tagpill:not(.on) { border-color: var(--tx-tagline); }
+/* solid standard tags fill with that same grey in the dark, not white */
+:root[data-theme="dark"][data-ts]:not([data-tg]) :is(#content .card, #content .row, .tx-prev) .tg:not(.tgx), :root[data-theme="dark"][data-ts]:not([data-tg]) #side .tagpill:not(.on) { background: var(--tx-tag); border-color: var(--tx-tag); }
 /* in a narrow window a row of choices takes a second line, so the words never run into each other */
 .seg.full { flex-wrap: wrap; }
 .seg.full button { min-width: max-content; }

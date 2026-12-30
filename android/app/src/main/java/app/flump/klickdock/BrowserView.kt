@@ -1540,7 +1540,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
-            p.onScrolled = { y, dy, room -> if (t === current) { barsFollow(y, dy, room); snapSoon(t, 350L) } }
+            p.onScrolled = { y, dy, room -> if (t === current) { barsFollow(y, dy, room); snapSoon(t, 350L); followPageColour(t) } }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
@@ -1553,6 +1553,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** The page a download was started from. A tab opened only for the download has none, so the one it came from counts. */
     private fun pageOf(t: Tab): String? = listOf(t.web.url, t.opener?.web?.url).firstOrNull { it != null && it.startsWith("http") }
+
+    private var colourDue = false
+    /** The strip under the side rail matches the page beside it, so its colour is read again as the page scrolls, a few times a second. */
+    private fun followPageColour(t: Tab) {
+        if (colourDue || !sideMode() || !t.painted) return
+        colourDue = true
+        postDelayed({ colourDue = false; current?.let { if (it.painted) readPageColour(it) } }, 120L)
+    }
 
     private fun readPageColour(t: Tab, then: () -> Unit = {}) {
         t.web.evaluateJavascript(PageExtras.BOTTOM_COLOUR_JS) { res ->
@@ -5295,7 +5303,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         // the window is placed above the system bar, so it is pushed down by the bar's height and its colour reaches the screen edge
         val inset = if (android.os.Build.VERSION.SDK_INT >= 30) (act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0) else 0
         val lift = if (devMode) DevTools.lift(act) else 0
-        w.attributes = w.attributes.also { it.y = lift - (if (inset > 0) inset else navH()) }
+        // buttons or a taskbar are a solid bar with icons on it, so the window stops above them
+        if (solidBar() > 0) {
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            w.attributes = w.attributes.also { it.y = lift }
+        } else w.attributes = w.attributes.also { it.y = lift - (if (inset > 0) inset else navH()) }
     }
 
     /** A window's background with the gold line along the top, as on the menus. [foot] rounds the bottom corners. */
@@ -5329,8 +5341,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     /** The window rises from the bottom edge, quick at first and settling gently. */
     /** Height of the system gesture or button bar, so buttons sit above it while the panel colour runs under it. */
     private fun navH(): Int {
+        if (solidBar() > 0) return 0   // windows stop above it, so there is nothing to stay clear of
         val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
+    /** The height of a button bar or taskbar, or 0 with just the gesture line or nothing along the bottom. */
+    private fun solidBar(): Int {
+        if (android.os.Build.VERSION.SDK_INT < 30) return 0
+        val px = act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
+        return if (px > dp(40)) px else 0
     }
 
     private fun slideIn(w: android.view.Window?) {
@@ -5702,7 +5722,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (!topRow.isShown || topRow.height == 0) return (resources.displayMetrics.heightPixels * 0.9f).toInt()
         val at = IntArray(2); topRow.getLocationOnScreen(at)
         val all = act.window.decorView; val base = IntArray(2); all.getLocationOnScreen(base)
-        return base[1] + all.height - (at[1] + topRow.height) - dp(4)
+        return base[1] + all.height - (at[1] + topRow.height) - dp(4) - solidBar()
     }
     /** Height for the Shield panel and Filters window: under the tabs on phones, otherwise most of the screen. */
     private fun filtersHeight(): Int {

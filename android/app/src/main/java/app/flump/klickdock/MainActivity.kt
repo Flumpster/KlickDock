@@ -126,6 +126,7 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 35) root.viewTreeObserver.addOnPreDrawListener { clearBars(); true }
         if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(android.content.res.Resources.ID_NULL)
         // after a change of screen the cover stays on until the page has drawn
         DevTools.quickWords(this)?.let { words ->
@@ -605,6 +606,39 @@ class MainActivity : Activity() {
         web.setBackgroundColor(c)
         browser.setLight(!dark)
         if (::root.isInitialized) DevTools.box(this, root)
+    }
+
+    private var barsPainted: List<Int>? = null
+    /** Android 15 and up may draw the app under the phone's bars even though it asks not to be, so whatever really is covered is
+     *  left clear. Where Android keeps the app clear itself nothing overlaps and nothing changes. */
+    private fun clearBars() {
+        val ins = window.decorView.rootWindowInsets ?: return
+        if (Build.VERSION.SDK_INT < 30 || root.width == 0) return
+        val bars = ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+        val keys = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
+        val at = IntArray(2)
+        root.getLocationInWindow(at)
+        val below = window.decorView.height - at[1] - root.height
+        val right = window.decorView.width - at[0] - root.width
+        // full screen takes the whole screen, and the library runs under the gesture line on purpose
+        val top = if (topHidden) 0 else maxOf(0, bars.top - at[1])
+        val left = if (topHidden) 0 else maxOf(0, bars.left - at[0])
+        val end = if (topHidden) 0 else maxOf(0, bars.right - right)
+        var foot = if (pageUnder || navHidden) 0 else maxOf(0, bars.bottom - below)
+        if (!topHidden) foot = maxOf(foot, keys - below)
+        if (root.paddingTop != top || root.paddingBottom != foot || root.paddingLeft != left || root.paddingRight != end) {
+            root.setPadding(left, top, end, foot)
+        }
+        // the space left clear takes the colours the bars would have had
+        val want = if (top + foot + left + end == 0) null else listOf(statusOverride ?: barColour(), navOverride ?: barColour(), top)
+        if (want == barsPainted) return
+        barsPainted = want
+        root.background = want?.let { (up, down, high) ->
+            android.graphics.drawable.LayerDrawable(arrayOf(android.graphics.drawable.ColorDrawable(down), android.graphics.drawable.ColorDrawable(up))).also {
+                it.setLayerGravity(1, android.view.Gravity.TOP or android.view.Gravity.FILL_HORIZONTAL)
+                it.setLayerHeight(1, high)
+            }
+        }
     }
 
     private var privBars = false
