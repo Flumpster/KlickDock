@@ -4,7 +4,6 @@
          The parent must be light here and dark in values-night: web pages are told light or dark from the theme -->
     <style name="KDTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowBackground">@color/kd_start_bg</item>
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
     </style>
     <color name="kd_start_bg">#FFE8E4DA</color>
 </resources>

@@ -5306,11 +5306,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         // the window is placed above the system bar, so it is pushed down by the bar's height and its colour reaches the screen edge
         val inset = if (android.os.Build.VERSION.SDK_INT >= 30) (act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0) else 0
         val lift = if (devMode) DevTools.lift(act) else 0
-        // buttons or a taskbar are a solid bar with icons on it, so the window stops above them
-        if (solidBar() > 0) {
-            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-            w.attributes = w.attributes.also { it.y = lift }
-        } else w.attributes = w.attributes.also { it.y = lift - (if (inset > 0) inset else navH()) }
+        w.attributes = w.attributes.also { it.y = lift - (if (inset > 0) inset else navH()) }
     }
 
     /** A window's background with the gold line along the top, as on the menus. [foot] rounds the bottom corners. */
@@ -5344,16 +5340,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     /** The window rises from the bottom edge, quick at first and settling gently. */
     /** Height of the system gesture or button bar, so buttons sit above it while the panel colour runs under it. */
     private fun navH(): Int {
-        if (solidBar() > 0) return 0   // windows stop above it, so there is nothing to stay clear of
         val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
         return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
-    }
-
-    /** The height of a button bar or taskbar, or 0 with just the gesture line or nothing along the bottom. */
-    private fun solidBar(): Int {
-        if (android.os.Build.VERSION.SDK_INT < 30) return 0
-        val px = act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
-        return if (px > dp(40)) px else 0
     }
 
     private fun slideIn(w: android.view.Window?) {
@@ -5725,7 +5713,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (!topRow.isShown || topRow.height == 0) return (resources.displayMetrics.heightPixels * 0.9f).toInt()
         val at = IntArray(2); topRow.getLocationOnScreen(at)
         val all = act.window.decorView; val base = IntArray(2); all.getLocationOnScreen(base)
-        return base[1] + all.height - (at[1] + topRow.height) - dp(4) - solidBar()
+        return base[1] + all.height - (at[1] + topRow.height) - dp(4)
     }
     /** Height for the Shield panel and Filters window: under the tabs on phones, otherwise most of the screen. */
     private fun filtersHeight(): Int {
@@ -7056,13 +7044,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (tall > 0) outer.minimumHeight = tall
         outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // a minimum alone lets the content push this panel past the filters window, so spacing is taken back until they match
-        // on an upright phone it is squeezed only as far as it needs to show without scrolling
-        val phoneUp = !wideP && !sideways
-        if ((wideP && isTablet()) || phoneUp) {
-            val across = View.MeasureSpec.makeMeasureSpec(if (phoneUp) dmP.widthPixels else dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
-            val top = if (android.os.Build.VERSION.SDK_INT >= 30) act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0 else dp(32)
-            val most = if (phoneUp) act.window.decorView.height - top - solidBar() - dp(4) else tall
-            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > most }
+        if (wideP && isTablet()) {
+            val across = View.MeasureSpec.makeMeasureSpec(dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
+            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > tall }
             var gap = air
             var noteTop = air + 7
             var foot = 44
@@ -7072,7 +7056,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 else if (secBottom > 4) secBottom -= 2
                 else if (gap > 7) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
                 else if (foot > 32) foot -= 4
-                else if (phoneUp && gap > 3) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
                 else break
                 secPad(false)
                 note.setPadding(0, dp(noteTop), 0, dp(8))

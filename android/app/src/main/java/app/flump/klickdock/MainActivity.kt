@@ -126,10 +126,6 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
-        if (Build.VERSION.SDK_INT >= 35) {
-            root.viewTreeObserver.addOnPreDrawListener { clearBars(); true }
-            followKeyboard()
-        }
         if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(android.content.res.Resources.ID_NULL)
         // after a change of screen the cover stays on until the page has drawn
         DevTools.quickWords(this)?.let { words ->
@@ -432,23 +428,6 @@ class MainActivity : Activity() {
     // A swipe that brings back a hidden system bar is also handed to the app, so the page scrolled with it. In full screen a swipe
     // that starts at such an edge and heads inwards is kept from the page. Taps and movement along the edge go through as usual.
     private var topHidden = false
-    // going full screen, the app keeps its room at the top until the status bar has faded, then slides up into it
-    private var holdTop = 0
-    private var holdSlide: android.animation.ValueAnimator? = null
-    private val letTopGo = Runnable {
-        holdSlide = android.animation.ValueAnimator.ofInt(holdTop, 0).also { a ->
-            a.duration = 150
-            a.addUpdateListener { holdTop = it.animatedValue as Int; root.invalidate() }
-            a.start()
-        }
-    }
-    private fun holdTopRoom(hide: Boolean, video: Boolean) {
-        if (Build.VERSION.SDK_INT < 35 || (hide == topHidden && !video)) return
-        root.removeCallbacks(letTopGo)
-        holdSlide?.cancel()
-        holdTop = if (hide && !video) root.paddingTop else 0
-        if (holdTop > 0) root.postDelayed(letTopGo, 250)
-    }
     private var navHidden = false
     private var edgeFrom = 0   // 0 none, 1 top, 2 bottom, 3 left, 4 right, 5 and 6 the sides of a tried phone
     private var edgeTaken = false
@@ -577,7 +556,6 @@ class MainActivity : Activity() {
             val video = on && !fake
             val hide = if (fake) getSharedPreferences("kd_native", 0).getBoolean("full", false) else on || libFull
             if (hide) f = f or (if (!video && gestureNav()) top else all)
-            holdTopRoom(hide, video)
             topHidden = hide
             navHidden = topHidden && (video || !gestureNav())
             claimSides()
@@ -627,60 +605,6 @@ class MainActivity : Activity() {
         web.setBackgroundColor(c)
         browser.setLight(!dark)
         if (::root.isInitialized) DevTools.box(this, root)
-    }
-
-    private var barsPainted: List<Int>? = null
-    /** Android 15 and up may draw the app under the phone's bars even though it asks not to be, so whatever really is covered is
-     *  left clear. Where Android keeps the app clear itself nothing overlaps and nothing changes. */
-    // while the keyboard slides, its height as of this frame, so the app's bottom edge travels with it
-    private var keysSliding = -1
-    private var keysUsed = 0
-    private fun followKeyboard() {
-        if (Build.VERSION.SDK_INT < 30) return
-        val kb = android.view.WindowInsets.Type.ime()
-        root.setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-            override fun onPrepare(a: android.view.WindowInsetsAnimation) {
-                if (a.typeMask and kb != 0) keysSliding = keysUsed
-            }
-            override fun onProgress(insets: android.view.WindowInsets, running: MutableList<android.view.WindowInsetsAnimation>): android.view.WindowInsets {
-                if (running.any { it.typeMask and kb != 0 }) { keysSliding = insets.getInsets(kb).bottom; clearBars() }
-                return insets
-            }
-            override fun onEnd(a: android.view.WindowInsetsAnimation) {
-                if (a.typeMask and kb != 0) { keysSliding = -1; root.invalidate() }
-            }
-        })
-    }
-
-    private fun clearBars() {
-        val ins = window.decorView.rootWindowInsets ?: return
-        if (Build.VERSION.SDK_INT < 30 || root.width == 0) return
-        val bars = ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
-        val keys = if (keysSliding >= 0) keysSliding else ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
-        keysUsed = keys
-        val at = IntArray(2)
-        root.getLocationInWindow(at)
-        val below = window.decorView.height - at[1] - root.height
-        val right = window.decorView.width - at[0] - root.width
-        // full screen takes the whole screen, and the library runs under the gesture line on purpose
-        val top = if (topHidden) holdTop else maxOf(0, bars.top - at[1])
-        val left = if (topHidden) 0 else maxOf(0, bars.left - at[0])
-        val end = if (topHidden) 0 else maxOf(0, bars.right - right)
-        var foot = if (pageUnder || navHidden) 0 else maxOf(0, bars.bottom - below)
-        if (!topHidden) foot = maxOf(foot, keys - below)
-        if (root.paddingTop != top || root.paddingBottom != foot || root.paddingLeft != left || root.paddingRight != end) {
-            root.setPadding(left, top, end, foot)
-        }
-        // the space left clear takes the colours the bars would have had
-        val want = if (top + foot + left + end == 0) null else listOf(statusOverride ?: barColour(), navOverride ?: barColour(), top)
-        if (want == barsPainted) return
-        barsPainted = want
-        root.background = want?.let { (up, down, high) ->
-            android.graphics.drawable.LayerDrawable(arrayOf(android.graphics.drawable.ColorDrawable(down), android.graphics.drawable.ColorDrawable(up))).also {
-                it.setLayerGravity(1, android.view.Gravity.TOP or android.view.Gravity.FILL_HORIZONTAL)
-                it.setLayerHeight(1, high)
-            }
-        }
     }
 
     private var privBars = false

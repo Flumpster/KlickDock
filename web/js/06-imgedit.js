@@ -677,6 +677,8 @@ function openImageEditor(o){
       const words = () => '<span class="iex-lab">Text colour</span>' + row(b("tc", "Auto", "") + ["#ffffff", "#111318", "#ffb224", "#ff5a5f", "#4cc9f0", "#7bd88f"].map(c => dot("tc", c, c, "Text colour " + c)).join(""));
       // a pencil and a heading beside the box, so it reads as the place to type
       const say = (label, hint, cls) => '<label class="iex-say' + cls + '"><i>' + IC.edit + "</i><span><b>" + label + '</b><textarea class="field iex-ta" data-k="s" rows="2" autocomplete="off" placeholder="' + hint + '"></textarea></span></label>';
+      // the text tab's own box, with the add button under the pencil. A button inside a label would take the label's taps, so only the pencil and title are labels
+      const sayAdd = '<div class="iex-say"><div class="iex-addcol"><label for="iexSayT"><i>' + IC.edit + '</i></label><button class="btn sm iex-plus" type="button" data-a="text" aria-label="Add text" title="Add text">+</button></div><span><label for="iexSayT"><b>Your text</b></label><textarea class="field iex-ta" id="iexSayT" data-k="s" rows="2" autocomplete="off" placeholder="Tap to type"></textarea></span></div>';
       const tabs = {
         Picture: '<div class="iex-photo">' + row(b("p-rl", "↺ Left"), b("p-rr", "↻ Right"), b("p-fl", "⇋ Flip"), b("p-rs", "Reset")) +
           head("Shape to frame") + row(b("fit", "Fill", "fill"), b("fit", "Fit with blur", "blur"), b("fit", "Fit with colour", "colour")) +
@@ -691,7 +693,7 @@ function openImageEditor(o){
           '<div class="iex-sel" data-for="blur">' + row(b("mode", "Blocks", "blocks"), b("mode", "Frosted", "frost"), b("mode", "Solid cover", "solid")) +
           row(b("shape2", "Box", "box"), b("shape2", "Oval", "oval")) + sl("str", "Strength", 1, 10) +
           '<div class="iex-chips" data-row="bc">' + COLS.map(c => dot("bc", c, c, "Cover colour " + c)).join("") + anyDot("bc") + "</div>" +  "</div></div>",
-        Text: row(b("text", "+ Add text")) + '<div class="iex-sel" data-for="text">' + say("Your text", "Tap to type", "") +
+        Text: '<div class="iex-sel" data-for="text">' + sayAdd +
           sl("size", "Size", 8, Math.round(H0 * 0.7)) + sl("rot", "Rotate", -180, 180) + colours() +
           head("Font") + '<div class="iex-chips iex-fonts">' + [b("font", "Default", "def"), b("font", "Serif", "serif"), b("font", "Mono", "mono"), b("font", "Narrow", "cond"), b("font", "Casual", "casual"), b("font", "Rounded", "round"), b("font", "Script", "script"), b("font", "Poster", "poster")].join("") + "</div>" +
           head("Style") + row(b("b", "Bold"), b("o", "Outline"), b("box", "Background")) + "</div>",

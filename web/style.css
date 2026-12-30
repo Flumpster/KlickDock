@@ -1719,6 +1719,16 @@ img.dk-ic { background: #e8eaef; box-sizing: border-box; padding: 2px; border-ra
 .iex-say i svg { width: 22px; height: 22px; }
 .iex-say > span { flex: 1; min-width: 0; display: grid; gap: 5px; }
 .iex-say b { font-size: 13px; color: var(--accent); }
+.iex-addcol { flex: none; display: grid; gap: 8px; }
+.iex-addcol label { display: block; }
+.iex-say .iex-plus { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 11px; font-size: 22px; justify-content: center; }
+/* upright phones: the whole Text tab fits without scrolling, even with the status and button bars showing */
+@media (max-width: 599px) {
+  .iex-wrap:not(.iex-wide) .iex-panel[data-tab="Text"] { padding-top: 12px; padding-bottom: 8px; gap: 8px; -webkit-mask-image: linear-gradient(transparent, #000 12px); mask-image: linear-gradient(transparent, #000 12px); }
+  .iex-wrap:not(.iex-wide) .iex-panel[data-tab="Text"] .iex-sel { gap: 8px; }
+  .iex-wrap:not(.iex-wide) .iex-panel[data-tab="Text"] .iex-grp { padding: 8px 12px 9px; gap: 8px; }
+  .iex-wrap:not(.iex-wide) .iex-panel[data-tab="Text"] .iex-say { padding: 8px 12px; }
+}
 .iex-badges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .iex-bdg { padding: 4px; background: var(--surface2); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .iex-bdg canvas { display: block; width: 100%; height: auto; }
