@@ -126,6 +126,7 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 30) root.viewTreeObserver.addOnPreDrawListener { clearTop(); true }
         if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(android.content.res.Resources.ID_NULL)
         // after a change of screen the cover stays on until the page has drawn
         DevTools.quickWords(this)?.let { words ->
@@ -605,6 +606,21 @@ class MainActivity : Activity() {
         web.setBackgroundColor(c)
         browser.setLight(!dark)
         if (::root.isInitialized) DevTools.box(this, root)
+    }
+
+    private var topCleared = false
+    /** Outside full screen nothing belongs under the status bar. A tablet using gestures can still draw the app under it, once the
+     *  app is let run under the gesture line, so whatever is really covered is left clear. Otherwise this does nothing. */
+    private fun clearTop() {
+        val ins = window.decorView.rootWindowInsets ?: return
+        // a screen being tried lays itself out
+        if (browser.devMode && DevTools.fakeScreen(this)) { topCleared = false; return }
+        val at = IntArray(2)
+        root.getLocationInWindow(at)
+        val want = if (topHidden) 0 else maxOf(0, ins.getInsets(android.view.WindowInsets.Type.statusBars()).top - at[1])
+        if (want == 0 && !topCleared) return
+        if (root.paddingTop != want) root.setPadding(root.paddingLeft, want, root.paddingRight, root.paddingBottom)
+        topCleared = want > 0
     }
 
     private var privBars = false
