@@ -56,7 +56,7 @@ function textDialog(){
   const side = (icon, name, n) => '<div class="side-item">' + icon + '<span class="nm">' + name + '</span><span class="ct">' + n + '</span></div>';
   // the name, the sample, and what Standard looks like. Where Standard is already white, Grey takes White's place
   const parts = {
-    tTitle: ["Card titles", card, "--ink"], tMeta: ["Card details", card, "--tx-detail"], tTags: ["Tags", card, "--muted"],
+    tTitle: ["Card titles", card, "--ink"], tMeta: ["Card details", card, "--tx-detail"], tTags: ["Tags", card, "--tx-tag"],
     tSide: ["Side bar", side(IC.layers, "All links", 13) + side(IC.later, "Reading list", 3), "--muted"],
     tButtons: ["Buttons", '<div class="tx-btns"><span class="btn">Reorder</span><span class="btn">Select</span><span class="btn pri">Save</span></div>', "--ink"],
     tHead: ["Headings", '<h1>All links</h1><div class="sec-t">' + IC.pin + 'Pinned</div>', "--ink"]
@@ -66,8 +66,8 @@ function textDialog(){
   let part = "tTitle";
   const m = modal({ title: "App text", icon: IC.edit,
     body: '<div class="tx-prev" id="txPrev"></div>' +
-      '<div class="tx-picks"><select class="field tx-part" id="txPart" aria-label="Part of the app">' + Object.keys(parts).map(k => '<option value="' + k + '">' + parts[k][0] + '</option>').join("") + '</select>' +
-      '<select class="field tx-part" id="txFont" aria-label="Font">' + fonts.map(([k, n]) => '<option value="' + k + '">' + n + '</option>').join("") + '</select></div>' +
+      '<div class="tx-picks"><label><span>Section</span><select class="field tx-part" id="txPart">' + Object.keys(parts).map(k => '<option value="' + k + '">' + parts[k][0] + '</option>').join("") + '</select></label>' +
+      '<label><span>Font</span><select class="field tx-part" id="txFont">' + fonts.map(([k, n]) => '<option value="' + k + '">' + n + '</option>').join("") + '</select></label></div>' +
       '<div class="tx-cols" id="txCols"></div>' +
       '<div id="txSw"></div>',
     actions: [{ label: "Done", cls: "pri" }] });

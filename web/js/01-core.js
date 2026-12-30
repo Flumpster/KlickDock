@@ -841,6 +841,8 @@ const TEXT_COLOURS = ["white", "grey", "cream", "ice", "amber"];
 const TEXT_FONTS = { serif: "serif", mono: "monospace", condensed: "sans-serif-condensed, 'Roboto Condensed', sans-serif", casual: "casual, sans-serif", hand: "cursive" };
 function applyText(){
   const s = db.settings, r = document.documentElement;
+  // card details and tags start out bold, being hard to read on a phone. Done once, so switching them off sticks
+  if (!s.tB1) { s.tBold = [...new Set(String(s.tBold || "").split(" ").filter(Boolean).concat("tMeta", "tTags"))].join(" "); s.tB1 = 1; }
   [["data-tt", s.tTitle], ["data-tm", s.tMeta], ["data-tg", s.tTags], ["data-tv", s.tSide], ["data-tk", s.tButtons], ["data-th", s.tHead]].forEach(([a, v]) => TEXT_COLOURS.includes(v) ? r.setAttribute(a, v) : r.removeAttribute(a));
   [["t", s.tFTitle], ["m", s.tFMeta], ["g", s.tFTags], ["v", s.tFSide], ["k", s.tFButtons], ["h", s.tFHead]].forEach(([k, v]) => {
     const on = Object.prototype.hasOwnProperty.call(TEXT_FONTS, v);

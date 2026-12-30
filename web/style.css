@@ -2080,12 +2080,17 @@ html[data-ts] #side .tagpill:not(.on) { background: var(--tgc, var(--ink)); bord
 html[data-ts] #side .tagpill:not(.on) i { color: var(--tx-on); font-weight: 700; }
 /* the font for each part, picked beside the part */
 .tx-picks { display: flex; gap: 8px; }
-.tx-picks .tx-part { flex: 1 1 0; min-width: 0; }
+.tx-picks label { flex: 1 1 0; min-width: 0; }
+.tx-picks label > span { display: block; margin: 0 0 6px 2px; font-size: 13px; color: var(--muted); }
 html[data-ft] :is(#content .card, #content .row, .tx-prev) .ttl, html[data-ft] #content .tile .nm { font-family: var(--ft); }
 html[data-fm] :is(#content .card, #content .row, .tx-prev) .meta { font-family: var(--fm); }
 html[data-fg] :is(#content .card, #content .row, .tx-prev) :is(.tg:not(.tgx), .meta .rtg), html[data-fg] #side .tagpill, html[data-fg] #side .tagpill i { font-family: var(--fg); }
 html[data-fv] :is(#side, .tx-prev) .side-item { font-family: var(--fv); }
 html[data-fk] :is(.btn, .sortsel, .seg button, .mi, .side-h button.addbtn) { font-family: var(--fk); }
 html[data-fh] :is(#content .head, .tx-prev) :is(h1, .sub), html[data-fh] :is(#content, .tx-prev) .sec-t, html[data-fh] #side .side-h > span { font-family: var(--fh); }
+/* tags were too dim to read in the dark. A colour picked for them still wins */
+:root { --tx-tag: var(--muted); }
+:root[data-theme="dark"] { --tx-tag: #d3d8e3; }
+:root[data-theme="dark"] :is(#content, .tx-prev) .tg:not(.tgx), :root[data-theme="dark"] #side .tagpill:not(.on) { color: var(--tx-tag); }
 /* the folder name under a card's title was too dim to read in the dark */
 :root[data-theme="dark"] :is(#content, .tx-prev) :is(.meta, .meta .fold) { color: var(--tx-detail); }
