@@ -3116,6 +3116,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsLand(away: Boolean) {
         barsGoing = null
         barsTurn++
+        column.animate().setUpdateListener(null)
         current?.web?.settings?.offscreenPreRaster = false
         barsAway = away
         bar.visibility = if (away) View.GONE else View.VISIBLE
@@ -3144,6 +3145,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsAway(away: Boolean, glide: Boolean = true) {
         if (away && barsStay()) return
         if (glide && (barsGoing == away || (!barsMoving() && barsAway == away))) return
+        column.animate().setUpdateListener(null)
         column.animate().cancel()
         val high = barsHigh()
         val to = if (away) high else 0f
@@ -3153,11 +3155,23 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         barsGoing = away
         val turn = ++barsTurn
         var set = false
+        // The page is scrolled back by as much as the bars slide, so it only ever moves as far as the finger took it.
+        // At the very top it is left alone, so it stays at the top
+        val page = current?.web
+        var was = -at
+        fun hold() {
+            val w = page ?: return
+            val step = Math.round(column.translationY - was)
+            if (step == 0) return
+            was += step
+            if (w.scrollY > 0) w.scrollBy(0, maxOf(step, -w.scrollY))
+        }
         val off = Runnable {
             if (!set && turn == barsTurn) {
                 set = true
-                column.animate().translationY(-to).setDuration((250 * Math.abs(to - at) / high).toLong().coerceAtLeast(80L))
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).withEndAction { barsLand(away) }.start()
+                column.animate().translationY(-to).setDuration((350 * Math.abs(to - at) / high).toLong().coerceAtLeast(120L))
+                    .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                    .setUpdateListener { hold() }.withEndAction { hold(); barsLand(away) }.start()
             }
         }
         // the page says when it has drawn itself at the new size, and it isn't waited on for long
