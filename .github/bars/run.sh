@@ -2,7 +2,7 @@ set -x
 mkdir -p out; rm -f out/*
 ($ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -E "system-images;android-3[6-9]" | grep x86_64 > out/images.txt)
 (cd .github/bars && python3 -m http.server 8000 >/dev/null 2>&1 &)
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r old.apk
 P=app.flump.klickdock
 for p in POST_NOTIFICATIONS CAMERA; do adb shell pm grant $P android.permission.$p || true; done
 adb shell dumpsys webviewupdate | grep -i current > out/webview.txt
@@ -28,10 +28,13 @@ run(){ # name x yhigh ylow url wait
  wait $r; adb pull /sdcard/$n.mp4 out/ ; shot $n-4-end; }
 adb shell settings put system accelerometer_rotation 0
 adb shell wm size 1080x1528; adb shell wm density 210; adb shell settings put system user_rotation 1; sleep 3
+open "http://10.0.2.2:8000/page.html" 25; adb shell input keyevent BACK; sleep 2
+run old 900 300 900 "http://10.0.2.2:8000/page.html" 8
+adb uninstall $P; adb install new.apk; for p in POST_NOTIFICATIONS CAMERA; do adb shell pm grant $P android.permission.$p || true; done
 open "http://10.0.2.2:8000/page.html" 25; adb shell input keyevent BACK; sleep 2; shot first
 run tablet 900 300 900 "http://10.0.2.2:8000/page.html" 8
 run bbc 900 300 900 "https://www.bbc.co.uk/" 20
-open "http://10.0.2.2:8000/page.html" 5; adb shell input tap 995 134; sleep 3
+open "http://10.0.2.2:8000/page.html" 5; adb shell input tap 1437 136; sleep 3
 run side 900 300 900 "http://10.0.2.2:8000/page.html" 6
 adb shell settings put system user_rotation 0; adb shell wm size 1080x2340; adb shell wm density 420; sleep 4
 run phone 700 800 1800 "http://10.0.2.2:8000/page.html" 10
