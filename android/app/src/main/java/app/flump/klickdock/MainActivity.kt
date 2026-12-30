@@ -719,6 +719,17 @@ class MainActivity : Activity() {
     var inFront = false
         private set
 
+    // a start that Android makes itself, as after an update, can leave the top bar drawn over the full screen app
+    @Suppress("DEPRECATION")
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || !topHidden) return
+        var f = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        if (navHidden) f = f or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        window.decorView.systemUiVisibility = f
+        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.hide(android.view.WindowInsets.Type.statusBars())
+    }
+
     override fun onPause() {
         inFront = false
         leftAt = System.currentTimeMillis()

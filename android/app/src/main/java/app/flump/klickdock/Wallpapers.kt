@@ -208,7 +208,7 @@ object Wallpapers {
                 outer.add(at(ox + (out + wide / 2) * cos(angle), oy + (out + wide / 2) * sin(angle)))
                 inner.add(at(ox + (out - wide / 2) * cos(angle), oy + (out - wide / 2) * sin(angle)))
             }
-            a.c.drawPath(path(outer + inner.reversed()), a.rad(ox, oy, 620f, intArrayOf(rgb(colours.first), rgb(colours.second, 200))))
+            a.c.drawPath(path(outer + inner.asReversed()), a.rad(ox, oy, 620f, intArrayOf(rgb(colours.first), rgb(colours.second, 200))))
             a.c.drawPath(path(outer, false), a.line(rgb(if (arm == 0) t.rim else b.edge, if (arm == 0) 210 else 120), 3f))
         }
     }

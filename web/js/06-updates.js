@@ -104,13 +104,14 @@ async function runUpdate(rel, box){
   const fail = msg => view({ text: msg, ok: "Try again", onOk: start });
   const ready = () => view({ text: "Version " + rel.version + " is downloaded.", ok: "Install now", onOk: install });
   // One bar for the whole update, from nothing to full. It never goes back and never turns into a scanning bar.
-  let shown = 0, began = 0;
+  let shown = 0, began = 0, asked = false, again = false;
   const busy = "KlickDock will restart by itself.";   // one line from start to finish, so nothing flickers past
   const go = (text, pct) => { shown = Math.max(shown, Math.min(100, pct)); view({ text, pct: shown }); };
   async function start(){
     if (!sums) { fail("This release has no fingerprint file for the download yet, so it can’t be checked. Try again in a few minutes."); return; }
     dead = false;
     shown = 0;
+    asked = again = false;
     began = now();
     go(busy, 0);
     try { await Promise.resolve(Android.updateStart(file.url, sums.url, file.name)); } catch (e) { fail(String(e && e.message || e)); return; }
@@ -152,8 +153,12 @@ async function runUpdate(rel, box){
         await sleep(250);
         if (gone()) return;
         let s; try { s = await status(); } catch (e) { return; }
-        if (s.phase === "prompt") go("Follow the Android screen to finish.", shown);
-        else if (s.phase === "done") { ready(); return; }   // the install screen was cancelled
+        if (s.phase === "prompt") { asked = true; go("Follow the Android screen to finish.", shown); }
+        else if (s.phase === "done") {
+          // dropped before Android ever showed its screen: nobody cancelled anything, so it has one more go by itself
+          if (!asked && !again) { again = true; await sleep(800); install(); return; }
+          ready(); return;   // the install screen was cancelled
+        }
         else if (s.phase === "error") { fail(s.error || "Android couldn’t install the update."); return; }
         else if (s.phase === "installed") { go(busy, 100); return; }
         else go(busy, shown + 0.15);   // creeps on slowly so it never looks stuck

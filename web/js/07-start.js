@@ -121,6 +121,7 @@ window.addEventListener("keydown", e => {
 
 function boot(){
   loadDb();
+  dbLoaded = true;
   lockPrivStore();
   sySeed();
   if (window.__DEMO && !db.links.length) seedDemo();

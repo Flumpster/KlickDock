@@ -123,7 +123,7 @@ const plural = (n, a, b) => n + " " + (n === 1 ? a : (b || a + "s"));
 
 // ---- saved data ----
 const KEY = "kd1";
-const DEFAULTS = { lockWhen: "away", theme: "system", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tBold: "", tBig: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
+const DEFAULTS = { lockWhen: "away", theme: "system", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tFTitle: "", tFMeta: "", tFTags: "", tFSide: "", tFButtons: "", tFHead: "", tBold: "", tBig: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
 let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [] };
 // A link has one main folder (folder) and any number of extra ones (xf). It shows up in every one of them.
 const fids = l => l.folder ? [l.folder].concat(l.xf || []) : [];
@@ -170,6 +170,7 @@ function fixData(j){
 // Safety net for the saved links. BAK holds the last good copy, and nothing is ever written over data that could not be read.
 const BAK = "kd1b";
 let dbUnsafe = false, allowEmpty = false;
+let dbLoaded = false;   // until the saved library has been read, what is in memory is empty and must never be saved over it
 function rawGet(k){ try { return localStorage.getItem(k); } catch (e) { dbUnsafe = true; return null; } }
 // A library too big for the browser part lives in the file copy, and only a note saying so (with the settings) is kept here.
 const BIG = 4000000;
@@ -311,7 +312,7 @@ function saveLib(out){
 }
 function flush(){
   clearTimeout(saveT);
-  if (dbUnsafe) return;   // the saved links could not be read, so never write over them
+  if (!dbLoaded || dbUnsafe) return;   // not read yet, or could not be read, so never write over the saved links
   if (!db.links.some(l => !isPrivLink(l))) {
     if (allowEmpty) lsSet(BAK, "");
     else { const prev = rawGet(KEY); if (prev && prev.length < 1500000) { try { const p = JSON.parse(prev); if (p && Array.isArray(p.links) && p.links.length) lsSet(BAK, prev); } catch (e) {} } }
@@ -836,9 +837,16 @@ function applyTheme(){
 }
 // the colours and weight of the writing round the app
 const TEXT_COLOURS = ["white", "grey", "cream", "ice", "amber"];
+// fonts every Android phone already has, so none are packed into the app
+const TEXT_FONTS = { serif: "serif", mono: "monospace", condensed: "sans-serif-condensed, 'Roboto Condensed', sans-serif", casual: "casual, sans-serif", hand: "cursive" };
 function applyText(){
   const s = db.settings, r = document.documentElement;
   [["data-tt", s.tTitle], ["data-tm", s.tMeta], ["data-tg", s.tTags], ["data-tv", s.tSide], ["data-tk", s.tButtons], ["data-th", s.tHead]].forEach(([a, v]) => TEXT_COLOURS.includes(v) ? r.setAttribute(a, v) : r.removeAttribute(a));
+  [["t", s.tFTitle], ["m", s.tFMeta], ["g", s.tFTags], ["v", s.tFSide], ["k", s.tFButtons], ["h", s.tFHead]].forEach(([k, v]) => {
+    const on = Object.prototype.hasOwnProperty.call(TEXT_FONTS, v);
+    r.toggleAttribute("data-f" + k, on);
+    if (on) r.style.setProperty("--f" + k, TEXT_FONTS[v]); else r.style.removeProperty("--f" + k);
+  });
   // each part remembers its own switches, as a list of part names
   r.setAttribute("data-tb", String(s.tBold || ""));
   r.setAttribute("data-tz", String(s.tBig || ""));

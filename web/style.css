@@ -2032,7 +2032,7 @@ body.vaultview .vfab { bottom: calc(88px + var(--nb, 0px)); }
 html[data-tt="grey"] { --ttc: var(--tx-grey); } html[data-tt="cream"] { --ttc: var(--tx-cream); } html[data-tt="ice"] { --ttc: var(--tx-ice); } html[data-tt="amber"] { --ttc: var(--tx-amber); } html[data-tt="white"] { --ttc: var(--tx-white); }
 html[data-tm="cream"] { --tmc: var(--tx-cream); } html[data-tm="ice"] { --tmc: var(--tx-ice); } html[data-tm="amber"] { --tmc: var(--tx-amber); } html[data-tm="white"] { --tmc: var(--tx-white); }
 html[data-tg="cream"] { --tgc: var(--tx-cream); } html[data-tg="ice"] { --tgc: var(--tx-ice); } html[data-tg="amber"] { --tgc: var(--tx-amber); } html[data-tg="white"] { --tgc: var(--tx-white); }
-html[data-tb~="tMeta"] :is(#content .card, #content .row, .tx-prev) :is(.meta, .meta .fold), html[data-tb~="tTags"] :is(#content .card, #content .row, .tx-prev) .tg:not(.tgx) { font-weight: 700; color: var(--ink); }
+html[data-tb~="tMeta"] :is(#content .card, #content .row, .tx-prev) :is(.meta, .meta .fold), html[data-tb~="tTags"] :is(#content .card, #content .row, .tx-prev) .tg:not(.tgx) { font-weight: 700; }
 html[data-tt] :is(#content .card, #content .row, .tx-prev) .ttl, html[data-tt] #content .tile .nm { color: var(--ttc); }
 html[data-tm] :is(#content .card, #content .row, .tx-prev) :is(.meta, .meta .fold) { color: var(--tmc); }
 html[data-tg] :is(#content .card, #content .row, .tx-prev) :is(.tg:not(.tgx), .meta .rtg) { color: var(--tgc); border-color: var(--tgc); }
@@ -2049,9 +2049,9 @@ html[data-ts] :is(#content .card, #content .row, .tx-prev) .tg:not(.tgx) { backg
 html[data-tv="cream"] { --tvc: var(--tx-cream); } html[data-tv="ice"] { --tvc: var(--tx-ice); } html[data-tv="amber"] { --tvc: var(--tx-amber); } html[data-tv="white"] { --tvc: var(--tx-white); }
 html[data-tk="white"] { --tkc: var(--tx-white); } html[data-tk="grey"] { --tkc: var(--tx-grey); } html[data-tk="cream"] { --tkc: var(--tx-cream); } html[data-tk="ice"] { --tkc: var(--tx-ice); } html[data-tk="amber"] { --tkc: var(--tx-amber); }
 html[data-th="grey"] { --thc: var(--tx-grey); } html[data-th="cream"] { --thc: var(--tx-cream); } html[data-th="ice"] { --thc: var(--tx-ice); } html[data-th="amber"] { --thc: var(--tx-amber); } html[data-th="white"] { --thc: var(--tx-white); }
-html[data-tb~="tSide"] :is(#side, .tx-prev) .side-item:not(.on):not(.kf-held), html[data-tb~="tSide"] :is(#side, .tx-prev) .side-item:not(.on):not(.kf-held):not(.bad) .ct { font-weight: 700; color: var(--ink); }
+html[data-tb~="tSide"] :is(#side, .tx-prev) .side-item:not(.on):not(.kf-held), html[data-tb~="tSide"] :is(#side, .tx-prev) .side-item:not(.on):not(.kf-held):not(.bad) .ct { font-weight: 700; }
 html[data-tv] :is(#side, .tx-prev) .side-item:not(.on):not(.kf-held), html[data-tv] :is(#side, .tx-prev) .side-item:not(.on):not(.kf-held):not(.bad) .ct { color: var(--tvc); }
-html[data-tb~="tButtons"] :is(.btn:not(.pri):not(.danger):not(.danger-pri), .sortsel, .seg button:not(.on), .mi:not(.danger), .side-h button.addbtn) { font-weight: 700; color: var(--ink); }
+html[data-tb~="tButtons"] :is(.btn:not(.pri):not(.danger):not(.danger-pri), .sortsel, .seg button:not(.on), .mi:not(.danger), .side-h button.addbtn) { font-weight: 800; -webkit-text-stroke: .25px; }
 html[data-tk] :is(.btn:not(.pri):not(.danger):not(.danger-pri), .sortsel, .seg button:not(.on), .mi:not(.danger), .side-h button.addbtn) { color: var(--tkc); }
 html[data-th] :is(#content .head, .tx-prev) :is(h1, .sub), html[data-th] :is(#content, .tx-prev) .sec-t, html[data-th] #side .side-h > span { color: var(--thc); }
 .tx-prev h1 { margin: 0; font-size: 26px; } .tx-prev .sec-t { margin: 0; }
@@ -2073,10 +2073,19 @@ html[data-tz~="tHead"] :is(#content, .tx-prev) .sec-t, html[data-tz~="tHead"] #s
 @media (max-width: 560px) { html[data-tz~="tHead"] #content .head h1 { font-size: 21px; } html[data-tz~="tHead"] #content .head .sub { font-size: 15px; } }
 html[data-tz]:not([data-tz=""]) #side .side-h { gap: 8px; }
 /* the side bar's tags are the same tags, so they follow the Tags choices. The picked one keeps its own highlight */
-html[data-tb~="tTags"] #side .tagpill:not(.on), html[data-tb~="tTags"] #side .tagpill:not(.on) i { font-weight: 700; color: var(--ink); }
+html[data-tb~="tTags"] #side .tagpill:not(.on), html[data-tb~="tTags"] #side .tagpill:not(.on) i { font-weight: 700; }
 html[data-tg] #side .tagpill:not(.on), html[data-tg] #side .tagpill:not(.on) i { color: var(--tgc); }
 html[data-tg] #side .tagpill:not(.on) { border-color: var(--tgc); }
 html[data-ts] #side .tagpill:not(.on) { background: var(--tgc, var(--ink)); border-color: var(--tgc, var(--ink)); color: var(--tx-on); font-weight: 700; }
 html[data-ts] #side .tagpill:not(.on) i { color: var(--tx-on); font-weight: 700; }
+/* the font for each part, picked beside the part */
+.tx-picks { display: flex; gap: 8px; }
+.tx-picks .tx-part { flex: 1 1 0; min-width: 0; }
+html[data-ft] :is(#content .card, #content .row, .tx-prev) .ttl, html[data-ft] #content .tile .nm { font-family: var(--ft); }
+html[data-fm] :is(#content .card, #content .row, .tx-prev) .meta { font-family: var(--fm); }
+html[data-fg] :is(#content .card, #content .row, .tx-prev) :is(.tg:not(.tgx), .meta .rtg), html[data-fg] #side .tagpill, html[data-fg] #side .tagpill i { font-family: var(--fg); }
+html[data-fv] :is(#side, .tx-prev) .side-item { font-family: var(--fv); }
+html[data-fk] :is(.btn, .sortsel, .seg button, .mi, .side-h button.addbtn) { font-family: var(--fk); }
+html[data-fh] :is(#content .head, .tx-prev) :is(h1, .sub), html[data-fh] :is(#content, .tx-prev) .sec-t, html[data-fh] #side .side-h > span { font-family: var(--fh); }
 /* the folder name under a card's title was too dim to read in the dark */
 :root[data-theme="dark"] :is(#content, .tx-prev) :is(.meta, .meta .fold) { color: var(--tx-detail); }

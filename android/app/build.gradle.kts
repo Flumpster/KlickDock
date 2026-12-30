@@ -9,12 +9,12 @@ val releaseKeystore: String? = System.getenv("KEYSTORE_FILE")
 
 android {
     namespace = "app.flump.klickdock"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "app.flump.klickdock"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 35
         // A release tag such as v0.2.0 sets both numbers. Test builds are named like 0.2.0-test.5 (latest release plus a test number).
         // The code is release * 1000 + test number, so 0.2.0-test.5 sits above 0.2.0 and below 0.2.1 and installs over the release.
         val tagVersion = System.getenv("APP_VERSION")

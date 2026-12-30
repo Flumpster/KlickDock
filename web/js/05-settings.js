@@ -61,21 +61,25 @@ function textDialog(){
     tButtons: ["Buttons", '<div class="tx-btns"><span class="btn">Reorder</span><span class="btn">Select</span><span class="btn pri">Save</span></div>', "--ink"],
     tHead: ["Headings", '<h1>All links</h1><div class="sec-t">' + IC.pin + 'Pinned</div>', "--ink"]
   };
+  const fonts = [["", "Standard"], ["serif", "Serif"], ["mono", "Mono"], ["condensed", "Narrow"], ["casual", "Casual"], ["hand", "Handwritten"]];
+  const fontKey = () => "tF" + part.slice(1);
   let part = "tTitle";
   const m = modal({ title: "App text", icon: IC.edit,
     body: '<div class="tx-prev" id="txPrev"></div>' +
-      '<select class="field tx-part" id="txPart" aria-label="Part of the app">' + Object.keys(parts).map(k => '<option value="' + k + '">' + parts[k][0] + '</option>').join("") + '</select>' +
+      '<div class="tx-picks"><select class="field tx-part" id="txPart" aria-label="Part of the app">' + Object.keys(parts).map(k => '<option value="' + k + '">' + parts[k][0] + '</option>').join("") + '</select>' +
+      '<select class="field tx-part" id="txFont" aria-label="Font">' + fonts.map(([k, n]) => '<option value="' + k + '">' + n + '</option>').join("") + '</select></div>' +
       '<div class="tx-cols" id="txCols"></div>' +
       '<div id="txSw"></div>',
     actions: [{ label: "Done", cls: "pri" }] });
   const q = k => m.body.querySelector(k);
   // the text is all styled by CSS, so the page behind isn't rebuilt (that could flash)
-  const change = () => { persist(); applyText(); };
+  const change = () => { persist(); applyText(); queueFit(); };
   const has = key => String(s[key] || "").split(" ").includes(part);
   const flip = (key, on) => { s[key] = String(s[key] || "").split(" ").filter(x => x && x !== part).concat(on ? [part] : []).join(" "); change(); };
   const draw = () => {
     const [, sample, std] = parts[part];
     q("#txPrev").innerHTML = sample;
+    q("#txFont").value = s[fontKey()] || "";
     q("#txCols").innerHTML = names.map(c => c[0] === "white" && std === "--ink" ? ["grey", "Grey"] : c).map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + ((s[part] || "") === k ? "on" : "") + '"><i style="background:var(' + (k ? "--tx-" + k : std) + ')"></i><span>' + n + '</span></button>').join("");
     // the two switches always do something to the part being shown. Titles and headings are bold to begin with
     const tags = part === "tTags", heavy = part === "tTitle" || part === "tHead";
@@ -84,6 +88,7 @@ function textDialog(){
     bindToggle(m.body, "txBold", on => flip("tBold", on));
   };
   q("#txPart").onchange = e => { part = e.target.value; draw(); };
+  q("#txFont").onchange = e => { s[fontKey()] = e.target.value; change(); };
   q("#txCols").onclick = e => { const b = e.target.closest("button"); if (!b) return; s[part] = b.dataset.v; draw(); change(); };
   draw();
 }
@@ -93,7 +98,7 @@ function settingsDialog(start){
   const s = db.settings;
   const look =
     '<div class="fld"><span class="lbl">Theme</span>' + segHtml("sTheme", [["system", "Device"], ["dark", "Dark"], ["light", "Light"]], s.theme) + '</div>' +
-    '<div class="ksd-list tx-row"><button type="button" class="ksd-row" data-s="cardtext">' + IC.edit + '<span><b>App text</b><i>Colours and bold</i></span></button></div>' +
+    '<div class="ksd-list tx-row"><button type="button" class="ksd-row" data-s="cardtext">' + IC.edit + '<span><b>App text</b><i>Fonts, colours and bold</i></span></button></div>' +
     toggleHtml("sPinIcons", "Show pinned links as icons", "Off shows the Pinned row as cards. On shows small icon tiles.", !s.pinCards) +
     '<div class="fld"><span class="lbl">Launch animation</span>' + segHtml("sSplash", [["on", "On"], ["day", "Off for a day"], ["week", "Off for a week"], ["off", "Off"]], splashChoice()) + '<span class="hint">A short logo animation when KlickDock opens. Tap it to skip.</span></div>' +
     toggleHtml("sSplashSound", "Launch sound", "A short jingle with the launch animation", s.splashSound !== false) +
