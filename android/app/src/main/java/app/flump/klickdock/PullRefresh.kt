@@ -27,6 +27,14 @@ class PullWeb(context: Context) : WebView(context) {
         onScrolled?.invoke(t, t - oldt, computeVerticalScrollRange() - height)
     }
 
+    var onDrag: ((Float, Int) -> Float)? = null   // the finger moved up (more than 0) or down, and how far the page can scroll. Answers how far the bars went
+    var onDragEnd: ((Int) -> Unit)? = null         // the finger lifted: 1 it was going up, -1 down
+    private var barX = 0f
+    private var barY = 0f
+    private var lastY = 0f
+    private var axis = 0       // 0 not known yet, 1 up and down, 2 anything else
+    private var lastDir = 0
+
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val full = 128 * resources.displayMetrics.density   // finger travel needed
     private var downX = 0f
@@ -43,6 +51,32 @@ class PullWeb(context: Context) : WebView(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        var moved = 0f
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { barX = event.rawX; barY = event.rawY; lastY = event.rawY; axis = 0; lastDir = 0 }
+            MotionEvent.ACTION_MOVE -> {
+                val d = lastY - event.rawY
+                lastY = event.rawY
+                if (axis == 0) {
+                    val dx = Math.abs(event.rawX - barX); val dy = Math.abs(event.rawY - barY)
+                    if (dx > slop || dy > slop) axis = if (dy > dx) 1 else 2
+                }
+                if (axis == 1 && event.pointerCount == 1 && d != 0f) {
+                    lastDir = if (d > 0) 1 else -1
+                    moved = onDrag?.invoke(d, computeVerticalScrollRange() - height) ?: 0f
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> { axis = 2; onDragEnd?.invoke(lastDir) }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onDragEnd?.invoke(lastDir)
+        }
+        // while the bars take up the movement the page moves with them, so to the page the finger has stayed still
+        if (moved == 0f) return pulled(event)
+        val still = MotionEvent.obtain(event)
+        still.offsetLocation(0f, moved)
+        return pulled(still).also { still.recycle() }
+    }
+
+    private fun pulled(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.rawX; downY = event.rawY

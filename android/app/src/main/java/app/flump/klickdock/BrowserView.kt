@@ -100,6 +100,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var loaded = false
         var shot: Bitmap? = null   // a small picture of the page, taken once it has loaded or stopped scrolling, used by the drag card
         var snapJob: Runnable? = null
+        var kept = ""   // the address the tab came back with after a restart, which its saved picture is filed under
         var painted = false   // the page has drawn something: until then the view shows the app colour, not a stark white
         var shownW = 0          // how wide the page was when it was last on screen
         var desktop = false
@@ -1540,7 +1541,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
-            p.onScrolled = { y, dy, room -> if (t === current) { barsFollow(y, dy, room); snapSoon(t, 350L); followPageColour(t) } }
+            p.onScrolled = { y, _, _ -> if (t === current) { barsFollow(y); snapSoon(t, 350L); followPageColour(t) } }
+            p.onDrag = { d, room -> if (t === current) barsDrag(d, room) else 0f }
+            p.onDragEnd = { dir -> if (t === current) barsRelease(dir) }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
@@ -1640,9 +1643,42 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val bmp = Bitmap.createBitmap(dp(200), (w.height * (dp(200).toFloat() / w.width)).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         try {
             android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + w.width, at[1] + w.height), bmp, { res ->
-                if (res == android.view.PixelCopy.SUCCESS) { t.shot = bmp; done() }
+                if (res == android.view.PixelCopy.SUCCESS) { t.shot = bmp; keepShot(t, bmp); done() }
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (e: Exception) { }
+    }
+
+    // Tab pictures are kept over a restart, as a tab that hasn't been on screen since can't be pictured. Never a private tab's
+    private val shotDir = java.io.File(act.filesDir, "tabshots")
+    private val shotWork = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private fun shotFile(url: String) = java.io.File(shotDir, java.security.MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + ".jpg")
+
+    private fun keepShot(t: Tab, bmp: Bitmap) {
+        if (t.priv || !t.url.startsWith("http")) return
+        val file = shotFile(t.url)
+        shotWork.execute {
+            try {
+                shotDir.mkdirs()
+                val part = java.io.File(shotDir, file.name + ".part")
+                part.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+                part.renameTo(file)
+            } catch (e: Exception) { }
+        }
+    }
+
+    private fun savedShot(t: Tab): Bitmap? = if (t.priv) null else try {
+        sequenceOf(t.url, t.kept).filter { it.isNotEmpty() }.map { shotFile(it) }.firstOrNull { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+    } catch (e: Exception) { null }
+
+    /** Deletes the pictures no open tab is using. */
+    private fun tidyShots() {
+        val used = normalTabs.flatMap { listOf(it.url, it.kept) }.filter { it.isNotEmpty() }.map { shotFile(it).name }.toHashSet()
+        shotWork.execute { try { shotDir.listFiles()?.forEach { if (it.name !in used) it.delete() } } catch (e: Exception) { } }
+    }
+
+    private fun forgetShots() {
+        (normalTabs + privateTabs).forEach { it.shot = null; it.kept = "" }
+        shotWork.execute { try { shotDir.listFiles()?.forEach { it.delete() } } catch (e: Exception) { } }
     }
 
     /** Takes the tab's picture once things settle, so switching tabs doesn't have to wait for it. */
@@ -1805,6 +1841,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             current = null
             if (priv) { leavePrivate(true); return }
             saveTabs()
+            tidyShots()
             notifyTabs()
             hide()
             return
@@ -1817,6 +1854,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             content.animate().alpha(1f).setDuration(180).start()
         } else redrawChips()
         saveTabs()
+        tidyShots()
         notifyTabs()
         if (!quiet) act.toast(if (tabs.size == 1) "Tab closed. 1 tab open" else "Tab closed. " + tabs.size + " tabs open")
     }
@@ -1836,6 +1874,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         current = null
         row.removeAllViews()
         saveTabs()
+        tidyShots()
         notifyTabs()
         hide()
     }
@@ -1987,7 +2026,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             img.background = roundBg(bgC, 12)
             img.clipToOutline = true
             try {
-                val bmp = t.shot
+                val bmp = t.shot ?: savedShot(t)
                 if (bmp != null) img.setImageBitmap(bmp)
                 // the page in front is copied afresh, before the card is on the screen to be caught in it
                 if (t === current) snap(t) { t.shot?.let { img.setImageBitmap(it) } }
@@ -3046,39 +3085,80 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     // ---------- bars that get out of the way ----------
 
-    private var barsAway = false
-    private var barsAt = 0L     // when they last moved
-    private var barsRun = 0     // how far the page has gone one way without turning back
+    private var barsAway = false    // fully out of sight
+    private var barsGoing: Boolean? = null   // where they are gliding to, if they are
 
-    /** Only a small screen held sideways is short enough to need it. */
-    private fun shortScreen() = !isTablet() && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    // The bars move with the page under them, as in Firefox. While they move the page is made taller, so the extra is off the
+    // bottom of the screen and it is resized only when they set off, not on every frame
+    private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode()) 0 else topRow.layoutParams.height).toFloat()
+    private fun barsMoving() = (column.layoutParams as LinearLayout.LayoutParams).bottomMargin != 0
+    private fun barsAt(): Float = if (barsMoving()) -column.translationY else if (barsAway) barsHigh() else 0f
+    private fun barsStay() = address.hasFocus() || findBar.visibility == View.VISIBLE
 
-    private fun barsFollow(y: Int, dy: Int, room: Int) {
-        if (!shortScreen()) return
-        if (y <= 0) { barsAway(false); return }
-        // moving the bars resizes the page, which scrolls it a little by itself, so that is let pass
-        if (android.os.SystemClock.uptimeMillis() - barsAt < 350) return
-        if ((dy > 0) != (barsRun > 0)) barsRun = 0
-        barsRun += dy
-        // a page with barely anything to scroll keeps its bars
-        if (barsRun > dp(24) && room > dp(200)) barsAway(true)
-        else if (barsRun < -dp(24)) barsAway(false)
+    private fun barsPut(off: Float) {
+        if (!barsMoving()) {
+            val lp = column.layoutParams as LinearLayout.LayoutParams
+            bar.visibility = View.VISIBLE
+            topRow.visibility = if (sideMode()) View.GONE else View.VISIBLE
+            lp.bottomMargin = -barsHigh().toInt()
+            column.layoutParams = lp
+        }
+        column.translationY = -off
+        barsAway = false
     }
 
-    private fun barsAway(away: Boolean) {
-        if (away == barsAway) return
-        if (away && (address.hasFocus() || findBar.visibility == View.VISIBLE)) return
+    private fun barsLand(away: Boolean) {
+        barsGoing = null
         barsAway = away
-        barsAt = android.os.SystemClock.uptimeMillis()
-        barsRun = 0
-        android.transition.TransitionManager.beginDelayedTransition(shell, android.transition.AutoTransition().setDuration(150))
         bar.visibility = if (away) View.GONE else View.VISIBLE
         topRow.visibility = if (away || sideMode()) View.GONE else View.VISIBLE
+        val lp = column.layoutParams as LinearLayout.LayoutParams
+        if (lp.bottomMargin != 0) { lp.bottomMargin = 0; column.layoutParams = lp }
+        column.translationY = 0f
+    }
+
+    /** The finger moving on the page. Answers how far the bars went with it. */
+    private fun barsDrag(d: Float, room: Int): Float {
+        if (barsStay()) return 0f
+        val at = barsAt()
+        // a page with barely anything to scroll keeps its bars
+        if (d > 0 && at == 0f && room <= dp(200)) return 0f
+        val to = (at + d).coerceIn(0f, barsHigh())
+        if (to == at) return 0f
+        column.animate().cancel()
+        barsGoing = null
+        barsPut(to)
+        return to - at
+    }
+
+    /** The finger lifted with the bars part way, so they finish the way it was going. */
+    private fun barsRelease(dir: Int) {
+        if (!barsMoving() || barsGoing != null) return
+        val at = barsAt(); val high = barsHigh()
+        barsAway(if (at <= 0f) false else if (at >= high) true else if (dir != 0) dir > 0 else at > high / 2)
+    }
+
+    private fun barsFollow(y: Int) {
+        if (y <= 0 && barsAway) barsAway(false)
+    }
+
+    private fun barsAway(away: Boolean, glide: Boolean = true) {
+        if (away && barsStay()) return
+        if (glide && (barsGoing == away || (!barsMoving() && barsAway == away))) return
+        column.animate().cancel()
+        val high = barsHigh()
+        val to = if (away) high else 0f
+        val at = barsAt()
+        if (!glide || !isShown || at == to) { barsLand(away); return }
+        barsPut(at)
+        barsGoing = away
+        column.animate().translationY(-to).setDuration((220 * Math.abs(to - at) / high).toLong().coerceAtLeast(80L))
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).withEndAction { barsLand(away) }.start()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        barsAway(false)
+        barsAway(false, false)
         railTall = 0
         applyTabLayout()
         for (r in ArrayList(resizers)) r()
@@ -7642,7 +7722,7 @@ else setv(ae,c);
         }
         if (on[2]) { (normalTabs + privateTabs).forEach { try { it.web.clearHistory(); it.web.clearFormData() } catch (e: Exception) { } }; forgotten++; suggest.clearVisited(); history.clear(); past.edit().remove("visited").remove("history").remove("downloads").apply() }
         // the remembered tab icons show which sites were visited, so they go with any of these
-        if (on[0] || on[1] || on[2]) forgetIcons()
+        if (on[0] || on[1] || on[2]) { forgetIcons(); forgetShots() }
         // the Shield's busiest sites include the ones that were opened, so they go with the history. The totals stay
         if (on[2]) { QueryLog.clear(); QueryLog.forgetSites() }
         if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
@@ -7715,6 +7795,7 @@ else setv(ae,c);
             val same = names != null && desk != null && names.length() == arr.length() && desk.length() == arr.length()
             for (i in 0 until minOf(arr.length(), maxTabs)) {
                 val t = addTab(arr.getString(i), false)
+                t.kept = arr.getString(i)
                 if (same) { t.title = names!!.optString(i); t.desktop = desk!!.optBoolean(i, t.desktop); identityFor(t, t.url) }
             }
             if (normalTabs.isNotEmpty()) {
@@ -7733,6 +7814,7 @@ else setv(ae,c);
         (normalTabs + privateTabs).forEach { it.web.onPause() }
         CookieManager.getInstance().flush()
         saveTabs()
+        tidyShots()
         saveHistoryNow()
     }
 

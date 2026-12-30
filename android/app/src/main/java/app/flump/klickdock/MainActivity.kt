@@ -161,6 +161,11 @@ class MainActivity : Activity() {
         // a phone being tried must not stretch at the ends the way the tablet's own screen does
         if (DevTools.layout(this) == "phone") web.overScrollMode = View.OVER_SCROLL_NEVER
         web.setBackgroundColor(back)
+        // In full screen Android passes the keyboard on to the page, which then shoves itself up before room is made for it.
+        // keyboardRoom() makes that room, so the page is never told about the keyboard
+        if (Build.VERSION.SDK_INT >= 30) web.setOnApplyWindowInsetsListener { v, ins ->
+            v.onApplyWindowInsets(android.view.WindowInsets.Builder(ins).setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.NONE).build())
+        }
         val s = web.settings
         s.setSupportZoom(false)   // pinching resizes the cards, the page handles that itself
         s.javaScriptEnabled = true
