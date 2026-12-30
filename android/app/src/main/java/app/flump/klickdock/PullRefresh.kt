@@ -78,6 +78,22 @@ class PullWeb(context: Context) : WebView(context) {
     private var lastY = 0f
     private var axis = 0       // 0 not known yet, 1 up and down, 2 anything else
 
+    /** How fast the finger is going, in pixels a millisecond. */
+    fun pace(): Float { val s = speed ?: return 0f; s.computeCurrentVelocity(1); return Math.abs(s.yVelocity) }
+
+    private var last: MotionEvent? = null   // the finger's last move, while the page has it
+    private var lastAt = 0L
+    /** The bars are sliding by themselves with a finger on the page. The page keeps up with the finger through its own moves, but one
+     *  that is held still sends none, so the page is told where it is now. */
+    fun keepUp() {
+        val e = last ?: return
+        val now = SystemClock.uptimeMillis()
+        if (held || axis != 1 || now - lastAt < 32L) return
+        val at = IntArray(2); getLocationOnScreen(at)
+        lastAt = now
+        pass(e, MotionEvent.ACTION_MOVE, e.rawY - at[1], now)
+    }
+
     /** A touch made from a real one, for when the bars take the finger or give it back. */
     private fun pass(like: MotionEvent, action: Int, y: Float, time: Long) {
         val who = MotionEvent.PointerProperties().also { like.getPointerProperties(0, it) }
@@ -122,6 +138,9 @@ class PullWeb(context: Context) : WebView(context) {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) { speed?.recycle(); speed = android.view.VelocityTracker.obtain() }
         speed?.addMovement(onScreen)
         onScreen.recycle()
+        last?.recycle()
+        last = if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1) MotionEvent.obtain(event) else null
+        lastAt = SystemClock.uptimeMillis()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 barX = event.rawX; barY = event.rawY; lastY = event.rawY; axis = 0; held = false; pageWay = 0; run = 0f

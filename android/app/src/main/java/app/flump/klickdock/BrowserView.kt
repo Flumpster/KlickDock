@@ -181,7 +181,33 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val UNDER_END = 25   // how far the top tab strip runs under the home and new tab buttons, to the middle of each
 
     private val column = LinearLayout(act)
-    private val shell = LinearLayout(act)
+    // The space under the side rail and round its corner is the page itself, drawn once more with its left edge stretched across. Being
+    // the same page in the same frame, it can't fall behind the one beside it the way a copy of the screen did
+    private val shell = object : LinearLayout(act) {
+        private val pinPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        override fun dispatchDraw(canvas: Canvas) {
+            val gap = column.left
+            if (gap > 0 && canvas.isHardwareAccelerated && sideMode() && current?.painted == true) {
+                canvas.save()
+                canvas.clipRect(0, height - dp(34), gap, height)
+                canvas.save()
+                val wide = gap / 2f
+                canvas.scale(wide, 1f)
+                canvas.translate(-(gap + 1f), 0f)
+                drawChild(canvas, column, drawingTime)
+                canvas.restore()
+                // while the bars move, what is stuck to the bottom of the page is a picture, so that is carried across too
+                pinned?.let { v ->
+                    val p = v.pic
+                    if (p != null) for ((r, _) in v.shapes) if (r.left <= gap + 2f) {
+                        canvas.drawBitmap(p, android.graphics.Rect(gap + 2, (r.top - v.top).toInt(), gap + 4, p.height), RectF(0f, r.top, gap.toFloat(), v.top + p.height), pinPaint)
+                    }
+                }
+                canvas.restore()
+            }
+            super.dispatchDraw(canvas)
+        }
+    }
     private val bar = LinearLayout(act)
     // the top tab strip is only as wide as its tabs, and never so wide that the new tab button after it is pushed off
     private val strip = object : HorizontalScrollView(act) {
@@ -1545,10 +1571,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
-            p.onScrolled = { y, _, _ -> if (t === current) { barsFollow(y); snapSoon(t, 350L); followPageColour(t) } }
+            p.onScrolled = { y, _, _ -> if (t === current) { barsFollow(y); snapSoon(t, 350L) } }
             p.onDragStart = { barsFresh() }
-            p.canDrag = { up -> t === current && barsCan(up) }
-            p.onDrag = { d -> if (t === current) barsDrag(d) else d }
+            p.canDrag = { up -> t === current && barsCan(up) && !barsQuick(p, up) }
+            p.onDrag = { d -> if (t !== current || barsQuick(p, d > 0)) d else barsDrag(d) }
             p.onDragEnd = { speed, had -> if (t === current) barsRelease(speed, had) }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
@@ -1563,76 +1589,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** The page a download was started from. A tab opened only for the download has none, so the one it came from counts. */
     private fun pageOf(t: Tab): String? = listOf(t.web.url, t.opener?.web?.url).firstOrNull { it != null && it.startsWith("http") }
 
-    private var colourDue = false
-    private val stripLast = Runnable { current?.let { if (it.painted && sideMode()) matchStrip(it) } }
-    /** The strip under the side rail matches the page beside it, so it is copied again on every frame the page scrolls, and once
-     *  more when it has stopped. */
-    private fun followPageColour(t: Tab) {
-        if (!sideMode() || !t.painted) return
-        // the rows already copied move with the page straight away, the fresh copy follows
-        (shell.background as? RailFill)?.let { it.now = t.web.scrollY + Math.round(barsAt()); it.invalidateSelf() }
-        removeCallbacks(stripLast); postDelayed(stripLast, 120L)
-        if (colourDue) return
-        colourDue = true
-        postOnAnimation { colourDue = false; current?.let { if (it.painted) matchStrip(it) } }
-    }
-
-    /** What is under the side rail: the rows of the page beside the gap, each carried across, so whatever is there lines up. */
-    private class RailFill : android.graphics.drawable.Drawable() {
-        var rows: android.graphics.Bitmap? = null
-        var top = 0
-        var at = 0    // how far down the page was when the rows were copied
-        var now = 0   // and how far it is now
-        private val paint = Paint()
-        override fun draw(c: Canvas) {
-            val b = rows ?: return
-            c.drawColor(b.getPixel(0, 0) or 0xFF000000.toInt())
-            val y = top + at - now
-            c.drawBitmap(b, null, android.graphics.Rect(0, y, bounds.width(), y + b.height), paint)
-            // rows that have not been on screen yet take the last one there is
-            if (y + b.height < bounds.height()) c.drawBitmap(b, android.graphics.Rect(0, b.height - 1, 1, b.height), android.graphics.Rect(0, y + b.height, bounds.width(), bounds.height()), paint)
-        }
-        override fun setAlpha(a: Int) { }
-        override fun setColorFilter(f: android.graphics.ColorFilter?) { }
-        @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
-    }
-
-    /** Copies a strip taller than the gap straight off the screen at the page's bottom left, so gradients, pictures and edges beside
-     *  the side rail are matched row for row. The colour read from the page is used if the screen can't be copied. */
-    private fun matchStrip(t: Tab) {
-        val w = t.web
-        fun plain() { if (t === current && t.pageBg != 0) shell.setBackgroundColor(t.pageBg) }
-        if (android.os.Build.VERSION.SDK_INT < 26 || !isOpen || t !== current || !w.isShown || w.height <= dp(100)) { plain(); return }
-        val at = IntArray(2); w.getLocationInWindow(at)
-        val own = IntArray(2); shell.getLocationInWindow(own)
-        val x = at[0] + 2
-        val end = minOf(at[1] + w.height, own[1] + shell.height)   // the page runs off the screen while the bars slide
-        val high = dp(96)   // the space under the rail and its rounded corner, and rows above it that are about to slide into it
-        val scrolled = w.scrollY + Math.round(barsAt())
-        if (end - high < 0) { plain(); return }
-        val rows = android.graphics.Bitmap.createBitmap(1, high, android.graphics.Bitmap.Config.ARGB_8888)
-        try {
-            android.view.PixelCopy.request(act.window, android.graphics.Rect(x, end - high, x + 1, end), rows, { res ->
-                if (res != android.view.PixelCopy.SUCCESS) plain()
-                else if (t === current && sideMode()) {
-                    val fill = shell.background as? RailFill ?: RailFill().also { shell.background = it }
-                    fill.rows = rows
-                    fill.top = end - high - own[1]
-                    fill.at = scrolled
-                    fill.now = w.scrollY + Math.round(barsAt())
-                    fill.invalidateSelf()
-                }
-            }, android.os.Handler(android.os.Looper.getMainLooper()))
-        } catch (e: Exception) { plain() }
-    }
-
     private fun readPageColour(t: Tab, then: () -> Unit = {}) {
         t.web.evaluateJavascript(PageExtras.BOTTOM_COLOUR_JS) { res ->
             val m = Regex("(\\d+)[ ,]+(\\d+)[ ,]+(\\d+)").find(res ?: "")
             if (m != null) {
                 val c = Color.rgb(m.groupValues[1].toInt().coerceIn(0, 255), m.groupValues[2].toInt().coerceIn(0, 255), m.groupValues[3].toInt().coerceIn(0, 255))
                 t.pageBg = c
-                if (t === current) { if (sideMode()) matchStrip(t) else shell.setBackgroundColor(c) }
+                if (t === current) shell.setBackgroundColor(c)
                 then()
             }
         }
@@ -1767,7 +1730,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val cover = prev?.takeIf { t.painted && t.shownW != it.web.width }
         current = t
         barsFinger = false
-        pinned?.let { removeView(it) }; pinned = null; pinTurn++; pinAsked = 0L
+        pinned?.let { removeView(it) }; pinned = null; shell.invalidate(); pinTurn++; pinAsked = 0L
         (t.web as? PullWeb)?.below = barsExtra() + barsOdd
         if (barsExtra() > 0) barsPut(barsAt(), true)
         barsFitSoon(120L)
@@ -3154,8 +3117,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun barsFresh() {
         barsFinger = true
-        barsStop()   // a touch while they are still sliding takes hold of them where they are
-        pinStart()
+        if (barsGoing == null) pinStart()   // bars that are sliding finish first
     }
 
     private fun barsStop() {
@@ -3181,7 +3143,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         current?.let {
             if (still && !barsFinger) pinEnd(it) else if (pinned == null) barsTell(it, still)
-            followPageColour(it)
         }
     }
 
@@ -3239,6 +3200,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             v.pic = pic; v.top = from.toFloat()
             pinned = v
             addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            shell.invalidate()
             pinHide(t, turn)
         }
         try {
@@ -3252,7 +3214,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun pinHide(t: Tab, turn: Int) {
         barsAsk(t, true) { l ->
             // what was there has gone since
-            if (l.length() == 0 && turn == pinTurn) { pinned?.let { removeView(it) }; pinned = null; pinDone() }
+            if (l.length() == 0 && turn == pinTurn) { pinned?.let { removeView(it) }; pinned = null; shell.invalidate(); pinDone() }
             t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) { if (turn == pinTurn) pinDone() }
             })
@@ -3264,7 +3226,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val turn = ++pinTurn
         pinAsked = 0L
         val v = pinned
-        fun gone() { if (v != null && pinned === v) { removeView(v); pinned = null } }
+        fun gone() { if (v != null && pinned === v) { removeView(v); pinned = null; shell.invalidate() } }
         barsAsk(t, false) {
             if (v != null && turn == pinTurn) t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) { v.postDelayed({ if (turn == pinTurn) gone() }, 32L) }
@@ -3336,6 +3298,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsCan(up: Boolean): Boolean =
         !barsStay() && barsGoing == null && barsExtra() > 0 && (pinAsked == 0L || android.os.SystemClock.uptimeMillis() - pinAsked > 400L) && (if (up) barsAt() < barsExtra() else barsAt() > 0f)
 
+    /** Under a quick finger the bars would be there and gone in three or four frames, so they slide at their own pace instead. The page
+     *  keeps the finger, and as it moves with the bars it scrolls by that much less, so what is under the finger stays under it. */
+    private fun barsQuick(p: PullWeb, up: Boolean): Boolean {
+        if (p.pace() < barsExtra() / 220f) return false
+        barsAway(up)
+        return true
+    }
+
     /** Whether a flick that way moves the page, so the bars should go with it. */
     private fun barsWay(up: Boolean): Boolean {
         val w = current?.web as? PullWeb ?: return false
@@ -3353,6 +3323,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** The finger has gone. Bars left part way finish the way they were flicked, or else to whichever end is nearer. */
     private fun barsRelease(speed: Float, had: Boolean) {
         barsFinger = false
+        if (barsGoing != null) return   // already on their way
         val at = barsAt()
         val high = barsExtra().toFloat()
         if (at > 0f && at < high) {
@@ -3389,11 +3360,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val go = {
             if (turn == barsTurn && barsSlide == null) {
                 barsSlide = android.animation.ValueAnimator.ofFloat(at, to).apply {
-                    duration = (250 * Math.abs(to - at) / high).toLong().coerceIn(80L, 250L)
-                    interpolator = android.view.animation.DecelerateInterpolator()
+                    duration = (280 * Math.abs(to - at) / high).toLong().coerceIn(120L, 280L)
+                    // from rest they ease off as well as in. Bars the finger has just let go of are moving already
+                    interpolator = if (at == 0f || at == high) android.view.animation.PathInterpolator(0.3f, 0f, 0.2f, 1f) else android.view.animation.DecelerateInterpolator()
                     addUpdateListener {
                         if (turn != barsTurn) return@addUpdateListener
-                        if (it.animatedFraction >= 1f) { barsStop(); barsPut(to, true); barsFitSoon(50L) } else barsPut(it.animatedValue as Float)
+                        if (it.animatedFraction >= 1f) { barsStop(); barsPut(to, true); current?.let { t -> barsFollow(t.web.scrollY) } } else barsPut(it.animatedValue as Float)
+                        if (barsFinger) (current?.web as? PullWeb)?.keepUp()
                     }
                     start()
                 }
@@ -5004,6 +4977,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
         override fun onPageCommitVisible(view: WebView, url: String) {
             t.painted = true; view.tag = Color.WHITE; view.setBackgroundColor(Color.WHITE)
+            if (t === current) shell.invalidate()
             if (adsOn) view.evaluateJavascript(AD_JS, null)
             view.postDelayed({
                 readPageColour(t)
