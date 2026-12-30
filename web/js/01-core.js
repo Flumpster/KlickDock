@@ -645,6 +645,8 @@ function sfStack(){
 const KB_BOX = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), textarea';
 const kbTall = {};   // the tallest the page has been at each width, which is its height without a keyboard
 kbTall[window.innerWidth] = window.innerHeight;
+let kbUnder = 0;   // how much of the page a rising keyboard is about to cover, before the page is made smaller
+function kbComing(h){ kbUnder = h; kbStay(); return !!document.querySelector(".kb-stay"); }
 function kbStay(){
   kbTall[innerWidth] = Math.max(kbTall[innerWidth] || 0, innerHeight);
   modals.forEach(m => {
@@ -652,7 +654,7 @@ function kbStay(){
     if (["km-wrap", "sf-own", "iex-wrap", "m-tuck"].some(c => wrap.classList.contains(c))) return;
     const typing = !!(at && wrap.contains(at) && at.matches(KB_BOX));
     // a window without buttons has nothing to leave behind, and its results want to sit above the keyboard
-    const stay = typing && m.foot.children.length > 0 && kbTall[innerWidth] - innerHeight > 150;
+    const stay = typing && m.foot.children.length > 0 && kbTall[innerWidth] - innerHeight + kbUnder > 150;
     if (!stay) {
       if (wrap.classList.contains("kb-stay")) { wrap.classList.remove("kb-stay"); wrap.style.height = wrap.style.bottom = sheet.style.maxHeight = sheet.style.translate = ""; }
       return;
@@ -664,11 +666,17 @@ function kbStay(){
     // where things are without the lift that may already be on
     const was = sheet.style.translate, off = () => sheet.getBoundingClientRect().top - sheet.offsetTop;
     sheet.style.transition = "none"; sheet.style.translate = "";
-    const seen = innerHeight - 12, boxes = [...body.querySelectorAll(KB_BOX)].filter(x => x.offsetParent);
+    const seen = innerHeight - kbUnder - 12, boxes = [...body.querySelectorAll(KB_BOX)].filter(x => x.offsetParent);
     let own = at.getBoundingClientRect();
     // a long window scrolls the box into the part that can be seen first
-    if (own.bottom > seen) { body.scrollTop += own.bottom - seen; own = at.getBoundingClientRect(); }
-    const low = Math.max(own.bottom, ...boxes.map(x => x.getBoundingClientRect().bottom));
+    if (own.bottom > seen) {
+      const by = Math.max(0, Math.min(own.bottom - seen, body.scrollHeight - body.clientHeight - body.scrollTop));
+      // ahead of the keyboard it glides, once the page has been made smaller it is already there
+      if (kbUnder) body.scrollBy({ top: by, behavior: "smooth" }); else body.scrollTop += by;
+      own = new DOMRect(own.x, own.y - by, own.width, own.height);
+    }
+    const moved = own.bottom - at.getBoundingClientRect().bottom;   // what a glide has still to travel
+    const low = Math.max(own.bottom, ...boxes.map(x => x.getBoundingClientRect().bottom + moved));
     // a short window shows every box if they fit. A long one only has to show the box being typed in
     let lift = low - seen;
     if (body.scrollHeight > body.clientHeight + 4 || own.top - lift < 8) lift = own.bottom - seen;
@@ -677,7 +685,7 @@ function kbStay(){
     sheet.style.translate = lift ? "0 " + -lift + "px" : "";
   });
 }
-window.addEventListener("resize", kbStay);
+window.addEventListener("resize", () => { kbUnder = 0; kbStay(); });
 document.addEventListener("focusin", () => requestAnimationFrame(kbStay));
 document.addEventListener("focusout", () => setTimeout(kbStay, 60));
 // In a window of password boxes the keyboard's arrow goes to the next box, and from the last one presses the main button,

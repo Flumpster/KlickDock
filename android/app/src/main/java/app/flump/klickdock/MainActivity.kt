@@ -126,7 +126,8 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
-        if (Build.VERSION.SDK_INT >= 30) root.viewTreeObserver.addOnPreDrawListener { clearTop(); slideTop(); true }
+        if (Build.VERSION.SDK_INT >= 30) root.viewTreeObserver.addOnPreDrawListener { clearTop(); slideTop(); keyboardRoom(); true }
+        if (Build.VERSION.SDK_INT >= 30) followKeyboard()
         if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(android.content.res.Resources.ID_NULL)
         // after a change of screen the cover stays on until the page has drawn
         DevTools.quickWords(this)?.let { words ->
@@ -322,6 +323,7 @@ class MainActivity : Activity() {
     @Volatile var chooserOn = false
     /** The library's own "full screen" switch (the system bars hide). Video full screen goes through setFullscreen as before. */
     @Volatile var libFull = false
+    private var fullTold = false
 
     fun openExternal(url: String, chooser: Boolean, usePref: Boolean = true) {
         val uri = Uri.parse(url)
@@ -557,7 +559,6 @@ class MainActivity : Activity() {
             val video = on && !fake
             val hide = if (fake) getSharedPreferences("kd_native", 0).getBoolean("full", false) else on || libFull
             if (hide) f = f or (if (!video && gestureNav()) top else all)
-            if (hide != topHidden) slideUntil = android.os.SystemClock.uptimeMillis() + 900
             topHidden = hide
             navHidden = topHidden && (video || !gestureNav())
             claimSides()
@@ -634,13 +635,71 @@ class MainActivity : Activity() {
     private var slideUntil = 0L
     /** When full screen is switched the top of the app moves by the height of the status bar. It glides there instead of jumping. */
     private fun slideTop() {
-        val top = restingTop() + root.paddingTop
+        // where the page has really been laid out. Room asked for just now only moves it at the next layout, and sliding before then
+        // shows one frame out of place
+        val top = restingTop() + web.top
         if (top != seenTop && seenTop >= 0 && android.os.SystemClock.uptimeMillis() < slideUntil) {
             root.animate().cancel()
             root.translationY = root.translationY + (seenTop - top)
             root.animate().translationY(0f).setDuration(340).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
         }
         seenTop = top
+    }
+
+    private var keysSliding = false
+    /** The library makes its own room for the keyboard. While the keyboard is rising the page stays full size behind it, so no gap
+     *  shows, and is told how far it will come so it can glide the box being typed in out of the way. A web page is left to Android. */
+    private fun followKeyboard() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val kb = android.view.WindowInsets.Type.ime()
+        root.setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            override fun onPrepare(a: android.view.WindowInsetsAnimation) {
+                if (a.typeMask and kb != 0 && !browser.isOpen) keysSliding = true
+            }
+            override fun onStart(a: android.view.WindowInsetsAnimation, bounds: android.view.WindowInsetsAnimation.Bounds): android.view.WindowInsetsAnimation.Bounds {
+                if (a.typeMask and kb != 0 && !browser.isOpen) {
+                    val want = keyboardOverlap()
+                    val now = (web.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin
+                    // going down, the page is full size straight away and the keyboard uncovers it
+                    // turned back before it was up, so the page is told nothing is coming after all
+                    if (want == 0 && now == 0) web.evaluateJavascript("window.kbComing&&kbComing(0)", null)
+                    else if (want <= now) setKeyboardRoom(want)
+                    // only a window that can glide its box clear waits for the keyboard, anything else makes room at once
+                    else web.evaluateJavascript("window.kbComing&&kbComing(${((want - now) / resources.displayMetrics.density).toInt()})") { r ->
+                        if (r != "true" && !browser.isOpen) setKeyboardRoom(want)
+                    }
+                }
+                return bounds
+            }
+            override fun onProgress(insets: android.view.WindowInsets, running: MutableList<android.view.WindowInsetsAnimation>) = insets
+            override fun onEnd(a: android.view.WindowInsetsAnimation) {
+                if (a.typeMask and kb != 0) { keysSliding = false; root.invalidate() }
+            }
+        })
+    }
+
+    /** How much of the app the keyboard covers once it is up. */
+    private fun keyboardOverlap(): Int {
+        if (Build.VERSION.SDK_INT < 30) return 0
+        val keys = window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.ime())?.bottom ?: 0
+        val below = window.decorView.height - restingTop() - root.height
+        return maxOf(0, keys - below)
+    }
+
+    private fun setKeyboardRoom(px: Int) {
+        val lp = web.layoutParams as ViewGroup.MarginLayoutParams
+        if (lp.bottomMargin == px) return
+        lp.bottomMargin = px
+        web.layoutParams = lp
+    }
+
+    @Suppress("DEPRECATION")
+    private fun keyboardRoom() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val mode = if (browser.isOpen) android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE else android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        if (window.attributes.softInputMode and android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST != mode) window.setSoftInputMode(mode)
+        if (browser.isOpen) { keysSliding = false; setKeyboardRoom(0) }
+        else if (!keysSliding) setKeyboardRoom(keyboardOverlap())
     }
 
     private var privBars = false
@@ -1613,7 +1672,12 @@ class MainActivity : Activity() {
         fun setChooser(on: Boolean) { chooserOn = on }
 
         @JavascriptInterface
-        fun setLibFull(on: Boolean) { keepFull(on); runOnUiThread { browser.updateTopGap() }; setFullscreen(false) }
+        fun setLibFull(on: Boolean) {
+            // the page says it at every start, the first time, which shouldn't move anything
+            val switched = fullTold && on != libFull
+            fullTold = true
+            keepFull(on); runOnUiThread { browser.updateTopGap(); if (switched) slideUntil = android.os.SystemClock.uptimeMillis() + 900 }; setFullscreen(false)
+        }
 
         @JavascriptInterface
         fun setStartPriv(json: String) { runOnUiThread { browser.setStartPriv(json) } }

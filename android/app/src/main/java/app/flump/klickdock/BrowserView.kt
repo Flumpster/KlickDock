@@ -1632,7 +1632,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** A small picture of the page as it looks now, kept for the tab drag card (a hidden tab can't be drawn later). */
-    private fun snap(t: Tab) { }   // no page pictures for now, to see whether taking them is what makes pages blink
+    private fun snap(t: Tab, done: () -> Unit = {}) {
+        val w = t.web
+        if (android.os.Build.VERSION.SDK_INT < 26 || !isOpen || t !== current || !t.painted || !w.isShown || w.width <= 0 || w.height <= 0) return
+        // the picture is copied off the screen. Asking the page to draw itself again made it blink
+        val at = IntArray(2); w.getLocationInWindow(at)
+        val bmp = Bitmap.createBitmap(dp(200), (w.height * (dp(200).toFloat() / w.width)).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        try {
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + w.width, at[1] + w.height), bmp, { res ->
+                if (res == android.view.PixelCopy.SUCCESS) { t.shot = bmp; done() }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (e: Exception) { }
+    }
 
     /** Takes the tab's picture once things settle, so switching tabs doesn't have to wait for it. */
     private fun snapSoon(t: Tab, wait: Long) {
@@ -1978,6 +1989,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             try {
                 val bmp = t.shot
                 if (bmp != null) img.setImageBitmap(bmp)
+                // the page in front is copied afresh, before the card is on the screen to be caught in it
+                if (t === current) snap(t) { t.shot?.let { img.setImageBitmap(it) } }
             } catch (e: Throwable) { }
             box.addView(img, LinearLayout.LayoutParams(imgW, imgH))
             val ttl = t.title.ifEmpty { hostOf(t.url).ifEmpty { "New tab" } }
@@ -7041,7 +7054,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val most = (week.maxOrNull() ?: 0L).coerceAtLeast(1L)
             for (k in 0..6) {
                 val bar = bars.getChildAt(k)
-                bar.layoutParams = bar.layoutParams.also { it.height = dp(6) + ((week[k].toFloat() / most) * (if (roomy) barBox - dp(6) else dp(36))).toInt() }
+                val least = dp(if (roomy) 6 else 9)
+                bar.layoutParams = bar.layoutParams.also { it.height = least + ((week[k].toFloat() / most) * (barBox - least)).toInt() }
             }
             // the first row is this page's own count, which clearing leaves alone
             cats.forEachIndexed { i, c -> statValues[i + 1].text = Shield.total(if (i == 0) Shield.ADS else if (i == 1) Shield.PARAMS else if (i == 2) Shield.POPUPS else if (i == 3) Shield.HTTPS else Shield.PERMS).toString() }
