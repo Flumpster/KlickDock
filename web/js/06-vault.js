@@ -1024,6 +1024,19 @@ function itemEdit(it, isNew){
 }
 
 // ---- the generator ----
+// the pop-up: the same ids as the page, laid out as boxes with four tap tiles
+function genWinHtml(o){
+  const tile = (id, big, small, on) => '<button type="button" class="vg-tile' + (on ? " on" : "") + '" id="' + id + '" role="switch" aria-checked="' + !!on + '"><b>' + big + '</b><i>' + small + '</i></button>';
+  const slide = (id, name, min, max) => '<div class="vg-box vg-len"><label for="' + id + '">' + name + '</label><input type="range" id="' + id + '" min="' + min + '" max="' + max + '"><b id="' + id + 'V"></b></div>';
+  return '<div class="vg-seg"><button class="vtab" data-m="password">Password</button><button class="vtab" data-m="phrase">Passphrase</button></div>' +
+    '<div class="genout"><span id="gOut" class="mono"></span><button class="icon-btn" id="gNew" type="button" aria-label="Make another">' + IC.refresh + '</button></div><div class="vmeter" id="gM"></div>' +
+    '<div id="gPass">' + slide("gLen", "Length", 8, 64) +
+    '<div class="vg-tiles">' + tile("gUp", "ABC", "Capitals", o.upper) + tile("gLo", "abc", "Small", o.lower) + tile("gDi", "123", "Numbers", o.digits) + tile("gSy", "#$&amp;", "Symbols", o.symbols) + '</div>' +
+    '<div class="vg-box">' + toggleHtml("gAm", "Avoid look-alikes", "Leaves out I, l, 1, O and 0", o.ambiguous) + '</div></div>' +
+    '<div id="gPhr">' + slide("gWd", "Words", 3, 10) +
+    '<div class="vg-tiles two">' + tile("gCap", "Abc", "Capitalise words", o.cap) + tile("gNum", "123", "Add a number", o.num) + '</div>' +
+    '<div class="vg-box vg-sep"><label for="gSep">Separator</label><input class="field" id="gSep" maxlength="2" autocomplete="off"></div></div>';
+}
 function genBodyHtml(o, page){
   return '<div class="vtabs g"><button class="vtab" data-m="password">Password</button><button class="vtab" data-m="phrase">Passphrase</button>' + (page ? '<button class="vtab" data-m="user">Username</button>' : "") + '</div>' +
     (page ? '<div class="v-res">' : "") + '<div class="genout"><span id="gOut" class="mono"></span><button class="icon-btn" id="gNew" type="button" aria-label="Make another">' + IC.refresh + '</button>' + (page ? '<button class="icon-btn" id="gCopy" type="button" aria-label="Copy">' + IC.copy + '</button>' : "") + '</div><div class="vmeter" id="gM"></div>' + (page ? '</div><div class="v-opt">' : "") +
@@ -1081,7 +1094,7 @@ function genBind(root, o, setCur){
 function genDialog(onUse){
   const o = Object.assign({}, GEN_DEFAULT, db.settings.gen || {}); if (o.mode === "user") o.mode = "password";
   let cur = "";
-  const m = modal({ title: "Password generator", body: genBodyHtml(o, false), actions: [{ label: "Close" }, { label: onUse ? "Use this" : "Copy", cls: "pri", fn: () => { if (onUse) onUse(cur); else vCopy(cur, "Password"); } }] });
+  const m = modal({ title: "Password generator", body: genWinHtml(o), actions: [{ label: "Close" }, { label: onUse ? "Use this" : "Copy", cls: "pri", fn: () => { if (onUse) onUse(cur); else vCopy(cur, "Password"); } }] });
   m.el.classList.add("vg-win");
   genBind(m.body, o, v => { cur = v; });
 }

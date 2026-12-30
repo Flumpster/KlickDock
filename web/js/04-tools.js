@@ -409,16 +409,17 @@ function backupChoice(send){
 function backupDialog(){
   const sum = () => { const last = db.settings.lastBackup; return plural(db.links.length, "link") + ' and ' + plural(db.folders.length, "folder") + '. ' + (last ? "Last backup " + ago(last) + "." : "You haven’t made a backup yet."); };
   const kept = keptRaw(), keptN = countOf(kept);
+  const cell = (k, icon, title, sub) => '<button class="bk-r" data-b="' + k + '"><span class="bk-ic">' + icon + '</span><span class="bk-t"><b>' + title + '</b><i>' + sub + '</i></span></button>';
+  const box = (cells, cls) => cells ? '<div class="bk-box' + (cls || "") + '">' + cells + '</div>' : "";
   const m = modal({ title: "Backup and restore", body:
     '<p class="muted" style="margin:6px 0 0" id="bkSum">' + sum() + '</p>' +
-    '<div class="menu-list" style="margin-top:10px">' +
-    (keptN ? '<button class="mi tall" data-b="kept">' + IC.upload + '<span class="mt"><b>Restore safety copy (' + plural(keptN, "link") + ')</b><i>Set aside when your library came up empty. Links you have added since are kept.</i></span></button>' +
-      '<button class="mi tall" data-b="keptdel">' + IC.trash + '<span class="mt"><b>Delete safety copy</b><i>Removes only the set aside copy. Your library is not touched.</i></span></button>' : "") +
-    (SHOW_NAT ? '<button class="mi tall" data-b="sync">' + IC.refresh + '<span class="mt"><b>Google Drive sync</b><i>Keeps your devices the same, locked with your own password.</i></span></button>' : "") +
-    '<button class="mi tall" data-b="save">' + IC.download + '<span class="mt"><b>Save a backup</b><i>Keep a file on this device. You choose encrypted (with your private folder) or normal on the next screen.</i></span></button>' +
-    ((NATIVE || window.__DEMO) ? '<button class="mi tall" data-b="cloud">' + IC.upload + '<span class="mt"><b>Send a backup to the cloud</b><i>Google Drive, Dropbox, OneDrive or any other app on your device. Encrypted or normal, you choose next.</i></span></button>' : "") +
-    '<button class="mi tall" data-b="html">' + IC.download + '<span class="mt"><b>Export as browser bookmarks</b><i>Links and folders only, as an .html file for Chrome, Firefox or Edge. No notes, pictures or private folder.</i></span></button>' +
-    '<button class="mi tall" data-b="restore">' + IC.upload + '<span class="mt"><b>Import or restore a file</b><i>A KlickDock backup (encrypted or not), a bookmarks file or a list of links.</i></span></button></div>',
+    box(keptN ? cell("kept", IC.upload, "Restore safety copy (" + plural(keptN, "link") + ")", "Set aside when your library came up empty. Links you have added since are kept.") +
+      cell("keptdel", IC.trash, "Delete safety copy", "Removes only the set aside copy. Your library is not touched.") : "") +
+    box(SHOW_NAT ? cell("sync", IC.refresh, "Google Drive sync", "Keeps your devices the same") : "") +
+    box(cell("save", IC.download, "Save a backup", "A file on this device") +
+      ((NATIVE || window.__DEMO) ? cell("cloud", IC.upload, "Send to the cloud", "Drive and other apps") : "") +
+      cell("html", IC.download, "Export bookmarks", "For Chrome, Firefox or Edge") +
+      cell("restore", IC.upload, "Import or restore", "Backup, bookmarks, links"), " bk-grid"),
     actions: [{ label: "Close" }] });
   m.again = () => { m.body.querySelector("#bkSum").textContent = sum(); };   // what was done on top of it shows when it comes back
   m.body.addEventListener("click", async e => {
