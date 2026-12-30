@@ -30,5 +30,7 @@ Flat Color Icons, copyright Icons8, MIT License. https://github.com/icons8/flat-
 
 ## Fonts
 
-Fredoka, Pacifico, Anton and Rajdhani, copyright their project authors, SIL Open Font License 1.1.
+Fredoka, Pacifico, Anton, Rajdhani, Exo 2 and Oswald, copyright their project authors, SIL Open Font License 1.1.
+
+Roboto Slab, copyright its project authors, Apache License 2.0.
 https://github.com/google/fonts

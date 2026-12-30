@@ -56,6 +56,7 @@ const IC = {
   link: svg('<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>'),
   linkoff: svg('<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1M4 4l16 16"/>'),
   select: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>'),
+  shield: svg('<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/>'),
   merge: svg('<path d="M6 4v6a4 4 0 004 4h4a4 4 0 014 4v2M18 4v6M6 20v-2"/>'),
   clip: svg('<rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V4a1 1 0 011-1h4a1 1 0 011 1v1M9 12h6M9 16h4"/>'),
   note: svg('<path d="M5 4h14v12l-5 5H5V4zM14 21v-5h5M8.5 9h7M8.5 13h4"/>'),
@@ -123,7 +124,7 @@ const plural = (n, a, b) => n + " " + (n === 1 ? a : (b || a + "s"));
 
 // ---- saved data ----
 const KEY = "kd1";
-const DEFAULTS = { lockWhen: "away", theme: "system", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tFTitle: "", tFMeta: "", tFTags: "", tFSide: "", tFButtons: "", tFHead: "", tBold: "", tBig: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
+const DEFAULTS = { lockWhen: "away", theme: "system", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tDesc: "", tFDesc: "", tFTitle: "", tFMeta: "", tFTags: "", tFSide: "", tFButtons: "", tFHead: "", tBold: "", tBig: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
 let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [] };
 // A link has one main folder (folder) and any number of extra ones (xf). It shows up in every one of them.
 const fids = l => l.folder ? [l.folder].concat(l.xf || []) : [];
@@ -545,8 +546,9 @@ const modals = [];
 function kwIcon(t){
   const rules = [[/^(delete|wipe)/i,"trash"], [/^move/i,"moveto"], [/^“/,"link"], [/couldn|can.t|failed|not ready|discard|^reset/i,"alert"], [/password|vault|recovery|private|one more step/i,"lock"],
     [/^new (sub)?folder/i,"folderPlus"], [/folder/i,"folder"], [/tag/i,"tag"], [/^add a link/i,"plus"], [/^edit/i,"edit"], [/position/i,"edit"], [/settings/i,"gear"], [/about/i,"info"],
-    [/import/i,"upload"], [/^update \d/i,"refresh"], [/^send a backup/i,"upload"], [/sync|cloud/i,"refresh"], [/restore|backup|download|install|update available|^$/i,"download"], [/updated|check links/i,"check"],
-    [/duplicates/i,"copy"], [/tabs/i,"tabs"], [/^open/i,"ext"]];
+    [/import/i,"upload"], [/^update \d/i,"refresh"], [/^send a backup/i,"upload"], [/sync|cloud/i,"refresh"], [/restore|backup|download|install|update available|^$/i,"download"], [/check links/i,"refresh"], [/updated/i,"check"],
+    [/duplicates/i,"merge"], [/tabs/i,"tabs"], [/^open/i,"ext"]];
+  if (/generator/i.test(t)) return VIC.wand;
   const r = rules.find(x => x[0].test(t));
   return IC[r ? r[1] : "info"] || IC.info;
 }
@@ -837,14 +839,14 @@ function applyTheme(){
 }
 // the colours and weight of the writing round the app
 const TEXT_COLOURS = ["white", "grey", "cream", "ice", "amber"];
-// fonts every Android phone already has, so none are packed into the app
-const TEXT_FONTS = { serif: "serif", mono: "monospace", condensed: "sans-serif-condensed, 'Roboto Condensed', sans-serif", casual: "casual, sans-serif", hand: "cursive" };
+// the fonts on offer. Narrow is the phone’s own, the rest are in the fonts folder
+const TEXT_FONTS = { slab: "tx-slab, sans-serif", condensed: "sans-serif-condensed, 'Roboto Condensed', sans-serif", exo: "tx-exo, sans-serif", oswald: "tx-oswald, sans-serif" };
 function applyText(){
   const s = db.settings, r = document.documentElement;
   // card details and tags start out bold, being hard to read on a phone. Done once, so switching them off sticks
   if (!s.tB1) { s.tBold = [...new Set(String(s.tBold || "").split(" ").filter(Boolean).concat("tMeta", "tTags"))].join(" "); s.tB1 = 1; }
-  [["data-tt", s.tTitle], ["data-tm", s.tMeta], ["data-tg", s.tTags], ["data-tv", s.tSide], ["data-tk", s.tButtons], ["data-th", s.tHead]].forEach(([a, v]) => TEXT_COLOURS.includes(v) ? r.setAttribute(a, v) : r.removeAttribute(a));
-  [["t", s.tFTitle], ["m", s.tFMeta], ["g", s.tFTags], ["v", s.tFSide], ["k", s.tFButtons], ["h", s.tFHead]].forEach(([k, v]) => {
+  [["data-tt", s.tTitle], ["data-tm", s.tMeta], ["data-tg", s.tTags], ["data-tv", s.tSide], ["data-tk", s.tButtons], ["data-th", s.tHead], ["data-td", s.tDesc]].forEach(([a, v]) => TEXT_COLOURS.includes(v) ? r.setAttribute(a, v) : r.removeAttribute(a));
+  [["t", s.tFTitle], ["m", s.tFMeta], ["g", s.tFTags], ["v", s.tFSide], ["k", s.tFButtons], ["h", s.tFHead], ["d", s.tFDesc]].forEach(([k, v]) => {
     const on = Object.prototype.hasOwnProperty.call(TEXT_FONTS, v);
     r.toggleAttribute("data-f" + k, on);
     if (on) r.style.setProperty("--f" + k, TEXT_FONTS[v]); else r.style.removeProperty("--f" + k);

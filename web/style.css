@@ -2079,6 +2079,13 @@ html[data-tg] #side .tagpill:not(.on) { border-color: var(--tgc); }
 html[data-ts] #side .tagpill:not(.on) { background: var(--tgc, var(--ink)); border-color: var(--tgc, var(--ink)); color: var(--tx-on); font-weight: 700; }
 html[data-ts] #side .tagpill:not(.on) i { color: var(--tx-on); font-weight: 700; }
 /* the font for each part, picked beside the part */
+/* the fonts that can be picked in App text, carried in the app so they look the same everywhere */
+@font-face { font-family: tx-slab; src: url(fonts/slab-latin-500.woff2) format("woff2"); font-weight: 400 600; unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: tx-slab; src: url(fonts/slab-latin-700.woff2) format("woff2"); font-weight: 700 900; unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: tx-exo; src: url(fonts/exo-latin-500.woff2) format("woff2"); font-weight: 400 600; unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: tx-exo; src: url(fonts/exo-latin-700.woff2) format("woff2"); font-weight: 700 900; unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: tx-oswald; src: url(fonts/oswald-latin-500.woff2) format("woff2"); font-weight: 400 600; unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: tx-oswald; src: url(fonts/oswald-latin-700.woff2) format("woff2"); font-weight: 700 900; unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
 .tx-picks { display: flex; gap: 8px; }
 .tx-picks label { flex: 1 1 0; min-width: 0; }
 .tx-picks label > span { display: block; margin: 0 0 6px 2px; font-size: 13px; color: var(--muted); }
@@ -2092,5 +2099,17 @@ html[data-fh] :is(#content .head, .tx-prev) :is(h1, .sub), html[data-fh] :is(#co
 :root { --tx-tag: var(--muted); }
 :root[data-theme="dark"] { --tx-tag: #d3d8e3; }
 :root[data-theme="dark"] :is(#content, .tx-prev) .tg:not(.tgx), :root[data-theme="dark"] #side .tagpill:not(.on) { color: var(--tx-tag); }
+/* in a narrow window a row of choices takes a second line, so the words never run into each other */
+.seg.full { flex-wrap: wrap; }
+.seg.full button { min-width: max-content; }
+@media (max-width: 340px) { #content .head h1 { white-space: normal; } }
+/* the grey lines that explain settings and windows. Darker (lighter in the dark) and a bit heavier so they can be read */
+:root { --tx-descr: #252a35; }
+:root[data-theme="dark"] { --tx-descr: #c3c9d6; }
+html[data-td="grey"] { --tdc: var(--tx-grey); } html[data-td="cream"] { --tdc: var(--tx-cream); } html[data-td="ice"] { --tdc: var(--tx-ice); } html[data-td="amber"] { --tdc: var(--tx-amber); } html[data-td="white"] { --tdc: var(--tx-white); }
+:root :is(.sheet :is(.sw .st span, .ksd-row i, .kset-item i, .bk-t i, .imp-row span span, .imp-row small, .aboutName span, #verMsg, .mi .mt i, .muted, .hint), #content .empty p) { color: var(--tdc, var(--tx-descr)); font-weight: 500; }
+html[data-tb~="tDesc"] :is(.sheet :is(.sw .st span, .ksd-row i, .kset-item i, .bk-t i, .imp-row span span, .imp-row small, .aboutName span, #verMsg, .mi .mt i, .muted, .hint), #content .empty p) { font-weight: 700; }
+html[data-tz~="tDesc"] :is(.sheet :is(.sw .st span, .ksd-row i, .kset-item i, .bk-t i, .imp-row span span, .imp-row small, .aboutName span, #verMsg, .mi .mt i, .muted, .hint), #content .empty p) { font-size: 14.5px; }
+html[data-fd] :is(.sheet :is(.sw .st span, .ksd-row i, .kset-item i, .bk-t i, .imp-row span span, .imp-row small, .aboutName span, #verMsg, .mi .mt i, .muted, .hint), #content .empty p) { font-family: var(--fd); }
 /* the folder name under a card's title was too dim to read in the dark */
 :root[data-theme="dark"] :is(#content, .tx-prev) :is(.meta, .meta .fold) { color: var(--tx-detail); }

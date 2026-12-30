@@ -59,9 +59,10 @@ function textDialog(){
     tTitle: ["Card titles", card, "--ink"], tMeta: ["Card details", card, "--tx-detail"], tTags: ["Tags", card, "--tx-tag"],
     tSide: ["Side bar", side(IC.layers, "All links", 13) + side(IC.later, "Reading list", 3), "--muted"],
     tButtons: ["Buttons", '<div class="tx-btns"><span class="btn">Reorder</span><span class="btn">Select</span><span class="btn pri">Save</span></div>', "--ink"],
-    tHead: ["Headings", '<h1>All links</h1><div class="sec-t">' + IC.pin + 'Pinned</div>', "--ink"]
+    tHead: ["Headings", '<h1>All links</h1><div class="sec-t">' + IC.pin + 'Pinned</div>', "--ink"],
+    tDesc: ["Descriptions", '<div class="sw"><div class="st"><b>Full screen</b><span>Hides the status bar, and the navigation buttons if you use them</span></div></div>', "--tx-descr"]
   };
-  const fonts = [["", "Standard"], ["serif", "Serif"], ["mono", "Mono"], ["condensed", "Narrow"], ["casual", "Casual"], ["hand", "Handwritten"]];
+  const fonts = [["", "Standard"], ["slab", "Roboto Slab"], ["condensed", "Narrow"], ["exo", "Exo"], ["oswald", "Oswald"]];
   const fontKey = () => "tF" + part.slice(1);
   let part = "tTitle";
   const m = modal({ title: "App text", icon: IC.edit,
@@ -116,11 +117,11 @@ function settingsDialog(start){
   const group = (title, rows) => rows ? '<div class="ksd-h">' + title + '</div><div class="ksd-list">' + rows + '</div>' : "";
   const data =
     group("Keep it safe", (SHOW_NAT ? row("sync", IC.refresh, "Google Drive sync", "The same links and passwords on every device") : "") + row("backup", IC.download, "Backup and restore", "Save, send or import a file")) +
-    group("Clear", (SHOW_NAT ? row("clear", IC.clock, "Browsing data", "Cookies, cache and history") + row("shield", IC.lock, "Shield data", "Statistics and query log") : "") + row("trash", IC.trash, "Trash", inTrash(), "", !(db.trash || []).length)) +
+    group("Clear", (SHOW_NAT ? row("clear", IC.clock, "Browsing data", "Cookies, cache and history") + row("shield", IC.shield, "Shield data", "Statistics and query log") : "") + row("trash", IC.trash, "Trash", inTrash(), "", !(db.trash || []).length)) +
     group("Passwords", vaultExists() || window.__DEMO ? row("pwexp", VIC.key, "Export passwords", "To a file, encrypted") + row("pwdel", IC.trash, "Delete all passwords", "Removes the vault from this device", " bad") : "") +
     group("Start over", row("wipe", IC.alert, "Reset everything", "Back to how it was when installed", " bad"));
   const secs = [
-    ["look", "Appearance", "Theme, pinned links, launch animation", IC.moon, look],
+    ["look", "Appearance", "Theme, app text, pinned links, launch animation", IC.moon, look],
     ["links", "Links", "How links open and copied ones are saved", IC.ext, links + saving],
     ["browser", "Browser", "Shield and desktop sites", IC.globe, browser],
     ["priv", "Private folder", "Show it, its pins and when it locks", IC.lock, priv],
