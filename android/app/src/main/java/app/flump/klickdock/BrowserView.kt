@@ -6738,7 +6738,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         ht.setPadding(dp(12), 0, 0, 0)
         head.addView(ht, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(cross(ctx) { shieldDlg?.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = -dp(12) })
-        head.clipChildren = false; box.clipChildren = false
+        head.clipChildren = false; box.clipChildren = false; box.clipToPadding = false
         box.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // the switch that turns ad blocking on and off. Only the title and the status line change, so the panel is not drawn again.
         val mainSw = Switch(ctx)
@@ -6751,7 +6751,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         swLbl.addView(swCap); swLbl.addView(swState)
         fun showState(v: Boolean) { swState.text = if (v) "On" else "Off"; swState.setTextColor(if (v) accentInk else mutedC) }
         showState(on)
-        // under the title: the two lines on the left, the switch on the right with its knob in line with the cross.
+        // under the title: the two lines on the left, the switch on the right.
+        // Every switch is nudged out so its knob sits centred under the cross, and the box mustn't clip it
         // A phone gets shorter wording so both fit beside it
         val phone = act.resources.displayMetrics.let { it.widthPixels / it.density < 600 }
         val lines = LinearLayout(ctx); lines.orientation = LinearLayout.VERTICAL
@@ -6837,11 +6838,24 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             names = row
             barBox = (lineMid - nameH / 2 - barTop).coerceAtLeast(dp(48))
         }
+        // on phones the tallest bar stops level with the top of the number and the bars stand on the line under it,
+        // wide enough together to balance it
+        var numBottom = 0
+        if (!roomy) {
+            big.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            val digits = android.graphics.Rect()
+            big.paint.getTextBounds("0", 0, 1, digits)
+            barTop = big.baseline + digits.top
+            numBottom = big.measuredHeight
+            under.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            barBox = numBottom + under.baseline - barTop
+        }
         for (k in 0..6) {
-            val h = dp(6) + ((d[k].toFloat() / mx) * (if (roomy) barBox - dp(6) else dp(36))).toInt()
+            val least = dp(if (roomy) 6 else 9)
+            val h = least + ((d[k].toFloat() / mx) * (barBox - least)).toInt()
             val bar = View(ctx)
             bar.background = rounded(if (k == 6) accent else lineC, 2)
-            bars.addView(bar, LinearLayout.LayoutParams(dp(if (roomy) 32 else 8), h).also { it.leftMargin = dp(if (roomy) 8 else 4) })
+            bars.addView(bar, LinearLayout.LayoutParams(dp(if (roomy) 32 else 12), h).also { it.leftMargin = dp(if (roomy) 8 else 3) })
         }
         // the graph sits level with the big number and Show stats level with the line under it
         val bshow = text("Show stats  ▾", 13f, accent, true)
@@ -6849,8 +6863,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         rightCol.addView(bars, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, barBox).also { it.gravity = Gravity.END; it.topMargin = barTop })
         names?.let { rightCol.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { p -> p.gravity = Gravity.END }) }
         bshow.gravity = Gravity.END; bshow.setPadding(dp(8), dp(4), 0, dp(4))
-        rightCol.addView(bshow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.END; it.topMargin = dp(if (roomy) 4 else 10) })
-        hero.addView(rightCol)
+        var statsGap = dp(4)
+        if (!roomy) {
+            // Show stats shares a text line with the requests line, or with "blocked this week" when there is none
+            bshow.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            share?.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            val line = if (share != null) under.measuredHeight + share.baseline else under.baseline
+            statsGap = numBottom + line - bshow.baseline - (barTop + barBox)
+        }
+        rightCol.addView(bshow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.END; it.topMargin = statsGap })
+        // on phones the last bar stands under the cross and the switches rather than out at the edge
+        hero.addView(rightCol, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = if (roomy) 0 else dp(4) })
         box.addView(hero)
         // what was blocked, each with its own colour dot
         val cats = listOf(
@@ -6942,7 +6965,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else 0xFFB8BFCC.toInt()))
             sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf((accent and 0x00FFFFFF) or 0x66000000, ctlC))
             sw.setOnCheckedChangeListener { _, v -> change(v) }
-            r.addView(sw)
+            r.clipChildren = false
+            r.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = -dp(6) })
             fx(r, 12)
             r.setOnClickListener { sw.toggle() }
             items.add(r)
@@ -6987,7 +7011,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (wide) {
             var k = 0
             while (k < items.size) {
-                val rowL = LinearLayout(ctx); rowL.orientation = LinearLayout.HORIZONTAL
+                val rowL = LinearLayout(ctx); rowL.orientation = LinearLayout.HORIZONTAL; rowL.clipChildren = false
                 for (c in 0 until cols) {
                     val v = items.getOrNull(k + c)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -7044,9 +7068,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (tall > 0) outer.minimumHeight = tall
         outer.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // a minimum alone lets the content push this panel past the filters window, so spacing is taken back until they match
-        if (wideP && isTablet()) {
-            val across = View.MeasureSpec.makeMeasureSpec(dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
-            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > tall }
+        // on an upright phone it is squeezed only as far as it needs to show without scrolling
+        val phoneUp = !wideP && !sideways
+        if ((wideP && isTablet()) || phoneUp) {
+            val across = View.MeasureSpec.makeMeasureSpec(if (phoneUp) dmP.widthPixels else dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
+            val top = if (android.os.Build.VERSION.SDK_INT >= 30) act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0 else dp(32)
+            val most = if (phoneUp) act.window.decorView.height - top - dp(4) else tall
+            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > most }
             var gap = air
             var noteTop = air + 7
             var foot = 44
@@ -7056,6 +7084,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 else if (secBottom > 4) secBottom -= 2
                 else if (gap > 7) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
                 else if (foot > 32) foot -= 4
+                else if (phoneUp && gap > 3) { gap--; noteTop = gap + 3; items.forEach { it.setPadding(0, dp(gap), 0, dp(gap)) } }
                 else break
                 secPad(false)
                 note.setPadding(0, dp(noteTop), 0, dp(8))
