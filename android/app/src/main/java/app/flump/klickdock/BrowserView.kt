@@ -1559,7 +1559,24 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun followPageColour(t: Tab) {
         if (colourDue || !sideMode() || !t.painted) return
         colourDue = true
-        postDelayed({ colourDue = false; current?.let { if (it.painted) readPageColour(it) } }, 120L)
+        postDelayed({ colourDue = false; current?.let { if (it.painted) matchStrip(it) } }, 50L)
+    }
+
+    /** Takes the colour straight off the screen at the page's bottom left, so gradients and pictures beside the side rail are matched
+     *  too and not just plain backgrounds. The colour read from the page is used if the screen can't be copied. */
+    private fun matchStrip(t: Tab) {
+        val w = t.web
+        fun plain() { if (t === current && t.pageBg != 0) shell.setBackgroundColor(t.pageBg) }
+        if (android.os.Build.VERSION.SDK_INT < 26 || !isOpen || t !== current || !w.isShown || w.height <= dp(4)) { plain(); return }
+        val at = IntArray(2); w.getLocationInWindow(at)
+        val x = at[0] + 2; val y = at[1] + w.height - dp(4)
+        val dot = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(x, y, x + 1, y + 1), dot, { res ->
+                if (res != android.view.PixelCopy.SUCCESS) plain()
+                else if (t === current) shell.setBackgroundColor(dot.getPixel(0, 0) or 0xFF000000.toInt())
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (e: Exception) { plain() }
     }
 
     private fun readPageColour(t: Tab, then: () -> Unit = {}) {
@@ -1568,7 +1585,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (m != null) {
                 val c = Color.rgb(m.groupValues[1].toInt().coerceIn(0, 255), m.groupValues[2].toInt().coerceIn(0, 255), m.groupValues[3].toInt().coerceIn(0, 255))
                 t.pageBg = c
-                if (t === current) shell.setBackgroundColor(c)
+                if (t === current) { if (sideMode()) matchStrip(t) else shell.setBackgroundColor(c) }
                 then()
             }
         }
