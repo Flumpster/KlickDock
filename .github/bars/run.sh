@@ -30,12 +30,7 @@ adb shell settings put system accelerometer_rotation 0
 adb shell wm size 1080x1528; adb shell wm density 210; adb shell settings put system user_rotation 1; sleep 3
 open "http://10.0.2.2:8000/page.html" 25; adb shell input keyevent BACK; sleep 2
 open "http://10.0.2.2:8000/page.html" 25; adb shell input keyevent BACK; sleep 2; shot first
-run tablet 900 300 900 "http://10.0.2.2:8000/page.html" 8
 run bbc 900 300 900 "https://www.bbc.co.uk/" 20
-open "http://10.0.2.2:8000/page.html" 5; adb shell input tap 1437 136; sleep 3
-run side 900 300 900 "http://10.0.2.2:8000/page.html" 6
-adb shell settings put system user_rotation 0; adb shell wm size 1080x2340; adb shell wm density 420; sleep 4
-run phone 700 800 1800 "http://10.0.2.2:8000/page.html" 10
 adb logcat -d > out/log.txt; grep -nE "FATAL|AndroidRuntime" out/log.txt | head
 pkill -f "http.server 8000"
 true

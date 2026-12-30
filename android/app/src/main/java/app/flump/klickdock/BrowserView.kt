@@ -3154,6 +3154,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsFresh() {
         barsFinger = true
         barsStop()   // a touch while they are still sliding takes hold of them where they are
+        android.util.Log.i("KDPIN", "down at=" + barsAt() + " extra=" + barsExtra() + " stuckAt=" + current?.stuckAt + " stuck=" + current?.stuck + " pinned=" + (pinned != null))
         pinStart()
     }
 
@@ -3213,27 +3214,27 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (pinned != null) { pinHide(t, turn); return }   // still up from the last touch
         val at = barsAt()
         if (android.os.Build.VERSION.SDK_INT < 26 || t.stuck.length() == 0 || t.stuckAt != at || barsExtra() == 0 || (at != 0f && at != barsExtra().toFloat()) || width <= 0) return
-        pinAsked = android.os.SystemClock.uptimeMillis()
         val web = IntArray(2); t.web.getLocationInWindow(web)
         val own = IntArray(2); getLocationInWindow(own)
-        val from = height / 2
+        val wide = t.web.width.toFloat()
+        val x = (web[0] - own[0]).toFloat(); val y = (web[1] - own[1]).toFloat()
+        val shapes = (0 until t.stuck.length()).mapNotNull { i ->
+            t.stuck.optJSONArray(i)?.let { r ->
+                Pair(RectF(x + r.optDouble(0).toFloat() * wide, y + r.optDouble(1).toFloat() * wide, x + r.optDouble(2).toFloat() * wide, minOf(y + r.optDouble(3).toFloat() * wide, height.toFloat())), r.optDouble(4).toFloat() * wide)
+            }
+        }
+        val from = (shapes.minOfOrNull { it.first.top } ?: return).toInt().coerceIn(0, height - 1)
         val pic = Bitmap.createBitmap(width, height - from, Bitmap.Config.ARGB_8888)
-        val l = t.stuck
+        pinAsked = android.os.SystemClock.uptimeMillis()
         // the page is slow to answer, so the picture goes up from what is already known and the page is asked after
         fun show() {
             if (turn != pinTurn || t !== current || pinned != null) return
             if (!barsFinger || barsAt() != at) { pinAsked = 0L; return }
-            val wide = t.web.width.toFloat()
-            val x = (web[0] - own[0]).toFloat(); val y = (web[1] - own[1]).toFloat()
             val v = PinView(context)
-            v.shapes = (0 until l.length()).mapNotNull { i ->
-                val r = l.optJSONArray(i) ?: return@mapNotNull null
-                val box = RectF(x + r.optDouble(0).toFloat() * wide, y + r.optDouble(1).toFloat() * wide, x + r.optDouble(2).toFloat() * wide, y + r.optDouble(3).toFloat() * wide)
-                if (box.top < from) null else Pair(box, r.optDouble(4).toFloat() * wide)
-            }
-            if (v.shapes.size < l.length()) { pinAsked = 0L; return }
+            v.shapes = shapes
             v.pic = pic; v.top = from.toFloat()
             pinned = v
+            android.util.Log.i("KDPIN", "up")
             addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             pinHide(t, turn)
         }
@@ -3250,7 +3251,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             // what was there has gone since
             if (l.length() == 0 && turn == pinTurn) { pinned?.let { removeView(it) }; pinned = null; pinAsked = 0L }
             t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
-                override fun onComplete(requestId: Long) { if (turn == pinTurn) pinAsked = 0L }
+                override fun onComplete(requestId: Long) { if (turn == pinTurn) { pinAsked = 0L; android.util.Log.i("KDPIN", "hidden") } }
             })
         }
     }
@@ -3278,6 +3279,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         t.web.evaluateJavascript(BarLift.JS + ";window.__kdb?__kdb(" + (seen / wide) + ",1," + (if (hide) 1 else 0) + "):[]") { r ->
             val l = try { JSONArray(r) } catch (e: Exception) { JSONArray() }
             t.stuck = l; t.stuckAt = at
+            android.util.Log.i("KDPIN", "told hide=" + hide + " at=" + at + " " + r)
             then(l)
         }
     }
