@@ -24,18 +24,48 @@ class PullWeb(context: Context) : WebView(context) {
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
+        if (t != oldt) pageWay = if (t > oldt) 1 else -1
         onScrolled?.invoke(t, t - oldt, computeVerticalScrollRange() - height)
     }
 
-    var onDrag: ((Float, Int) -> Unit)? = null   // the finger moved up (more than 0) or down, and how far the page can scroll
+    /** How far the page can scroll. */
+    fun room() = computeVerticalScrollRange() - height
+
+    // The bars take the finger over from the page and hand it back, so the two never move at once. They only take it once the page
+    // itself has scrolled, which leaves maps, links and boxes that scroll on their own alone.
     var onDragStart: (() -> Unit)? = null
-    var onDragEnd: ((Float) -> Unit)? = null   // the finger lifted: how fast it was going up
+    var canDrag: ((Boolean) -> Boolean)? = null   // would the bars move if the finger went up (true) or down
+    var onDrag: ((Float) -> Float)? = null        // the finger moved up (more than 0) or down, gives back what the bars had no use for
+    var onDragEnd: ((Float, Boolean) -> Unit)? = null   // the finger lifted: how fast it was going up, and whether the bars had it
     private var speed: android.view.VelocityTracker? = null
-    private var downTop = 0f   // where the top of the page was on screen when this touch began
+    private var held = false       // the bars have the finger
+    private var pageWay = 0        // which way the page has scrolled (or tried to, at either end) during this touch, 1 being down the page
+    private var run = 0f           // how far the finger has gone without turning round
     private var barX = 0f
     private var barY = 0f
     private var lastY = 0f
     private var axis = 0       // 0 not known yet, 1 up and down, 2 anything else
+
+    /** A touch made from a real one, for when the bars take the finger or give it back. */
+    private fun pass(like: MotionEvent, action: Int, y: Float, time: Long) {
+        val who = MotionEvent.PointerProperties().also { like.getPointerProperties(0, it) }
+        val at = MotionEvent.PointerCoords().also { like.getPointerCoords(0, it); it.y = y }
+        val e = MotionEvent.obtain(time, time, action, 1, arrayOf(who), arrayOf(at), like.metaState, like.buttonState, like.xPrecision, like.yPrecision, like.deviceId, like.edgeFlags, like.source, like.flags)
+        super.onTouchEvent(e)
+        e.recycle()
+    }
+
+    /** Gives the finger back to the page. What the bars left over is scrolled straight away, with the bit a page ignores at the start of a drag added on. */
+    private fun giveBack(event: MotionEvent, y: Float, left: Float) {
+        held = false; pageWay = 0; run = 0f
+        val pull = if (left == 0f) 0f else left + if (left > 0) slop + 1f else -(slop + 1f)
+        speed?.computeCurrentVelocity(1)   // pixels a millisecond
+        val pace = Math.abs(speed?.yVelocity ?: 0f)
+        val before = if (pull == 0f) 0L else if (pace > 0f) (Math.abs(pull) / pace).toLong().coerceIn(8L, 60L) else 60L
+        pass(event, MotionEvent.ACTION_DOWN, y + pull, event.eventTime - before)
+        downX = event.rawX; downY = event.rawY
+        watching = scrollY <= 0; decided = false; atTop = false; amount = 0f
+    }
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val full = 128 * resources.displayMetrics.density   // finger travel needed
@@ -48,6 +78,7 @@ class PullWeb(context: Context) : WebView(context) {
 
     override fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) {
         super.onOverScrolled(scrollX, scrollY, clampedX, clampedY)
+        if (clampedY) pageWay = if (scrollY <= 0) -1 else 1
         if (watching && clampedY && scrollY <= 0) atTop = true
     }
 
@@ -56,10 +87,12 @@ class PullWeb(context: Context) : WebView(context) {
         // the finger is read off the screen, as the page itself moves while the bars do
         val onScreen = MotionEvent.obtain(event)
         onScreen.offsetLocation(event.rawX - event.x, event.rawY - event.y)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) { speed?.recycle(); speed = android.view.VelocityTracker.obtain() }
+        speed?.addMovement(onScreen)
+        onScreen.recycle()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                barX = event.rawX; barY = event.rawY; lastY = event.rawY; axis = 0; downTop = event.rawY - event.y
-                speed?.recycle(); speed = android.view.VelocityTracker.obtain()
+                barX = event.rawX; barY = event.rawY; lastY = event.rawY; axis = 0; held = false; pageWay = 0; run = 0f
                 onDragStart?.invoke()
             }
             MotionEvent.ACTION_MOVE -> {
@@ -69,16 +102,31 @@ class PullWeb(context: Context) : WebView(context) {
                     val dx = Math.abs(event.rawX - barX); val dy = Math.abs(event.rawY - barY)
                     if (dx > slop || dy > slop) axis = if (dy > dx) 1 else 2
                 }
-                if (axis == 1 && event.pointerCount == 1) onDrag?.invoke(d, computeVerticalScrollRange() - height)
+                if (d != 0f) run = if ((d > 0) == (run > 0)) run + d else d
+                if (!held && axis == 1 && event.pointerCount == 1 && amount == 0f && d != 0f && Math.abs(run) > slop && pageWay == (if (d > 0) 1 else -1) && canDrag?.invoke(d > 0) == true) {
+                    held = true
+                    watching = false
+                    pass(event, MotionEvent.ACTION_CANCEL, event.y, event.eventTime)
+                }
+                if (held) {
+                    val left = if (d == 0f) 0f else onDrag?.invoke(d) ?: d
+                    if (left == 0f) return true
+                    val y = event.y + d - left   // the page has slid since this touch was placed on it
+                    giveBack(event, y, left)
+                    pass(event, MotionEvent.ACTION_MOVE, y, event.eventTime)
+                    return true
+                }
             }
-            MotionEvent.ACTION_POINTER_DOWN -> axis = 2
+            MotionEvent.ACTION_POINTER_DOWN -> { axis = 2; if (held) giveBack(event, event.y, 0f) }
         }
-        speed?.addMovement(onScreen)
-        onScreen.recycle()
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             speed?.computeCurrentVelocity(1000)
-            onDragEnd?.invoke(-(speed?.yVelocity ?: 0f))
+            val v = -(speed?.yVelocity ?: 0f)
             speed?.recycle(); speed = null
+            val had = held
+            held = false
+            onDragEnd?.invoke(if (event.actionMasked == MotionEvent.ACTION_UP) v else 0f, had)
+            if (had) return true   // the page was told the touch was over when the bars took it
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -101,13 +149,7 @@ class PullWeb(context: Context) : WebView(context) {
             MotionEvent.ACTION_UP -> stop(amount >= 1f)
             MotionEvent.ACTION_CANCEL -> stop(false)
         }
-        // The page moves and resizes under the finger while the bars do. It is always given the finger's own movement, measured
-        // from where the page was when the touch began, so it never takes a moving finger for one held still
-        val placed = MotionEvent.obtain(event)
-        placed.offsetLocation(0f, event.rawY - downTop - event.y)
-        val taken = super.onTouchEvent(placed)
-        placed.recycle()
-        return taken
+        return super.onTouchEvent(event)
     }
 
     private fun stop(refresh: Boolean) {

@@ -1,0 +1,6 @@
+<!DOCTYPE html><meta name=viewport content="width=device-width,initial-scale=1"><title>Bars</title>
+<style>body{margin:0;font:20px sans-serif}#t{position:fixed;top:0;left:0;right:0;height:44px;background:#06c;color:#fff;z-index:9}
+#c{position:fixed;left:0;right:0;bottom:0;height:90px;background:#f0f;z-index:9;transition:all .3s;border-bottom:6px solid #0f0;box-sizing:border-box}
+.r{height:60px;line-height:60px;padding-left:20px;border-top:1px solid #000}.r:nth-child(odd){background:#eee}</style>
+<div id=t>site header</div><div id=c>cookie box, green line on its bottom edge</div><div id=b style="padding-top:44px"></div>
+<script>for(var i=0;i<120;i++){var d=document.createElement('div');d.className='r';d.innerHTML='<a href="#x">Row '+i+'</a>';b.append(d)}</script>
