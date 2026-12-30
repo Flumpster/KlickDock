@@ -702,6 +702,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         shell.addView(railLine, LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT))
         shell.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         addView(shell, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // the keyboard or a rotation changed the room there is
+        shell.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom -> if (bottom - top != oldBottom - oldTop) barsFitSoon(60L) }
     }
 
     /** Press and hover feedback laid over a view (a soft wash, clipped to a rounded shape), whatever its background is. */
@@ -1543,8 +1545,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         (w as? PullWeb)?.let { p ->
             p.onScrolled = { y, _, _ -> if (t === current) { barsFollow(y); snapSoon(t, 350L); followPageColour(t) } }
             p.onDragStart = { barsFresh() }
-            p.onDrag = { d, room -> if (t === current) barsDrag(d, room) }
-            p.onDragEnd = { speed -> if (t === current) barsRelease(speed) }
+            p.canDrag = { up -> t === current && barsCan(up) }
+            p.onDrag = { d -> if (t === current) barsDrag(d) else d }
+            p.onDragEnd = { speed, had -> if (t === current) barsRelease(speed, had) }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
@@ -1565,7 +1568,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun followPageColour(t: Tab) {
         if (!sideMode() || !t.painted) return
         // the rows already copied move with the page straight away, the fresh copy follows
-        (shell.background as? RailFill)?.let { it.now = t.web.scrollY; it.invalidateSelf() }
+        (shell.background as? RailFill)?.let { it.now = t.web.scrollY + Math.round(barsAt()); it.invalidateSelf() }
         removeCallbacks(stripLast); postDelayed(stripLast, 120L)
         if (colourDue) return
         colourDue = true
@@ -1603,7 +1606,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val x = at[0] + 2
         val end = minOf(at[1] + w.height, own[1] + shell.height)   // the page runs off the screen while the bars slide
         val high = dp(96)   // the space under the rail and its rounded corner, and rows above it that are about to slide into it
-        val scrolled = w.scrollY
+        val scrolled = w.scrollY + Math.round(barsAt())
         if (end - high < 0) { plain(); return }
         val rows = android.graphics.Bitmap.createBitmap(1, high, android.graphics.Bitmap.Config.ARGB_8888)
         try {
@@ -1614,7 +1617,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     fill.rows = rows
                     fill.top = end - high - own[1]
                     fill.at = scrolled
-                    fill.now = w.scrollY
+                    fill.now = w.scrollY + Math.round(barsAt())
                     fill.invalidateSelf()
                 }
             }, android.os.Handler(android.os.Looper.getMainLooper()))
@@ -1679,9 +1682,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (android.os.Build.VERSION.SDK_INT < 26 || !isOpen || t !== current || !t.painted || !w.isShown || w.width <= 0 || w.height <= 0) return
         // the picture is copied off the screen. Asking the page to draw itself again made it blink
         val at = IntArray(2); w.getLocationInWindow(at)
-        val bmp = Bitmap.createBitmap(dp(200), (w.height * (dp(200).toFloat() / w.width)).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val own = IntArray(2); shell.getLocationInWindow(own)
+        val high = minOf(w.height, own[1] + shell.height - at[1])   // the end of the page is off the screen while the bars show
+        if (high <= 0) return
+        val bmp = Bitmap.createBitmap(dp(200), (high * (dp(200).toFloat() / w.width)).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         try {
-            android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + w.width, at[1] + w.height), bmp, { res ->
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + w.width, at[1] + high), bmp, { res ->
                 if (res == android.view.PixelCopy.SUCCESS) { t.shot = bmp; keepShot(t, bmp); done() }
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (e: Exception) { }
@@ -1758,6 +1764,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         prev?.let { it.shownW = it.web.width }
         val cover = prev?.takeIf { t.painted && t.shownW != it.web.width }
         current = t
+        barsFinger = false
+        if (barsExtra() > 0) barsPut(barsAt(), true)
+        barsFitSoon(120L)
         chipShown = null
         tabs.forEach { it.web.visibility = if (it === t || it === cover) View.VISIBLE else View.INVISIBLE }   // invisible rather than gone, so a hidden page is already the right width when it is picked
         cover?.let { holdCover(it, t) }
@@ -3125,94 +3134,139 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     // ---------- bars that get out of the way ----------
 
-    private var barsAway = false    // fully out of sight
+    // A page that scrolls is always as tall as the screen without the bars, so it is never resized while anything moves. With the bars
+    // showing, its end is off the bottom of the screen by their height, and BarLift lifts what a page keeps stuck there.
+    // The bars and the page slide as one piece (column).
     private var barsGoing: Boolean? = null   // where they are gliding to, if they are
-
-    // The bars follow the finger and the page is resized as they go, so its bottom edge stays put and anything stuck to it
-    // (a cookie box, a bottom menu) stays in sight
-    private var barsHeld = false   // the finger has hold of them
-    private fun barsFresh() {
-        // a touch while they are still sliding takes hold of them where they are
-        if (barsGoing != null) barsStop()
-        barsHeld = false
-    }
-    private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode()) 0 else topRow.layoutParams.height).toFloat()
-    private fun barsMoving() = (column.layoutParams as LinearLayout.LayoutParams).topMargin != 0
-    private fun barsAt(): Float = if (barsAway) barsHigh() else -(column.layoutParams as LinearLayout.LayoutParams).topMargin.toFloat()
+    private var barsWhen = 0L                // when they last moved
+    private var barsLead = 0f                // how much further they are about to come back
+    private var barsFinger = false           // there is a finger on the page
     private var barsSlide: android.animation.ValueAnimator? = null
+    private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode()) 0 else topRow.layoutParams.height).toFloat()
+    private fun barsExtra(): Int = -(column.layoutParams as LinearLayout.LayoutParams).bottomMargin   // how much of the page is off the screen with the bars showing
+    private fun barsAt(): Float = -column.translationY   // how far they have gone
+    private fun barsStay() = address.hasFocus() || findBar.visibility == View.VISIBLE
+
+    private fun barsFresh() {
+        barsFinger = true
+        barsStop()   // a touch while they are still sliding takes hold of them where they are
+    }
+
     private fun barsStop() {
         barsTurn++
         barsGoing = null
         barsSlide?.cancel()
         barsSlide = null
     }
-    private fun barsStay() = address.hasFocus() || findBar.visibility == View.VISIBLE
 
-    private fun barsPut(off: Float) {
-        bar.visibility = View.VISIBLE
-        topRow.visibility = if (sideMode()) View.GONE else View.VISIBLE
-        val lp = column.layoutParams as LinearLayout.LayoutParams
-        lp.topMargin = -Math.round(off)
-        column.layoutParams = lp
-        barsAway = false
+    private fun barsPut(off: Float, still: Boolean = false) {
+        // A page moves what is stuck to its bottom edge a moment after the bars have moved. Coming back they would push it out of
+        // sight, so then the page is told where they are about to be
+        val time = android.os.SystemClock.uptimeMillis()
+        val pace = if (time > barsWhen) (barsAt() - off) / (time - barsWhen) else 0f   // pixels a millisecond, coming back being more than 0
+        barsLead = if (still || time - barsWhen > 100L || pace <= 0f) 0f else minOf(pace * 40f, off)
+        barsWhen = time
+        column.translationY = -off
+        // the app's own buttons at the bottom of the page stay on the edge as well
+        for (i in 0 until content.childCount) {
+            val v = content.getChildAt(i)
+            if (((v.layoutParams as? FrameLayout.LayoutParams)?.gravity ?: 0) and Gravity.VERTICAL_GRAVITY_MASK == Gravity.BOTTOM) v.translationY = off - barsExtra()
+        }
+        current?.let { barsTell(it, still); followPageColour(it) }
     }
 
-    private fun barsLand(away: Boolean) {
-        barsStop()
-        barsAway = away
-        bar.visibility = if (away) View.GONE else View.VISIBLE
-        topRow.visibility = if (away || sideMode()) View.GONE else View.VISIBLE
-        val lp = column.layoutParams as LinearLayout.LayoutParams
-        if (lp.topMargin != 0) { lp.topMargin = 0; column.layoutParams = lp }
-        current?.let { followPageColour(it) }
+    /** Tells the page how much of it is on screen. */
+    private fun barsTell(t: Tab, still: Boolean, then: (() -> Unit)? = null) {
+        val wide = t.web.width
+        val seen = shell.height - body.top + barsAt() - (if (still) 0f else barsLead)
+        if (wide <= 0 || seen <= 0f || !barsPage(t)) { then?.invoke(); return }
+        val call = "__kdb(" + (seen / wide) + "," + (if (still) 1 else 0) + ")"
+        if (still) t.web.evaluateJavascript(BarLift.JS + ";window.__kdb&&" + call) { then?.invoke() }
+        else t.web.evaluateJavascript("window.__kdb&&$call", null)
     }
 
-    /** The finger moving on the page, up being more than 0. */
-    private fun barsDrag(d: Float, room: Int) {
-        if (barsStay() || barsGoing != null) return
-        val high = barsHigh()
-        val at = barsAt()
-        val to = (at + d).coerceIn(0f, high)
+    /** A web page the bars can slide away on. Error pages, the start page and banking sites are left as they are. */
+    private fun barsPage(t: Tab): Boolean {
+        val u = t.web.url ?: return false
+        return u.startsWith("http") && t.painted && !t.errorShown && t.errGen == null && !isBank(hostOf(u), t.priv)
+    }
+
+    private val barsFitRun = Runnable { barsFit() }
+    private fun barsFitSoon(wait: Long = 0L) { removeCallbacks(barsFitRun); postDelayed(barsFitRun, wait) }
+
+    /** Makes the page the height it should be. Only ever done while nothing is moving. */
+    private fun barsFit() {
+        if (barsFinger || barsGoing != null || column.height == 0 || address.hasFocus()) return
+        val t = current ?: return
+        val seen = android.graphics.Rect(); getWindowVisibleDisplayFrame(seen)
+        val keys = rootView.height - seen.bottom > dp(150)   // typing: the end of the page has to be in reach
         // a page with barely anything to scroll keeps its bars
-        if (to == at || (d > 0 && at == 0f && room <= dp(200))) return
+        val room = ((t.web as? PullWeb)?.room() ?: 0) + barsExtra()
+        val tall = barsPage(t) && room > dp(200)
+        if (!tall && barsAt() > 0f) { barsAway(false); return }
+        val want = if (barsAt() > 0f || (tall && !keys)) barsHigh().toInt() else 0
+        if (want == barsExtra()) { if (want > 0) barsPut(if (barsAt() > 0f) want.toFloat() else 0f, true); return }
+        // the page is told first, so what is stuck to its bottom edge doesn't drop as the page grows
+        barsTell(t, true) {
+            if (t === current && !barsFinger && barsGoing == null) {
+                val lp = column.layoutParams as LinearLayout.LayoutParams
+                lp.bottomMargin = -want
+                column.layoutParams = lp
+                barsPut(if (barsAt() > 0f) want.toFloat() else 0f)
+            }
+        }
+    }
+
+    /** Whether the bars would move if the finger went up (true) or down. */
+    private fun barsCan(up: Boolean): Boolean =
+        !barsStay() && barsGoing == null && barsExtra() > 0 && (if (up) barsAt() < barsExtra() else barsAt() > 0f)
+
+    /** The finger moving on the page, up being more than 0. Gives back what is left once the bars are all the way. */
+    private fun barsDrag(d: Float): Float {
+        val at = barsAt()
+        val to = (at + d).coerceIn(0f, barsExtra().toFloat())
         barsPut(to)
-        barsHeld = true
-        current?.let { followPageColour(it) }   // the strip beside the side rail moves with the page
+        return d - (to - at)
     }
 
     /** The finger has gone. Bars left part way finish the way they were flicked, or else to whichever end is nearer. */
-    private fun barsRelease(speed: Float) {
-        barsHeld = false
-        if (!barsMoving() || barsGoing != null) return
+    private fun barsRelease(speed: Float, had: Boolean) {
+        barsFinger = false
         val at = barsAt()
-        val high = barsHigh()
-        val flick = Math.abs(speed) > dp(300)
-        val away = if (flick) speed > 0 else at > high / 2
-        if (at == (if (away) high else 0f)) barsLand(away) else barsAway(away)
+        val high = barsExtra().toFloat()
+        if (at > 0f && at < high) {
+            val flick = Math.abs(speed) > dp(300)
+            val away = if (had && flick) speed > 0 else at > high / 2
+            // the bars had the finger, so a flick is passed on to the page
+            if (had && flick) current?.web?.flingScroll(0, speed.toInt())
+            barsAway(away && !barsStay() && (current?.web?.scrollY ?: 0) > 0)
+        } else {
+            if (had) barsPut(at, true)
+            current?.let { barsFollow(it.web.scrollY) }
+        }
     }
 
     private fun barsFollow(y: Int) {
-        if (y <= 0 && barsAway && barsGoing == null && !barsHeld) barsAway(false)
+        if (y <= 0 && barsAt() > 0f && barsGoing == null && !barsFinger) barsAway(false)
+        if (!barsFinger) barsFitSoon(400L)
     }
 
     private fun barsAway(away: Boolean, glide: Boolean = true) {
-        if (away && barsStay()) return
-        if (glide && (barsGoing == away || (!barsMoving() && barsAway == away))) return
+        if (glide && barsGoing == away) return
         barsStop()
-        val high = barsHigh()
+        val high = barsExtra().toFloat()
         val to = if (away) high else 0f
         val at = barsAt()
-        if (!glide || !isShown || at == to) { barsLand(away); return }
-        barsPut(at)
+        if (at == to) return
+        if (!glide || !isShown) { barsPut(to, true); return }
         barsGoing = away
         val turn = barsTurn
         barsSlide = android.animation.ValueAnimator.ofFloat(at, to).apply {
-            duration = (250 * Math.abs(to - at) / high).toLong().coerceAtLeast(80L)
+            duration = (250 * Math.abs(to - at) / high).toLong().coerceIn(80L, 250L)
             interpolator = android.view.animation.DecelerateInterpolator()
             addUpdateListener {
                 if (turn != barsTurn) return@addUpdateListener
-                val now = it.animatedValue as Float
-                if (it.animatedFraction >= 1f) barsLand(away) else barsPut(now)
+                if (it.animatedFraction >= 1f) { barsStop(); barsPut(to, true); barsFitSoon(50L) } else barsPut(it.animatedValue as Float)
             }
             start()
         }
@@ -3827,6 +3881,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         styleFind()
         barsAway(false)
         findBar.visibility = View.VISIBLE
+        barsFitSoon(60L)
         findBox.setText("")
         findBox.requestFocus()
         findBox.post { (act.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(findBox, 0) }
@@ -3839,6 +3894,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         hideKeyboard()
         findBox.clearFocus()
         findBar.visibility = View.GONE
+        barsFitSoon(60L)
     }
 
     private fun printPage(t: Tab) {
@@ -4821,6 +4877,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             view.postDelayed({
                 readPageColour(t)
             }, 500)
+            if (t === current) { if (barsExtra() > 0) barsPut(barsAt(), true); barsFitSoon(300L) }
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -4851,6 +4908,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         override fun onPageFinished(view: WebView, url: String) {
             if (t === current) pullSpin.loaded()
             snapSoon(t, 600L)
+            if (t === current) { barsFitSoon(150L); view.postDelayed({ if (t === current) barsFitSoon() }, 2500L) }
             t.asking = ""
             if (url.startsWith("http") && !t.errorShown && !t.httpFail) t.failed.remove(url)
             settleIcon(t)
@@ -7413,6 +7471,7 @@ else setv(ae,c);
         v.setCompoundDrawables(ic, null, null, null); v.compoundDrawablePadding = dp(8)
         content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(14) })
         afChip = v
+        v.translationY = barsAt() - barsExtra()
         val r = Runnable { hideAf() }
         afHideRun = r
         postDelayed(r, ms)
@@ -7450,6 +7509,7 @@ else setv(ae,c);
         v.elevation = dp(6).toFloat()
         content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(14) })
         saveChip = v
+        v.translationY = barsAt() - barsExtra()
         saveHideRun = r
         postDelayed(r, 10000L)
         liftAf()
@@ -7584,7 +7644,7 @@ else setv(ae,c);
         val inner = v.getChildAt(0)
         inner.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         val full = inner.measuredHeight.coerceAtMost(dp(280))
-        val below = content.height - (top + bh + dp(4)) - dp(6)
+        val below = content.height - (barsExtra() - Math.round(barsAt())) - (top + bh + dp(4)) - dp(6)
         val above = top - dp(4) - dp(6)
         val under = below >= full || below >= above
         val h = full.coerceAtMost(maxOf(if (under) below else above, dp(52)))
