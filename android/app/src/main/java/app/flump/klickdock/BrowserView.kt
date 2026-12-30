@@ -1540,7 +1540,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
-            p.onScrolled = { y, dy, room -> if (t === current) { barsFollow(y, dy, room); snapSoon(t, 350L) } }
+            p.onScrolled = { y, dy, room -> if (t === current) { barsFollow(y, dy, room); snapSoon(t, 350L); followPageColour(t) } }
             p.onPull = { a -> if (t === current) showPull(a) }
             p.onPullEnd = { go -> if (go && t === current) { pullSpin.spin(); refresh(t) } else pullSpin.hide() }
         }
@@ -1632,16 +1632,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** A small picture of the page as it looks now, kept for the tab drag card (a hidden tab can't be drawn later). */
-    private fun snap(t: Tab) {
-        try {
-            if (t.web.width > 0 && t.web.height > 0 && t.web.visibility == View.VISIBLE && t.painted) {
-                val sc = dp(200).toFloat() / t.web.width
-                val bmp = Bitmap.createBitmap(dp(200), (t.web.height * sc).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                val cv = Canvas(bmp); cv.scale(sc, sc); t.web.draw(cv)
-                t.shot = bmp
-            }
-        } catch (e: Throwable) { }
-    }
+    private fun snap(t: Tab) { }   // no page pictures for now, to see whether taking them is what makes pages blink
 
     /** Takes the tab's picture once things settle, so switching tabs doesn't have to wait for it. */
     private fun snapSoon(t: Tab, wait: Long) {
@@ -1985,12 +1976,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             img.background = roundBg(bgC, 12)
             img.clipToOutline = true
             try {
-                var bmp: Bitmap? = null
-                if (t === current && t.web.width > 0 && t.web.height > 0) {
-                    val sc = dp(200).toFloat() / t.web.width
-                    bmp = Bitmap.createBitmap(dp(200), (t.web.height * sc).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                    val cv = Canvas(bmp); cv.scale(sc, sc); t.web.draw(cv)
-                } else bmp = t.shot
+                val bmp = t.shot
                 if (bmp != null) img.setImageBitmap(bmp)
             } catch (e: Throwable) { }
             box.addView(img, LinearLayout.LayoutParams(imgW, imgH))
