@@ -1558,26 +1558,64 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun pageOf(t: Tab): String? = listOf(t.web.url, t.opener?.web?.url).firstOrNull { it != null && it.startsWith("http") }
 
     private var colourDue = false
-    /** The strip under the side rail matches the page beside it, so its colour is read again as the page scrolls, a few times a second. */
+    private val stripLast = Runnable { current?.let { if (it.painted && sideMode()) matchStrip(it) } }
+    /** The strip under the side rail matches the page beside it, so it is copied again on every frame the page scrolls, and once
+     *  more when it has stopped. */
     private fun followPageColour(t: Tab) {
-        if (colourDue || !sideMode() || !t.painted) return
+        if (!sideMode() || !t.painted) return
+        // the rows already copied move with the page straight away, the fresh copy follows
+        (shell.background as? RailFill)?.let { it.now = t.web.scrollY; it.invalidateSelf() }
+        removeCallbacks(stripLast); postDelayed(stripLast, 120L)
+        if (colourDue) return
         colourDue = true
-        postDelayed({ colourDue = false; current?.let { if (it.painted) matchStrip(it) } }, 50L)
+        postOnAnimation { colourDue = false; current?.let { if (it.painted) matchStrip(it) } }
     }
 
-    /** Takes the colour straight off the screen at the page's bottom left, so gradients and pictures beside the side rail are matched
-     *  too and not just plain backgrounds. The colour read from the page is used if the screen can't be copied. */
+    /** What is under the side rail: the rows of the page beside the gap, each carried across, so whatever is there lines up. */
+    private class RailFill : android.graphics.drawable.Drawable() {
+        var rows: android.graphics.Bitmap? = null
+        var top = 0
+        var at = 0    // how far down the page was when the rows were copied
+        var now = 0   // and how far it is now
+        private val paint = Paint()
+        override fun draw(c: Canvas) {
+            val b = rows ?: return
+            c.drawColor(b.getPixel(0, 0) or 0xFF000000.toInt())
+            val y = top + at - now
+            c.drawBitmap(b, null, android.graphics.Rect(0, y, bounds.width(), y + b.height), paint)
+            // rows that have not been on screen yet take the last one there is
+            if (y + b.height < bounds.height()) c.drawBitmap(b, android.graphics.Rect(0, b.height - 1, 1, b.height), android.graphics.Rect(0, y + b.height, bounds.width(), bounds.height()), paint)
+        }
+        override fun setAlpha(a: Int) { }
+        override fun setColorFilter(f: android.graphics.ColorFilter?) { }
+        @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+    }
+
+    /** Copies a strip taller than the gap straight off the screen at the page's bottom left, so gradients, pictures and edges beside
+     *  the side rail are matched row for row. The colour read from the page is used if the screen can't be copied. */
     private fun matchStrip(t: Tab) {
         val w = t.web
         fun plain() { if (t === current && t.pageBg != 0) shell.setBackgroundColor(t.pageBg) }
-        if (android.os.Build.VERSION.SDK_INT < 26 || !isOpen || t !== current || !w.isShown || w.height <= dp(4)) { plain(); return }
+        if (android.os.Build.VERSION.SDK_INT < 26 || !isOpen || t !== current || !w.isShown || w.height <= dp(100)) { plain(); return }
         val at = IntArray(2); w.getLocationInWindow(at)
-        val x = at[0] + 2; val y = at[1] + w.height - dp(4)
-        val dot = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        val own = IntArray(2); shell.getLocationInWindow(own)
+        val x = at[0] + 2
+        val end = minOf(at[1] + w.height, own[1] + shell.height)   // the page runs off the screen while the bars slide
+        val high = dp(96)   // the space under the rail and its rounded corner, and rows above it that are about to slide into it
+        val scrolled = w.scrollY
+        if (end - high < 0) { plain(); return }
+        val rows = android.graphics.Bitmap.createBitmap(1, high, android.graphics.Bitmap.Config.ARGB_8888)
         try {
-            android.view.PixelCopy.request(act.window, android.graphics.Rect(x, y, x + 1, y + 1), dot, { res ->
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(x, end - high, x + 1, end), rows, { res ->
                 if (res != android.view.PixelCopy.SUCCESS) plain()
-                else if (t === current) shell.setBackgroundColor(dot.getPixel(0, 0) or 0xFF000000.toInt())
+                else if (t === current && sideMode()) {
+                    val fill = shell.background as? RailFill ?: RailFill().also { shell.background = it }
+                    fill.rows = rows
+                    fill.top = end - high - own[1]
+                    fill.at = scrolled
+                    fill.now = w.scrollY
+                    fill.invalidateSelf()
+                }
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (e: Exception) { plain() }
     }
