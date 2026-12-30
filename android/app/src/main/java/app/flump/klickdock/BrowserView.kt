@@ -6737,8 +6737,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val ht = text(if (on) "Shield is on" else "Shield is off", 19f, inkC, true)
         ht.setPadding(dp(12), 0, 0, 0)
         head.addView(ht, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(cross(ctx) { shieldDlg?.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = -dp(12) })
-        head.clipChildren = false; box.clipChildren = false; box.clipToPadding = false
+        head.addView(cross(ctx) { shieldDlg?.dismiss() }, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = -dp(6) })
+        head.clipChildren = false; box.clipChildren = false
         box.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // the switch that turns ad blocking on and off. Only the title and the status line change, so the panel is not drawn again.
         val mainSw = Switch(ctx)
@@ -6752,7 +6752,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         fun showState(v: Boolean) { swState.text = if (v) "On" else "Off"; swState.setTextColor(if (v) accentInk else mutedC) }
         showState(on)
         // under the title: the two lines on the left, the switch on the right.
-        // Every switch is nudged out so its knob sits centred under the cross, and the box mustn't clip it
+        // Every switch stays inside the box, so none is cut off, and the cross sits centred over their knobs
         // A phone gets shorter wording so both fit beside it
         val phone = act.resources.displayMetrics.let { it.widthPixels / it.density < 600 }
         val lines = LinearLayout(ctx); lines.orientation = LinearLayout.VERTICAL
@@ -6765,10 +6765,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val swRow = LinearLayout(ctx)
         swRow.orientation = LinearLayout.HORIZONTAL
         swRow.gravity = Gravity.CENTER_VERTICAL
-        swRow.clipChildren = false
         swRow.addView(lines, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = dp(10) })
         swRow.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
-        swRow.addView(mainSw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = -dp(6) })
+        swRow.addView(mainSw)
         box.addView(swRow)
         var syncing = false
         fun applyOn(v: Boolean) {
@@ -6873,7 +6872,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         }
         rightCol.addView(bshow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.END; it.topMargin = statsGap })
         // on phones the last bar stands under the cross and the switches rather than out at the edge
-        hero.addView(rightCol, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = if (roomy) 0 else dp(4) })
+        hero.addView(rightCol, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = if (roomy) 0 else dp(8) })
         box.addView(hero)
         // what was blocked, each with its own colour dot
         val cats = listOf(
@@ -6965,8 +6964,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else 0xFFB8BFCC.toInt()))
             sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf((accent and 0x00FFFFFF) or 0x66000000, ctlC))
             sw.setOnCheckedChangeListener { _, v -> change(v) }
-            r.clipChildren = false
-            r.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = -dp(6) })
+            r.addView(sw)
             fx(r, 12)
             r.setOnClickListener { sw.toggle() }
             items.add(r)
@@ -7011,7 +7009,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (wide) {
             var k = 0
             while (k < items.size) {
-                val rowL = LinearLayout(ctx); rowL.orientation = LinearLayout.HORIZONTAL; rowL.clipChildren = false
+                val rowL = LinearLayout(ctx); rowL.orientation = LinearLayout.HORIZONTAL
                 for (c in 0 until cols) {
                     val v = items.getOrNull(k + c)
                     val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -7072,9 +7070,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val phoneUp = !wideP && !sideways
         if ((wideP && isTablet()) || phoneUp) {
             val across = View.MeasureSpec.makeMeasureSpec(if (phoneUp) dmP.widthPixels else dp(minOf(winDp - 32, 600)), View.MeasureSpec.EXACTLY)
-            val top = if (android.os.Build.VERSION.SDK_INT >= 30) act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0 else dp(32)
-            val most = if (phoneUp) act.window.decorView.height - top - dp(4) else tall
-            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > most }
+            fun over(): Boolean { outer.measure(across, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); return outer.measuredHeight > tall }
             var gap = air
             var noteTop = air + 7
             var foot = 44

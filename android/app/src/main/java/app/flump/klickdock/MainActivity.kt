@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
-        if (Build.VERSION.SDK_INT >= 30) root.viewTreeObserver.addOnPreDrawListener { clearTop(); true }
+        if (Build.VERSION.SDK_INT >= 30) root.viewTreeObserver.addOnPreDrawListener { clearTop(); slideTop(); true }
         if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(android.content.res.Resources.ID_NULL)
         // after a change of screen the cover stays on until the page has drawn
         DevTools.quickWords(this)?.let { words ->
@@ -557,6 +557,7 @@ class MainActivity : Activity() {
             val video = on && !fake
             val hide = if (fake) getSharedPreferences("kd_native", 0).getBoolean("full", false) else on || libFull
             if (hide) f = f or (if (!video && gestureNav()) top else all)
+            if (hide != topHidden) slideUntil = android.os.SystemClock.uptimeMillis() + 900
             topHidden = hide
             navHidden = topHidden && (video || !gestureNav())
             claimSides()
@@ -615,12 +616,31 @@ class MainActivity : Activity() {
         val ins = window.decorView.rootWindowInsets ?: return
         // a screen being tried lays itself out
         if (browser.devMode && DevTools.fakeScreen(this)) { topCleared = false; return }
-        val at = IntArray(2)
-        root.getLocationInWindow(at)
-        val want = if (topHidden) 0 else maxOf(0, ins.getInsets(android.view.WindowInsets.Type.statusBars()).top - at[1])
+        val rest = restingTop()
+        val want = if (topHidden) 0 else maxOf(0, ins.getInsets(android.view.WindowInsets.Type.statusBars()).top - rest)
         if (want == 0 && !topCleared) return
         if (root.paddingTop != want) root.setPadding(root.paddingLeft, want, root.paddingRight, root.paddingBottom)
         topCleared = want > 0
+    }
+
+    /** Where the app sits in the window, leaving out any slide it is in the middle of. */
+    private fun restingTop(): Int {
+        val at = IntArray(2)
+        (root.parent as? View)?.getLocationInWindow(at)
+        return at[1] + root.top
+    }
+
+    private var seenTop = -1
+    private var slideUntil = 0L
+    /** When full screen is switched the top of the app moves by the height of the status bar. It glides there instead of jumping. */
+    private fun slideTop() {
+        val top = restingTop() + root.paddingTop
+        if (top != seenTop && seenTop >= 0 && android.os.SystemClock.uptimeMillis() < slideUntil) {
+            root.animate().cancel()
+            root.translationY = root.translationY + (seenTop - top)
+            root.animate().translationY(0f).setDuration(340).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+        }
+        seenTop = top
     }
 
     private var privBars = false
