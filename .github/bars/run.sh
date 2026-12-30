@@ -1,8 +1,8 @@
 set -x
-mkdir -p out; rm -f out/*
+python3 .github/bars/pics.py; mkdir -p out; rm -f out/*
 ($ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -E "system-images;android-3[6-9]" | grep x86_64 > out/images.txt)
 (cd .github/bars && python3 -m http.server 8000 >/dev/null 2>&1 &)
-adb install -r new.apk
+adb install -r old.apk
 P=app.flump.klickdock
 for p in POST_NOTIFICATIONS CAMERA; do adb shell pm grant $P android.permission.$p || true; done
 adb shell dumpsys webviewupdate | grep -i current > out/webview.txt
@@ -28,9 +28,18 @@ run(){ # name x yhigh ylow url wait
  wait $r; adb pull /sdcard/$n.mp4 out/ ; shot $n-4-end; }
 adb shell settings put system accelerometer_rotation 0
 adb shell wm size 1080x1528; adb shell wm density 210; adb shell settings put system user_rotation 1; sleep 3
-open "http://10.0.2.2:8000/page.html" 25; adb shell input keyevent BACK; sleep 2
-open "http://10.0.2.2:8000/page.html" 25; adb shell input keyevent BACK; sleep 2; shot first
-run bbc 900 300 900 "https://www.bbc.co.uk/" 20
+first(){ for p in POST_NOTIFICATIONS CAMERA; do adb shell pm grant $P android.permission.$p || true; done
+ open "http://10.0.2.2:8000/page.html" 25; adb shell input keyevent BACK; sleep 2; }
+side(){ adb shell input tap 1437 136; sleep 3; }
+first; side
+run old-pics 900 300 900 "http://10.0.2.2:8000/pics.html" 8
+run old-bbc 900 300 900 "https://www.bbc.co.uk/" 18
+adb uninstall $P; adb install new.apk; first
+run tablet 900 300 900 "http://10.0.2.2:8000/page.html" 6
+side
+run pics 900 300 900 "http://10.0.2.2:8000/pics.html" 8
+run bbc 900 300 900 "https://www.bbc.co.uk/" 18
+run side 900 300 900 "http://10.0.2.2:8000/page.html" 6
 adb logcat -d > out/log.txt; grep -nE "FATAL|AndroidRuntime" out/log.txt | head
 pkill -f "http.server 8000"
 true
