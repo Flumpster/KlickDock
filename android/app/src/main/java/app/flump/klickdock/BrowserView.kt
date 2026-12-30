@@ -1768,7 +1768,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         current = t
         barsFinger = false
         pinned?.let { removeView(it) }; pinned = null; pinTurn++; pinAsked = 0L
-        (t.web as? PullWeb)?.below = barsExtra()
+        (t.web as? PullWeb)?.below = barsExtra() + barsOdd
         if (barsExtra() > 0) barsPut(barsAt(), true)
         barsFitSoon(120L)
         chipShown = null
@@ -3147,7 +3147,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private var barsFinger = false           // there is a finger on the page
     private var barsSlide: android.animation.ValueAnimator? = null
     private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode()) 0 else topRow.layoutParams.height).toFloat()
-    private fun barsExtra(): Int = -(column.layoutParams as LinearLayout.LayoutParams).bottomMargin   // how much of the page is off the screen with the bars showing
+    private var barsOdd = 0   // a hair more height, so the page is a whole number of its own pixels and what is stuck to its bottom edge reaches the edge
+    private fun barsExtra(): Int = -(column.layoutParams as LinearLayout.LayoutParams).bottomMargin - barsOdd   // how much of the page is off the screen with the bars showing
     private fun barsAt(): Float = -column.translationY   // how far they have gone
     private fun barsStay() = address.hasFocus() || findBar.visibility == View.VISIBLE
 
@@ -3160,6 +3161,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsStop() {
         barsTurn++
         barsGoing = null
+        pinThen = null
         barsSlide?.cancel()
         barsSlide = null
     }
@@ -3204,6 +3206,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
     private var pinned: PinView? = null
     private var pinTurn = 0
+    private var pinThen: (() -> Unit)? = null   // a glide that waits for the picture
+    private fun pinDone() { pinAsked = 0L; val go = pinThen; pinThen = null; go?.invoke() }
     private var pinAsked = 0L        // when a finger came down on a page that has something to pin, 0 once it is dealt with
 
     private fun pinStart() {
@@ -3222,13 +3226,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 Pair(RectF(x + r.optDouble(0).toFloat() * wide, y + r.optDouble(1).toFloat() * wide, x + r.optDouble(2).toFloat() * wide, minOf(y + r.optDouble(3).toFloat() * wide, height.toFloat())), r.optDouble(4).toFloat() * wide)
             }
         }
+        shapes.forEach { if (height - it.first.bottom < dp(3)) it.first.bottom = height.toFloat() }
         val from = (shapes.minOfOrNull { it.first.top } ?: return).toInt().coerceIn(0, height - 1)
         val pic = Bitmap.createBitmap(width, height - from, Bitmap.Config.ARGB_8888)
         pinAsked = android.os.SystemClock.uptimeMillis()
         // the page is slow to answer, so the picture goes up from what is already known and the page is asked after
         fun show() {
             if (turn != pinTurn || t !== current || pinned != null) return
-            if (!barsFinger || barsAt() != at) { pinAsked = 0L; return }
+            if ((!barsFinger && barsGoing == null) || barsAt() != at) { pinDone(); return }
             val v = PinView(context)
             v.shapes = shapes
             v.pic = pic; v.top = from.toFloat()
@@ -3238,18 +3243,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         try {
             android.view.PixelCopy.request(act.window, android.graphics.Rect(own[0], own[1] + from, own[0] + width, own[1] + height), pic, { res ->
-                if (res == android.view.PixelCopy.SUCCESS) show() else if (turn == pinTurn) pinAsked = 0L
+                if (res == android.view.PixelCopy.SUCCESS) show() else if (turn == pinTurn) pinDone()
             }, android.os.Handler(android.os.Looper.getMainLooper()))
-        } catch (e: Exception) { pinAsked = 0L }
+        } catch (e: Exception) { pinDone() }
     }
 
     /** The picture is up, so the page can hide the real one. The bars wait for that, and the page scrolls as usual meanwhile. */
     private fun pinHide(t: Tab, turn: Int) {
         barsAsk(t, true) { l ->
             // what was there has gone since
-            if (l.length() == 0 && turn == pinTurn) { pinned?.let { removeView(it) }; pinned = null; pinAsked = 0L }
+            if (l.length() == 0 && turn == pinTurn) { pinned?.let { removeView(it) }; pinned = null; pinDone() }
             t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
-                override fun onComplete(requestId: Long) { if (turn == pinTurn) pinAsked = 0L }
+                override fun onComplete(requestId: Long) { if (turn == pinTurn) pinDone() }
             })
         }
     }
@@ -3310,14 +3315,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val tall = barsPage(t) && room > dp(200)
         if (!tall && barsAt() > 0f) { barsAway(false); return }
         val want = if (barsAt() > 0f || (tall && !keys)) barsHigh().toInt() else 0
-        if (want == barsExtra()) { if (want > 0) barsPut(if (barsAt() > 0f) want.toFloat() else 0f, true); return }
+        val d = resources.displayMetrics.density
+        val full = shell.height - body.top + want
+        val odd = if (want == 0) 0 else (Math.ceil(Math.ceil((full / d).toDouble()) * d).toInt() - full).coerceAtLeast(0)
+        if (want == barsExtra() && odd == barsOdd) { if (want > 0) barsPut(if (barsAt() > 0f) want.toFloat() else 0f, true); return }
         // the page is told first, so what is stuck to its bottom edge doesn't drop as the page grows
         barsTell(t, true) {
             if (t === current && !barsFinger && barsGoing == null) {
                 val lp = column.layoutParams as LinearLayout.LayoutParams
-                lp.bottomMargin = -want
+                lp.bottomMargin = -(want + odd)
+                barsOdd = odd
                 column.layoutParams = lp
-                tabs.forEach { (it.web as? PullWeb)?.below = want }
+                tabs.forEach { (it.web as? PullWeb)?.below = want + odd }
                 barsPut(if (barsAt() > 0f) want.toFloat() else 0f)
             }
         }
@@ -3377,15 +3386,21 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (!glide || !isShown) { barsPut(to, true); return }
         barsGoing = away
         val turn = barsTurn
-        barsSlide = android.animation.ValueAnimator.ofFloat(at, to).apply {
-            duration = (250 * Math.abs(to - at) / high).toLong().coerceIn(80L, 250L)
-            interpolator = android.view.animation.DecelerateInterpolator()
-            addUpdateListener {
-                if (turn != barsTurn) return@addUpdateListener
-                if (it.animatedFraction >= 1f) { barsStop(); barsPut(to, true); barsFitSoon(50L) } else barsPut(it.animatedValue as Float)
+        val go = {
+            if (turn == barsTurn && barsSlide == null) {
+                barsSlide = android.animation.ValueAnimator.ofFloat(at, to).apply {
+                    duration = (250 * Math.abs(to - at) / high).toLong().coerceIn(80L, 250L)
+                    interpolator = android.view.animation.DecelerateInterpolator()
+                    addUpdateListener {
+                        if (turn != barsTurn) return@addUpdateListener
+                        if (it.animatedFraction >= 1f) { barsStop(); barsPut(to, true); barsFitSoon(50L) } else barsPut(it.animatedValue as Float)
+                    }
+                    start()
+                }
             }
-            start()
         }
+        if (pinned == null && pinAsked == 0L) pinStart()
+        if (pinAsked == 0L) go() else { pinThen = go; postDelayed({ go() }, 400L) }
     }
     private var barsTurn = 0
 

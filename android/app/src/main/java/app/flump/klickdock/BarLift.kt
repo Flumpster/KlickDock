@@ -9,7 +9,7 @@ object BarLift {
     const val JS = """(function(){
 if(window.__kdb)return;
 var ratio=0,rest=1,cov=0,list=[],due=0;
-function lift(){var n=ratio?Math.round((innerHeight-ratio*innerWidth)*100)/100:0;return n<1?0:n}
+function lift(){var n=ratio?Math.round((innerHeight-ratio*innerWidth)*100)/100:0;return n<1?0:Math.floor(n+.05)}
 function keep(e,p){return[p,e.style.getPropertyValue(p),e.style.getPropertyPriority(p)]}
 function back(o){for(var i=0;i<o.was.length;i++){var w=o.was[i];if(i)o.e.getBoundingClientRect();if(w[1])o.e.style.setProperty(w[0],w[1],w[2]);else o.e.style.removeProperty(w[0])}}
 function calm(e,o){var c=getComputedStyle(e),t=c.translate&&c.translate!='none'?c.translate.split(' '):[];
