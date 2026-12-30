@@ -843,6 +843,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (topRow.paddingTop == g) return
         topRow.setPadding(0, g, 0, 0)
         (topRow.layoutParams as? LinearLayout.LayoutParams)?.let { it.height = dp(TOP_H) + g; topRow.layoutParams = it }
+        post { barsFitSoon(60L) }
     }
 
     fun setLight(on: Boolean) {
@@ -2636,6 +2637,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             sizeChip(t, side)
         }
         applyColors()
+        post { barsFitSoon(60L) }   // one bar on the side, two on top, so they have a different way to go
     }
 
     /** In the side list a tab is a small tile with the first letter of the site. On the top it shows the title and a close button. */
