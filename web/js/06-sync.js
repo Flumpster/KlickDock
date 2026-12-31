@@ -28,18 +28,20 @@ function syHash(v){
 // opening or checking a link isn't an edit
 const syLinkSig = l => syHash(Object.assign({}, l, { n: 0, opened: 0, st: null }));
 // only what a person can edit. A picture, icon or drawn cover the app put in by itself isn't an edit either
-const syOwnSig = l => syHash(SY_EDIT.map(k => l[k]));
+const syOwnSig = l => syHash(SY_EDIT.map(k => syEd(l, k)));
 const syMap = (list, sig) => { const o = {}; list.forEach(x => { o[x.id] = sig(x); }); return o; };
 
 // ---- when a link or folder was last edited ----
 // Kept on each one as mt, so that when both devices changed the same thing the newer edit wins. Only what a person can edit counts:
 // pictures and titles the app fetches by itself, opens and link checks don't.
 const SY_EDIT = ["url", "title", "tags", "note", "folder", "xf", "pin", "later", "read", "noimg", "ico", "pic", "hue", "openIn", "name", "parent"];
+// Opening a link marks it read, so read isn't an edit. It counts as unread here rather than being left out, or every fingerprint kept from before would be wrong.
+const syEd = (x, k) => k === "read" ? x[k] === undefined ? undefined : false : x[k];
 let sySeen = new Map();
 const syShort = v => typeof v === "string" && v.startsWith("data:") ? v.length + v.slice(-80) : v;
 function syStamp(){
   db.links.concat(db.folders).forEach(x => {
-    const s = JSON.stringify(SY_EDIT.map(k => syShort(x[k]))), was = sySeen.get(x.id);
+    const s = JSON.stringify(SY_EDIT.map(k => syShort(syEd(x, k)))), was = sySeen.get(x.id);
     if (was !== undefined && was !== s) x.mt = now();
     sySeen.set(x.id, s);
   });
@@ -85,6 +87,7 @@ function syCarry(to, from, wins){
   if (from.hue != null && (wins || to.hue == null)) to.hue = from.hue;
   if (wins) to.noimg = !!from.noimg;
   to.tags = [...new Set((to.tags || []).concat(from.tags || []))];
+  if (from.later && (!to.later || (from.rl || 0) > (to.rl || 0))) { to.read = !!from.read; if (from.rl) to.rl = from.rl; }
   to.pin = !!(to.pin || from.pin); to.later = !!(to.later || from.later);
   to.n = Math.max(to.n || 0, from.n || 0); to.opened = Math.max(to.opened || 0, from.opened || 0);
 }
@@ -96,6 +99,17 @@ function syFill(out, mine, theirs, base){
     const a = L.get(l.id), b = R.get(l.id);
     if (!a || !b || (base && base[l.id] !== undefined)) return;
     (l.noimg ? ["ico", "icon", "cv"] : ["pic", "img", "ico", "icon", "cv"]).forEach(k => { l[k] = l[k] || a[k] || b[k]; });
+  });
+  return out;
+}
+// A link changed on both sides comes from one of them, but whether it has been read comes from the one that opened or marked it last.
+function syReading(out, mine, theirs, base){
+  const L = new Map(mine.map(x => [x.id, x])), R = new Map(theirs.map(x => [x.id, x]));
+  out.forEach(l => {
+    const a = L.get(l.id), b = R.get(l.id), was = base && base[l.id];
+    if (!a || !b || !a.later || !b.later || !l.later || was !== undefined && (syLinkSig(a) === was || syLinkSig(b) === was)) return;
+    const n = (b.rl || 0) > (a.rl || 0) ? b : (a.rl || 0) > (b.rl || 0) ? a : l;
+    l.read = n.read; if (n.rl) l.rl = n.rl;
   });
   return out;
 }
@@ -389,6 +403,7 @@ async function syRun(manual, again){
     // links are copied so that tidying them up can't touch the library before it is applied
     const links = syMerge(mine.links, clean.links, base && base.links, syLinkSig, base && base.order, base && base.own).map(l => Object.assign({}, l));
     syFill(links, mine.links, clean.links, base && base.links);
+    syReading(links, mine.links, clean.links, base && base.links);
     links.forEach(l => { const a = mine.links.find(x => x.id === l.id), b = clean.links.find(x => x.id === l.id); if (a && b) { l.n = Math.max(a.n, b.n); l.opened = Math.max(a.opened, b.opened); } });
     const d = syDedupe(folders, links, base, new Set(mine.links.map(l => l.id)), new Set(clean.links.map(l => l.id)));
     // joining for the first time, this device's order stays and only what is new goes after it
@@ -679,7 +694,7 @@ function syMend(){
     pairs.forEach(p => {
       const old = p.x.l, folder = folderById(old.folder) ? old.folder : now_.get(old.folder);
       syCarry(p.l, old, true);
-      p.l.pin = !!old.pin; p.l.later = !!old.later; p.l.read = !!old.read;
+      p.l.pin = !!old.pin; p.l.later = !!old.later; p.l.read = !!old.read; if (old.rl) p.l.rl = old.rl; else delete p.l.rl;
       if (folder && folderById(folder)) { p.l.folder = folder; p.l.xf = (p.l.xf || []).filter(x => x !== folder); }
       p.l.mt = now();
     });

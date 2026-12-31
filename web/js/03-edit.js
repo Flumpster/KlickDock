@@ -27,7 +27,8 @@ function quickSave(url, title, folder, later){
   const u = cleanUrl(url); if (!u) { toast("That isn’t a web address"); return null; }
   const ex = findByUrl(u);
   if (ex) { toast("Already in your library"); clipOffer = ""; renderClip(); return ex; }
-  const l = newLink(u, { title: title || "", folder: folder || null, later: !!later });
+  const l = newLink(u, { title: title || "", folder: folder || null });
+  if (later) rlSet(l, true);
   db.links.unshift(l); persist();
   clipOffer = ""; if (view.t === "tag" || view.t === "folder") { /* stay where we are */ }
   render();
@@ -45,7 +46,7 @@ window.KD = {
   deleteLink(id){ const l = byId(id); if (l) { trashLinks([l]); db.links = db.links.filter(x => x.id !== id); persist(); render(); } },
   saveFromBrowser(url, title, later){
     const had = findByUrl(url);
-    if (had) { if (later && !had.later && !isPrivLink(had)) { had.later = true; had.read = false; persist(); render(); return "later:" + had.id; } return "exists:" + had.id; }
+    if (had) { if (later && !isPrivLink(had)) { if (had.later && !had.read) return "listed:" + had.id; rlSet(had, true); persist(); render(); return "later:" + had.id; } return "exists:" + had.id; }
     const l = quickSave(url, title, null, later); return l ? (later ? "later:" : "added:") + l.id : "bad";
   },
   isSaved(url){ return !!findByUrl(url); },
@@ -58,7 +59,7 @@ window.KD = {
     return JSON.stringify(out.filter(g => g.l.length));
   },
   saveState(url){ const l = findByUrl(url); return !l ? "none" : l.later ? "later" : "saved"; },
-  removeLater(url){ const l = findByUrl(url); if (!l) return "bad"; l.later = false; persist(); render(); return "ok"; },
+  removeLater(url){ const l = findByUrl(url); if (!l) return "bad"; rlSet(l, false); persist(); render(); return "ok"; },
   // A link saved from a private tab goes into the private folder, even while that folder is locked.
   savePrivate(url, title){
     const u = cleanUrl(url); if (!u) return "bad";
@@ -106,7 +107,7 @@ function slideShut(m){
 }
 function openEditor(link, pre){
   const isNew = !link;
-  const d = link ? { ...link, tags: [...link.tags], xf: [...(link.xf || [])] } : { url: (pre && pre.url) || "", title: (pre && pre.title) || "", note: "", tags: [], folder: (pre && pre.folder !== undefined ? pre.folder : view.t === "folder" ? view.id : null), xf: [], pin: view.t === "pinned", later: view.t === "later", openIn: "default", hue: randomHue(), pic: "" };
+  const d = link ? { ...link, tags: [...link.tags], xf: [...(link.xf || [])] } : { url: (pre && pre.url) || "", title: (pre && pre.title) || "", note: "", tags: [], folder: (pre && pre.folder !== undefined ? pre.folder : view.t === "folder" ? view.id : null), xf: [], pin: !(pre && pre.url) && view.t === "pinned", later: !(pre && pre.url) && view.t === "later", openIn: "default", hue: randomHue(), pic: "" };
   const html =
     '<div class="fld"><label for="eUrl">Address</label><div class="inline"><input class="field" id="eUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com/page" value="' + esc(d.url) + '">' + clipBtns("eUrl") + '</div><div class="el-line" id="eLine" role="status"><span></span><button type="button" hidden></button></div></div>' +
     '<div class="fld"><label for="eTitle">Title</label><div class="inline"><input class="field" id="eTitle" autocomplete="off" placeholder="From the page if left empty" value="' + esc(d.title) + '">' + clipBtns("eTitle") + '</div></div>' +
@@ -393,12 +394,12 @@ function openEditor(link, pre){
     moved();
     const p = pgHas() && !pg.failed ? pg : null;
     const fl = [...fsel], fid = fl[0] || null;
-    const fields = { url: u, title: titleIn.value.trim(), note: q("#eNote").value.trim(), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, later: d.later && fid !== PRIV, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "", noimg: noPg };
+    const fields = { url: u, title: titleIn.value.trim(), note: q("#eNote").value.trim(), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "", noimg: noPg };
     if (p && !fields.title) fields.title = p.title;
     if (link) {
-      const urlChanged = normKey(link.url) !== normKey(u), wasLater = link.later;
+      const urlChanged = normKey(link.url) !== normKey(u), later = d.later && fid !== PRIV;
       Object.assign(link, fields);
-      if (fields.later && !wasLater) link.read = false;
+      if (later !== !!link.later) rlSet(link, later);
       if (urlChanged) { link.st = null; link.img = ""; link.icon = ""; link.desc = ""; }
       if (p) Object.assign(link, { img: p.img, icon: p.icon || link.icon, desc: p.desc || link.desc });
       if (noPg) link.img = "";
@@ -409,6 +410,7 @@ function openEditor(link, pre){
     } else {
       const l = newLink(u, fields);
       if (p) Object.assign(l, { img: noPg ? "" : p.img, icon: p.icon, desc: p.desc });
+      if (d.later && fid !== PRIV) rlSet(l, true);
       db.settings.lastFolder = fid;
       db.links.unshift(l); persist(); render(); toast("Link added");
       if (!p) enrich(l, false, true);

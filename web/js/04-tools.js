@@ -931,6 +931,7 @@ function mergeGroup(g, keep){
     if (keep.openIn === "default" && o.openIn) keep.openIn = o.openIn;
     if (keep.hue == null && o.hue != null) keep.hue = o.hue;
     setFolders(keep, fids(keep).concat(fids(o)));
+    if (keep.rl || o.rl) keep.rl = Math.max(keep.rl || 0, o.rl || 0);
     keep.read = keep.later ? keep.read && (o.later ? o.read : true) : !!o.later && o.read;
     keep.pin = keep.pin || o.pin; keep.later = keep.later || o.later;
     keep.n += o.n; keep.opened = Math.max(keep.opened, o.opened); keep.added = Math.min(keep.added, o.added);

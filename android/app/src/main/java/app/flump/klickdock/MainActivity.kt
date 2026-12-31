@@ -317,6 +317,7 @@ class MainActivity : Activity() {
             when (kind) {
                 "added" -> runOnUiThread { browser.editToast("Saved to KlickDock", id) }
                 "later" -> runOnUiThread { browser.editToast("Added to your reading list", id) }
+                "listed" -> toast("Already on your reading list")
                 "exists" -> toast("Already in KlickDock")
                 else -> toast("Couldn’t save that link")
             }

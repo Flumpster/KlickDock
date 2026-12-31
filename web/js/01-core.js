@@ -174,7 +174,10 @@ let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [] };
 // A link has one main folder (folder) and any number of extra ones (xf). It shows up in every one of them.
 const fids = l => l.folder ? [l.folder].concat(l.xf || []) : [];
 const inFolders = (l, set) => fids(l).some(i => set.has(i));
-function setFolders(l, ids){ ids = [...new Set(ids.filter(Boolean))]; l.folder = ids[0] || null; l.xf = ids.slice(1); if (l.folder === PRIV) l.later = l.read = false; }   // the reading list never holds private links
+function setFolders(l, ids){ ids = [...new Set(ids.filter(Boolean))]; l.folder = ids[0] || null; l.xf = ids.slice(1); if (l.folder === PRIV) rlSet(l, false); }   // the reading list never holds private links
+// The reading list. rl is when a link was put on it, or last went from unread to read or back. It decides the order there, and which device is right.
+function rlSet(l, on){ l.later = !!on; l.read = false; if (on) l.rl = now(); else delete l.rl; }
+function rlRead(l, read){ if (!l.later || !!l.read === read) return; l.read = read; l.rl = now(); }
 // Ids from a file are put straight into the page, so only plain characters are let through. The same id always comes out the same.
 const safeId = v => String(v).replace(/[^\w.:-]/g, "_").slice(0, 80);
 const NOTE_MAX = 20000, ICO_MAX = 100000;
@@ -194,7 +197,7 @@ function fixLink(l){
     pic: typeof l.pic === "string" && l.pic.startsWith("data:image/") && l.pic.length < 400000 ? l.pic : "",
     hue: l.hue != null && l.hue !== "" && isFinite(+l.hue) ? ((+l.hue % 360) + 360) % 360 : null,
     openIn: ["internal", "external", "ask"].includes(l.openIn) ? l.openIn : "default",
-    added: +l.added || now(), mt: +l.mt || 0, opened: +l.opened || 0, n: +l.n || 0, st
+    added: +l.added || now(), mt: +l.mt || 0, opened: +l.opened || 0, n: +l.n || 0, st, ...(l.later && +l.rl && l.folder !== PRIV ? { rl: +l.rl } : {})
   };
 }
 function fixData(j){

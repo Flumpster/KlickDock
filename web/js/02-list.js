@@ -68,7 +68,7 @@ function inView(l){
   if (isPrivLink(l) && !(view.t === "folder" && view.id === PRIV)) return false;
   switch (view.t) {
     case "pinned": return l.pin;
-    case "later": return l.later;
+    case "later": return l.later && (!!query || !!l.read === (view.id === "read"));   // unread and read are two lists, a search looks in both
     case "recent": return l.opened > 0;
     case "dead": return isDead(l);
     case "moved": return isMoved(l);
@@ -146,7 +146,9 @@ function visibleLinks(anyOrder){
   const terms = searchTerms(query);
   if (view.t === "folder") view.set = folderIds(view.id);
   const by = anyOrder === true ? sortFns.mine : sortFns[sortNow()] || sortFns.new;
-  if (!terms.length) return db.links.filter(inView).sort(by);
+  // on the reading list the newest is the one put there last, however long ago it was saved
+  const at = l => l.rl || l.added;
+  if (!terms.length) return db.links.filter(inView).sort(view.t === "later" && by === sortFns.new ? (a, b) => at(b) - at(a) : view.t === "later" && by === sortFns.old ? (a, b) => at(a) - at(b) : by);
   const paths = folderPaths(), score = new Map(), trash = view.t === "trash", priv = inPriv(), only = hereOnly();
   // the Private folder's links are only ever found from inside it
   const all = db.links.filter(l => { if (isPrivLink(l) && !priv) return false; const n = fits(l, terms, paths); if (n) score.set(l, n); return n; });
@@ -266,7 +268,7 @@ function renderSide(){
   let h = '<div class="side-h"><span>Library</span></div>';
   h += sideItem("all", "", IC.layers, "All links", L.length);
   h += sideItem("pinned", "", IC.pin, "Pinned", L.filter(l => l.pin).length);
-  h += sideItem("later", "", IC.later, "Reading list", unread || L.filter(l => l.later).length).replace("Reading list</span>", "Reading list" + (unread ? '<span class="rl-new">New</span>' : "") + "</span>");
+  h += sideItem("later", "", IC.later, "Reading list", unread).replace("Reading list</span>", "Reading list" + (unread ? '<span class="rl-new">New</span>' : "") + "</span>");
   h += sideItem("recent", "", IC.clock, "Last opened", L.filter(l => l.opened).length);
   if (db.folders.length) h += sideItem("inbox", "", IC.inbox, "No folder", L.filter(l => !l.folder).length);
   if (dead) h += sideItem("dead", "", IC.alert, "Dead links", dead, " bad");
@@ -466,7 +468,8 @@ function flagsHtml(l){
   let f = "";
   if (l.pin) f += '<span class="flag pin" title="Pinned">' + IC.pin + '</span>';
   if (l.note) f += '<span class="flag noteflag" role="button" title="Has a note">' + IC.note + '</span>';
-  if (l.later && !l.read) f += '<span class="flag unread">' + IC.later + 'Unread</span>';
+  if (view.t === "later" && !query) {}   // the whole list is one or the other there
+  else if (l.later && !l.read) f += '<span class="flag unread">' + IC.later + 'Unread</span>';
   else if (l.later) f += '<span class="flag" title="In the reading list">' + IC.later + 'Read</span>';
   if (isDead(l)) f += '<span class="flag dead">' + IC.linkoff + 'Dead</span>';
   else if (isMoved(l)) f += '<span class="flag moved">' + IC.link + 'New address</span>';
@@ -502,7 +505,7 @@ function rowHtml(l){
     '<div class="rb"><div class="ttl">' + (st || '<span class="dotst none" title="Not checked yet"></span>') + mark(l.title || d) + '</div><div class="meta"><span class="dm">' + mark(d) + '</span>' +
     foldHtml(l) +
     (l.tags.length ? '<span class="dot rtg"></span><span class="dm rtg">' + mark(l.tags.slice(0, 3).join(", ")) + '</span>' : "") + '</div>' + whyHtml(l) + '</div>' +
-    '<div class="rt">' + (l.pin ? '<span style="color:var(--accent)">' + IC.pin.replace('<svg', '<svg width="17" height="17"') + '</span>' : "") + (l.later && !l.read ? '<span style="color:var(--accent)">' + IC.later.replace('<svg', '<svg width="17" height="17"') + '</span>' : "") + '</div>' +
+    '<div class="rt">' + (l.pin ? '<span style="color:var(--accent)">' + IC.pin.replace('<svg', '<svg width="17" height="17"') + '</span>' : "") + (l.later && !l.read && (view.t !== "later" || query) ? '<span style="color:var(--accent)">' + IC.later.replace('<svg', '<svg width="17" height="17"') + '</span>' : "") + '</div>' +
     '<button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
 // a launcher tile is wider than its icon. A tap counts when it lands on the icon or name, or within a few pixels of them.
@@ -561,6 +564,17 @@ async function trashAct(a, id){
   persist(); render();
 }
 
+// Above the reading list: its two halves, and the one thing to do with all of what is shown.
+function laterBar(L){
+  const read = view.id === "read", n = L.filter(l => l.read).length, dis = on => on && !reordering ? "" : " disabled";
+  const half = (id, nm, c) => '<button type="button" class="tagpill sq-in' + ((id === "read") === read ? " on" : "") + '" data-go="later" data-id="' + id + '" aria-pressed="' + ((id === "read") === read) + '"' + dis(true) + '><span>' + nm + '</span><i>' + c + '</i></button>';
+  return '<div class="sq-bar rlb-bar">' + half("", "Unread", L.length - n) + half("read", "Read", n) + (read ? '<button type="button" class="btn sm rlb-all" data-act="laterClear"' + dis(n) + '>' + IC.x + 'Clear</button>' : '<button type="button" class="btn sm rlb-all" data-act="laterRead"' + dis(L.length - n) + '>' + IC.check + 'Mark all read</button>') + '</div>';
+}
+// Every change to the reading list from the library goes through here: only links that are still there and not private, with Undo.
+function rlDo(list, label, fn){
+  const L = list.map(l => byId(l.id)).filter(l => l && !isPrivLink(l)); if (!L.length) return;
+  clearSel(); withUndo(label, () => L.forEach(fn));
+}
 // nothing found: the other place when it has some, and the ways on from here
 function noneActs(){
   const u = /\./.test(query) && cleanUrl(query.trim()), only = hereOnly(), b = (act, ic, t, pri) => '<button class="btn' + (pri ? " pri" : "") + '" data-act="' + act + '">' + ic + t + '</button>';
@@ -607,21 +621,23 @@ function renderMain(){
   if (view.t === "folder" && view.id !== PRIV && !folderById(view.id)) { view = { t: "all", id: "" }; render(); return; }
   const own = !query && (view.t === "tag" || view.t === "folder" && view.id !== PRIV), up = own && view.t === "folder" ? folderById(folderById(view.id).parent) : null;
   const away = selecting ? awayN(list) : 0;
-  let h = '<div class="head"><div' + (own ? ' class="fdx-own"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query.trim()) + '”' : plural(list.length, "link") + (up ? " · in " + esc(up.name) : "")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
+  // both halves of the reading list keep the same buttons, so nothing moves when going from one to the other
+  const later = view.t === "later" && !query ? db.links.filter(l => l.later && !isPrivLink(l)) : null, many = later ? later.length : list.length, off = n => reordering || list.length < n ? " disabled" : "";
+  let h = '<div class="head"><div' + (own ? ' class="fdx-own"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query.trim()) + '”' : plural(many, "link") + (up ? " · in " + esc(up.name) : "")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
   if (query || view.t === "recent" || list.length < 2) reordering = false;
-  if (list.length > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder">' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
-  if (list.length) h += '<button class="btn openall" data-act="select"' + (reordering ? ' disabled' : '') + '>' + IC.select + 'Select</button>';
+  if (many > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder"' + (list.length < 2 ? ' disabled' : '') + '>' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
+  if (many) h += '<button class="btn openall" data-act="select"' + off(1) + '>' + IC.select + 'Select</button>';
   if (view.t === "recent" && list.length && !query) h += '<button class="btn openall" data-act="clearRecent">' + IC.x + 'Clear</button>';
   if (view.t === "moved" && list.length && !query) h += '<button class="btn openall" data-act="updateAll"' + (reordering ? ' disabled' : '') + '>' + IC.refresh + 'Update all</button>';
   if (view.t === "folder" && list.length) h += '<button class="btn openall" data-act="openAll"' + (reordering ? ' disabled' : '') + '>' + IC.tabs + 'Open all</button>';
-  if (list.length > 1) { const cur = sortNow(); h += '<select class="sortsel" id="sortSel" aria-label="Sort"' + (reordering ? ' disabled' : '') + '>' + sortChoices().map(k => '<option value="' + k + '"' + (cur === k ? " selected" : "") + '>' + SORTS[k] + '</option>').join("") + '</select>'; }
+  if (many > 1) { const cur = sortNow(); h += '<select class="sortsel" id="sortSel" aria-label="Sort"' + off(2) + '>' + sortChoices().map(k => '<option value="' + k + '"' + (cur === k ? " selected" : "") + '>' + SORTS[k] + '</option>').join("") + '</select>'; }
   h += '<div class="seg" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"], ["grid", IC.grid, "Launcher"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + (mode === k ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div></div>';
-  h += (query ? searchBar() : "") + '<div id="clipHost"></div>';
+  h += (query ? searchBar() : later && many ? laterBar(later) : "") + '<div id="clipHost"></div>';
   if (!total && !query && !list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button>' + (SHOW_NAT && window.syncDialog && !syOn() ? '<button class="btn" data-act="gsRestore">' + IC.refresh + 'Restore from Google Drive</button>' : '') + '</div></div>';
   } else if (!list.length) {
-    h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : view.t === "dead" ? "No dead links" : view.t === "moved" ? "No changed addresses" : "Nothing here yet") + '</h2><p>' +
-      (query ? "Try fewer words, or a tag, a folder or part of the address." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? "Add links to your reading list from the ⋯ menu on any link." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : view.t === "tag" ? "No link has this tag now." : "Links you add or move here will show up in this list.") + '</p>' + (query ? noneActs() : "") + '</div>';
+    h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : later && many ? view.id === "read" ? "Nothing read yet" : "All read" : view.t === "dead" ? "No dead links" : view.t === "moved" ? "No changed addresses" : "Nothing here yet") + '</h2><p>' +
+      (query ? "Try fewer words, or a tag, a folder or part of the address." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? !many ? "Add links to your reading list from the ⋯ menu on any link." : view.id === "read" ? "Links move here when you open them." : "Everything on your reading list has been opened." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : view.t === "tag" ? "No link has this tag now." : "Links you add or move here will show up in this list.") + '</p>' + (query ? noneActs() : "") + '</div>';
   } else {
     const canPin = !query && (view.t === "all" || view.t === "folder" || view.t === "inbox");
     const pinned = canPin ? list.filter(l => l.pin) : [];
@@ -634,7 +650,7 @@ function renderMain(){
     if (rest.length > shown) h += '<button class="btn more-btn" data-act="showMore">Show ' + Math.min(120, rest.length - shown) + ' more</button>';
   }
   const top = $("content").scrollTop;
-  const drawing = layoutKey() + "|" + query + "|" + mode, spot = drawing === drawnAs && top > 0 ? screenSpot() : [];
+  const drawing = layoutKey() + (view.t === "later" ? view.id : "") + "|" + query + "|" + mode, spot = drawing === drawnAs && top > 0 ? screenSpot() : [];
   drawnAs = drawing;
   // a redraw of the same list keeps the heights already seen, so what is off screen doesn't fall back to a guess and move your place
   const tall = new Map();
@@ -804,12 +820,13 @@ function selTags(L){
 }
 function selReading(L){
   L = L.filter(l => !isPrivLink(l));
-  const out = L.filter(l => !l.later), unread = L.filter(l => l.later && !l.read), inl = L.filter(l => l.later);
-  const go = (list, label, fn) => () => { clearSel(); withUndo(label + " " + plural(list.length, "link"), () => list.forEach(fn)); };
+  const out = L.filter(l => !l.later), unread = L.filter(l => l.later && !l.read), read = L.filter(l => l.later && l.read), inl = L.filter(l => l.later);
+  const go = (list, label, fn) => () => rlDo(list, label.replace("#", plural(list.length, "link")), fn);
   menuSheet("Reading list", [
-    out.length ? { icon: IC.later, label: "Add to reading list", small: String(out.length), fn: go(out, "Added", l => { l.later = true; l.read = false; }) } : null,
-    unread.length ? { icon: IC.check, label: "Mark as read", small: String(unread.length), fn: go(unread, "Marked as read", l => { l.read = true; }) } : null,
-    inl.length ? { icon: IC.x, label: "Remove from reading list", small: String(inl.length), fn: go(inl, "Removed", l => { l.later = false; }) } : null
+    out.length ? { icon: IC.later, label: "Add to reading list", small: String(out.length), fn: go(out, "Added # to the reading list", l => rlSet(l, true)) } : null,
+    unread.length ? { icon: IC.check, label: "Mark as read", small: String(unread.length), fn: go(unread, "Marked # as read", l => rlRead(l, true)) } : null,
+    read.length ? { icon: IC.later, label: "Mark as unread", small: String(read.length), fn: go(read, "Marked # as unread", l => rlRead(l, false)) } : null,
+    inl.length ? { icon: IC.x, label: "Remove from reading list", small: String(inl.length), fn: go(inl, "Removed # from the reading list", l => rlSet(l, false)) } : null
   ]);
 }
 
@@ -839,7 +856,7 @@ async function openMany(L, ticked){
   part.forEach(markOpened); persist();
   return part;
 }
-function markOpened(l){ l.opened = now(); l.n = (l.n || 0) + 1; if (l.later) l.read = true; }
+function markOpened(l){ l.opened = now(); l.n = (l.n || 0) + 1; rlRead(l, true); }
 function effectiveMode(l){ return l.openIn !== "default" ? l.openIn : db.settings.openMode; }
 function openLink(l, how){
   how = how || effectiveMode(l);
@@ -864,8 +881,8 @@ function linkMenu(l, btn){
     "-",
     { icon: IC.edit, label: "Edit", fn: () => openEditor(l) },
     { icon: IC.pin, label: l.pin ? "Unpin" : "Pin", fn: () => { l.pin = !l.pin; persist(); render(); toast(l.pin ? "Pinned" : "Unpinned"); } },
-    isPrivLink(l) ? null : { icon: IC.later, label: l.later ? "Remove from reading list" : "Add to reading list", fn: () => { l.later = !l.later; if (l.later) l.read = false; persist(); render(); toast(l.later ? "Added to the reading list" : "Removed from the reading list"); } },
-    l.later ? { icon: IC.check, label: l.read ? "Mark as unread" : "Mark as read", fn: () => { l.read = !l.read; persist(); render(); } } : null,
+    isPrivLink(l) ? null : { icon: IC.later, label: l.later ? "Remove from reading list" : "Add to reading list", fn: () => { const on = !l.later; rlDo([l], on ? "Added to the reading list" : "Removed from the reading list", x => rlSet(x, on)); } },
+    l.later ? { icon: IC.check, label: l.read ? "Mark as unread" : "Mark as read", fn: () => { const r = !l.read; rlDo([l], r ? "Marked as read" : "Marked as unread", x => rlRead(x, r)); } } : null,
     { icon: IC.folder, label: "Folders", small: l.folder ? folderName(l.folder) + ((l.xf || []).length ? " +" + l.xf.length : "") : "", fn: async () => { const ids = await pickFolders("Folders", fids(l)); if (ids && ids.join() !== fids(l).join()) withUndo("Folders saved", () => setFolders(l, ids)); } },
     { icon: IC.tag, label: "Tags", small: l.tags.length ? l.tags[0].slice(0, 20) + (l.tags.length > 1 ? " +" + (l.tags.length - 1) : "") : "", fn: () => selTags([l]) },
     "-",
@@ -914,7 +931,7 @@ let clipOffer = "";
 function renderClip(){
   const host = $("clipHost"); if (!host) return;
   if (!clipOffer || findByUrl(clipOffer)) { host.innerHTML = ""; return; }
-  host.innerHTML = '<div class="banner">' + IC.clip + '<div class="bt"><b>' + esc(domain(clipOffer)) + '</b><span class="muted">Link on your clipboard. Save it?</span></div><button class="btn sm pri" data-act="clipSave">Save</button><button class="icon-btn" data-act="clipNo" aria-label="Dismiss" style="width:36px;height:36px">' + IC.x + '</button></div>';
+  host.innerHTML = '<div class="banner">' + IC.clip + '<div class="bt"><b>' + esc(domain(clipOffer)) + '</b><span class="muted">' + (view.t === "later" ? "Link on your clipboard. Read it later?" : "Link on your clipboard. Save it?") + '</span></div><button class="btn sm pri" data-act="clipSave">Save</button><button class="icon-btn" data-act="clipNo" aria-label="Dismiss" style="width:36px;height:36px">' + IC.x + '</button></div>';
 }
 function clipDismiss(){ clipSeen = clipOffer; lsSet("kd.clipSeen", clipSeen); clipOffer = ""; renderClip(); }
 
@@ -1627,6 +1644,8 @@ function listAct(a){
   else if (a === "import") importDialog();
   else if (a === "newFolder") newFolderFlow();
   else if (a === "clearRecent") withUndo("Last opened cleared", () => db.links.forEach(l => { if (l.opened) l.opened = 0; }));
+  else if (a === "laterRead") { const L = visibleLinks(); rlDo(L, "Marked " + plural(L.length, "link") + " as read", l => rlRead(l, true)); }
+  else if (a === "laterClear") { const L = visibleLinks(); rlDo(L, "Removed " + plural(L.length, "link") + " from the reading list", l => rlSet(l, false)); }
   else if (a === "editTags") tagsDialog();
   else if (a === "viewMenu") { if (view.t === "tag") tagMenu(view.id); else { const f = folderById(view.id); if (f) folderMenu(f); } }
   else if (a === "foldersAz") foldersAz();
@@ -1636,7 +1655,7 @@ function listAct(a){
   else if (a === "select") { if (selecting) { clearSel(); render(); } else { startSel(""); } }
   else if (a === "openAll") { openMany(visibleLinks()); setTimeout(render, 250); }
   else if (a === "showMore") { moreLinks(); watchMore(); }
-  else if (a === "clipSave") quickSave(clipOffer);
+  else if (a === "clipSave") quickSave(clipOffer, "", null, view.t === "later");
   else if (a === "clipNo") clipDismiss();
 }
 function openDrawer(){ document.body.classList.add("drawer"); $("scrim").hidden = false; }

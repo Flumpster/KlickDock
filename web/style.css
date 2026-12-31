@@ -2257,3 +2257,7 @@ body.selecting #content .row > .more { position: relative; top: 0; right: 0; }
 .slx-say { margin: 10px 2px; font-size: 13.5px; line-height: 20px; color: var(--tdc, var(--tx-descr)); }
 .fck.slx-one i { border-radius: 50%; }
 .fck.slx-stay { opacity: .6; }
+/* reading list: its two halves on the left, what to do with all of them on the right */
+.rlb-bar { align-items: center; }
+.rlb-bar .sq-in[disabled] { opacity: .5; }
+.rlb-all { flex: none; margin-left: auto; height: 34px; }
