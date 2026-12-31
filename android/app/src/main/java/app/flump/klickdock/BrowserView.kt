@@ -2633,18 +2633,19 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 switchPic = v
                 addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 swap()
+                post { barsFit() }   // straight after the new layout, so the picture can go sooner
                 var going = false
                 fun melt() {
                     if (going || switchPic !== v) return
                     going = true
-                    v.animate().alpha(0f).setDuration(220).withEndAction { if (switchPic === v) switchDone() }.start()
+                    v.animate().alpha(0f).setDuration(130).withEndAction { if (switchPic === v) switchDone() }.start()
                 }
                 v.postDelayed({
                     val t = current
                     if (t == null || !t.painted) melt()
                     else t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { melt() } })
-                }, 120)
-                v.postDelayed({ melt() }, 450)   // never left up, even if the page doesn't answer
+                }, 50)
+                v.postDelayed({ melt() }, 300)   // never left up, even if the page doesn't answer
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (e: Throwable) { plain() }
     }
@@ -3862,8 +3863,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         engBtn.visibility = if (blank || typing) View.VISIBLE else View.GONE
         startViews[if (priv) 0 else 1]?.visibility = View.INVISIBLE
         startView?.let { sv -> if (blank) { sv.visibility = View.VISIBLE; if (content.indexOfChild(sv) != content.childCount - 1) sv.bringToFront() }   // a new tab's page view can be added after it and hide it, so it is brought up again
-            if (blank) { Shield.flush(); val n = Shield.week(); sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + (if (n == 0L) "Shield is on" else "$n blocked this week") + "'", null) }
-             else if (!blank) sv.visibility = View.GONE }
+            if (blank) { startHeld = null; Shield.flush(); val n = Shield.week(); sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + (if (n == 0L) "Shield is on" else "$n blocked this week") + "'", null) }
+             else hideStart(sv) }
         engBtn.text = "▾"
         act.getDrawable(curEngine().pic)?.let { d -> d.setBounds(0, 0, dp(20), dp(20)); engBtn.setCompoundDrawablesRelative(d, null, null, null) }
         engBtn.compoundDrawablePadding = dp(5)
@@ -3880,6 +3881,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         backBtn.alpha = if (backBtn.isEnabled) 1f else 0.35f
         fwdBtn.alpha = if (fwdBtn.isEnabled) 1f else 0.35f
         reloadBtn.setImageResource(if (progress.visibility == View.VISIBLE) R.drawable.ic_close else R.drawable.ic_reload)
+    }
+
+    private var startHeld: Tab? = null   // the tab the start page is making way for
+    /** A page that has been out of sight takes a few frames to draw again, so the start page stays over it until then. */
+    private fun hideStart(sv: WebView) {
+        val t = current
+        if (t == null || !t.painted || !isOpen || sv.visibility != View.VISIBLE) { startHeld = null; sv.visibility = View.GONE; return }
+        if (startHeld === t) return
+        startHeld = t
+        fun go() { if (startHeld === t) { startHeld = null; if (t === current) sv.visibility = View.GONE } }
+        t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { sv.postDelayed({ go() }, 32L) } })
+        sv.postDelayed({ go() }, 250L)   // never left up, even if the page doesn't answer
     }
 
     private var noMenuUntil = 0L
