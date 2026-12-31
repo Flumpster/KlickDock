@@ -29,6 +29,7 @@ const IC = {
   pin: svg('<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7"/>'),
   later: svg('<path d="M6 4h12v17l-6-4-6 4V4z"/>'),
   folder: svg('<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>'),
+  unlock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7.5a4 4 0 017.6-1.7"/>'),
   lock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>'),
   folderPlus: svg('<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7zM12 11v5M9.5 13.5h5"/>'),
   tag: svg('<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.2" fill="currentColor"/>'),
@@ -288,6 +289,7 @@ let saveT = 0;
 function persist(ms){ clearTimeout(saveT); saveT = setTimeout(flush, ms || 200); }
 // ---- the private folder ----
 // Its links live in their own storage and only join the library in memory while it is unlocked.
+// It is only ever open when its links could be read, so nothing can be put in it that would be saved nowhere.
 // They are left out of the main save, out of backups and out of exports.
 const PRIV = "__priv", PKEY = "kd1p";
 let privOpen = false;
@@ -306,7 +308,8 @@ function privRead(){
     txt = NATIVE ? String(nat("privOpen", raw) || "") : "";
     if (!txt) { privBad = true; return []; }
   }
-  try { const j = JSON.parse(txt); return j && Array.isArray(j.links) ? j.links : []; } catch (e) { return []; }
+  try { const j = JSON.parse(txt); if (j && Array.isArray(j.links)) return j.links; } catch (e) {}
+  privBad = true; return [];   // damaged, so it is not written over either
 }
 function privWrite(links){
   if (privBad) return false;
@@ -344,6 +347,13 @@ function lockPrivStore(){
 function loadPriv(){
   return privRead().map(fixLink).filter(Boolean).map(l => Object.assign(l, { folder: PRIV }));
 }
+// The private links couldn't be written. Ones that came out of the library just now go back to where they were, or they would be saved nowhere.
+function privBack(){
+  let was = []; try { was = JSON.parse(inFile ? mirrorRaw() : rawGet(KEY) || "").links || []; } catch (e) {}
+  const at = new Map(was.map(l => [l.id, l])); let n = 0;
+  db.links.forEach(l => { const o = isPrivLink(l) && at.get(l.id); if (o) { l.folder = o.folder || null; l.xf = (o.xf || []).slice(); n++; } });
+  if (n) setTimeout(render);
+}
 let storeTold = false;
 function storeWarn(){
   if (storeTold) return; storeTold = true;
@@ -354,13 +364,14 @@ function saveLib(out){
   if (!big && lsKeep(KEY, out)) {
     inFile = false; storeTold = false;
     nat("saveMirror", out, allowEmpty);   // plain file copy outside the WebView storage
-    return;
+    return true;
   }
   // The file copy takes over. The old copy here only makes way once the file is known to be written.
   const ok = inFile ? nat("saveMirror", out, allowEmpty) : nat("saveMirrorNow", out);
-  if (ok !== true) { if (!(big && lsKeep(KEY, out))) storeWarn(); return; }
+  if (ok !== true) { if (big && lsKeep(KEY, out)) return true; storeWarn(); return false; }
   if (!inFile) ["kd1b", KEY].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
   inFile = lsSet(KEY, JSON.stringify({ inFile: 1, v: 1, settings: db.settings }));
+  return true;
 }
 function flush(){
   clearTimeout(saveT);
@@ -370,9 +381,11 @@ function flush(){
     else { const prev = rawGet(KEY); if (prev && prev.length < 1500000) { try { const p = JSON.parse(prev); if (p && Array.isArray(p.links) && p.links.length) lsSet(BAK, prev); } catch (e) {} } }
   } else allowEmpty = false;
   if (window.syStamp) syStamp();
-  if (privOpen) privWrite(db.links.filter(isPrivLink));
+  const locked = privOpen ? lsGet(PKEY, "") : "";
+  if (privOpen && !privWrite(db.links.filter(isPrivLink))) privBack();
   const out = JSON.stringify(Object.assign({}, db, { links: db.links.filter(l => !isPrivLink(l)), folders: db.folders.filter(f => f.id !== PRIV) }));
-  saveLib(out);
+  // the library wasn't saved, so a link just taken out of the private folder is only safe in there
+  if (!saveLib(out) && locked) { if (lsSet(PKEY, locked)) privCopy(locked); }
   pushHues();
   if (window.syncDirty) syncDirty();
 }
@@ -404,6 +417,8 @@ window.addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 const byId = id => db.links.find(l => l.id === id);
 const folderById = id => db.folders.find(f => f.id === id);
+// a folder's name inside a sentence
+const placeName = id => id === PRIV ? "the Private folder" : folderName(id);
 const folderName = id => { const f = folderById(id); return f ? f.name : ""; };
 function childrenOf(pid){ const l = db.folders.filter(f => (f.parent || null) === (pid || null)); return db.settings.folderMine ? l : l.sort((a, b) => (a.id === PRIV) - (b.id === PRIV) || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true })); }
 function folderTree(){ const out = []; (function walk(pid, depth){ childrenOf(pid).forEach(f => { out.push({ f, depth }); walk(f.id, depth + 1); }); })(null, 0); return out; }
@@ -424,7 +439,8 @@ function canonTag(t){
 // for searching: lower case with the accents taken off, so "cafe" finds "Café"
 const fold = s => { s = String(s).toLowerCase(); return /[^\x00-\x7f]/.test(s) ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s; };
 const hasTag = (l, t) => l.tags.some(x => x.toLowerCase() === String(t).toLowerCase());
-function findByUrl(url){ const k = normKey(url); return db.links.find(l => normKey(l.url) === k); }
+// Only the library. What is in the Private folder is never given away here, so the answer is the same whether it is open or locked.
+function findByUrl(url){ const k = normKey(url); return db.links.find(l => !isPrivLink(l) && normKey(l.url) === k); }
 
 // Undo for bigger changes: keeps the data from before and puts it back.
 // Deleted links wait in the trash (the last 1,000) until they are restored or deleted for good. The private folder's links never go there.
@@ -519,6 +535,11 @@ function openExternal(url){
   if (NATIVE) { nat("openExternal", url, !!db.settings.chooser); return; }
   window.open(url, "_blank", "noopener");
 }
+// Links from the Private folder open in private tabs, so they leave no history
+function openPrivTabs(urls){
+  if (NATIVE && typeof Android.openPrivateMany === "function") { nat("openPrivateMany", JSON.stringify(urls)); return; }
+  urls.slice(0, 8).forEach(u => openInternal(u));
+}
 function openInternal(url, title){
   if (NATIVE) { nat("openInternal", url, title || ""); return; }
   window.open(url, "_blank", "noopener");
@@ -584,7 +605,7 @@ async function saveTextFile(name, mime, text){
 function toast(msg, o){
   o = o || {};
   const box = $("toasts"), t = document.createElement("div");
-  t.className = "toast";
+  t.className = "toast"; if (o.secret) t.dataset.priv = "1";   // names a private link, so it goes when the folder locks
   t.innerHTML = "<span>" + esc(msg) + "</span>" + (o.action ? "<button>" + esc(o.action) + "</button>" : "");
   const kill = () => { if (t.parentNode) t.remove(); };
   if (o.action) t.querySelector("button").onclick = () => { kill(); try { o.fn(); } catch (e) {} };

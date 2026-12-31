@@ -1088,8 +1088,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         select(t)
     }
 
-    fun openMany(urls: List<String>) {
-        if (priv) switchMode(false)
+    /** privately: links from the Private folder, which open in private tabs. */
+    fun openMany(urls: List<String>, privately: Boolean = false) {
+        if (privately) {
+            if (!privateSupported()) { act.toast("Private tabs need a newer Android System WebView. Hold the link to open it in a normal tab."); return }
+            if (!priv) enterPrivate(false)
+        } else if (priv) switchMode(false)
         var firstNew: Tab? = null
         var firstOpen: Tab? = null
         for (u in urls) {
@@ -1099,6 +1103,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             val t = addTab(u, false)
             if (firstNew == null) firstNew = t
         }
+        if (firstNew == null && firstOpen == null) { act.toast("Too many tabs open. Close a few first."); if (tabs.isEmpty()) return }
         show()
         // the first of the new tabs is picked, so the ones after it fill out to its right without pushing it along
         (firstNew ?: firstOpen)?.let { sel ->
@@ -2044,11 +2049,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         act.requireUnlock({ enterPrivate(); newTab() })
     }
 
-    private fun enterPrivate() {
+    private fun enterPrivate(blank: Boolean = true) {
         if (priv) return
         if (privateTabs.isEmpty()) wipePrivateProfile(0)
         switchMode(true)
-        if (tabs.isEmpty()) newTab()
+        if (blank && tabs.isEmpty()) newTab()
         // the lock was just passed, so the private folder's pins can go to the new tab page, if the setting is on
         act.js("try{__privStart()}catch(e){}")
     }

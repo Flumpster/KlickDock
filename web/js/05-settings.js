@@ -178,7 +178,7 @@ function settingsDialog(start){
       if (await setPhoneUnlock(on)) return;
       const t = m.body.querySelector("#sPhone"); t.classList.toggle("on", !on); t.setAttribute("aria-checked", String(!on));
     });
-    bindToggle(m.body, "sPriv", on => { s.showPriv = on; if (!on) lockPriv(); persist(); render(); });
+    bindToggle(m.body, "sPriv", on => { s.showPriv = on; if (!on) { lockPriv(); nat("privForget"); } persist(); render(); });
     bindToggle(m.body, "sFull", on => { s[fullKey()] = on; persist(); nat("setLibFull", on); });
     bindSeg(m.body, "sTabs", v => nat("setTabsSide", v === "side"));
     m.body.querySelector("#sEngine").onchange = e => { s.engine = e.target.value; persist(); pushEngine(); const ic = m.body.querySelector("#sEngineIc"); ic.innerHTML = engIcon(s.engine); };

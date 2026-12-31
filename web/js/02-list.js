@@ -281,7 +281,7 @@ function renderSide(){
   const privHtml = () => {
     // while folders are being moved the Private folder does nothing when tapped, it just sits there greyed with a pin to show it is fixed
     if (folderReordering) return '<button class="side-item fixedrow" disabled data-id="' + PRIV + '">' + IC.lock + '<span class="nm">Private folder</span><span class="ct">' + (privOpen ? db.links.filter(isPrivLink).length : "Locked") + '</span><span class="fixed">' + IC.pin + '</span></button>';
-    if (privOpen) return sideItem("folder", PRIV, IC.lock, "Private folder", db.links.filter(isPrivLink).length).replace('<span class="ct">', '<span class="plock" data-act="lockPrivate" role="button" aria-label="Lock the private folder">' + IC.lock + '</span><span class="ct">');
+    if (privOpen) return sideItem("folder", PRIV, IC.unlock, "Private folder", db.links.filter(isPrivLink).length).replace('<span class="ct">', '<span class="pvf-lock" data-act="lockPrivate" role="button" aria-label="Lock the private folder">' + IC.lock + '</span><span class="ct">');
     return '<button class="side-item" data-act="openPrivate">' + IC.lock + '<span class="nm">Private folder</span><span class="ct">Locked</span></button>';
   };
   if (!tree.length && !showP) h += '<div class="muted" style="padding:2px 12px 6px;font-size:13.5px">No folders yet</div>';
@@ -479,7 +479,7 @@ function flagsHtml(l){
 function foldHtml(l){
   if (!l.folder) return "";
   const n = (l.xf || []).length;
-  return '<span class="dot"></span><span class="fold">' + IC.folder + '<span class="fnm">' + mark(folderName(l.folder)) + '</span></span>' + (n ? '<span class="foldx" role="button" tabindex="0" data-fx="' + esc(l.id) + '" aria-label="' + n + ' more folders">+' + n + '</span>' : "");
+  return '<span class="dot"></span><span class="fold">' + (isPrivLink(l) ? IC.lock : IC.folder) + '<span class="fnm">' + mark(folderName(l.folder)) + '</span></span>' + (n ? '<span class="foldx" role="button" tabindex="0" data-fx="' + esc(l.id) + '" aria-label="' + n + ' more folders">+' + n + '</span>' : "");
 }
 function cardHtml(l, i){
   const d = domain(l.url), h = linkHue(l);
@@ -708,7 +708,7 @@ function renderMain(){
   const away = selecting ? awayN(list) : 0;
   // both halves of the reading list keep the same buttons, so nothing moves when going from one to the other
   const later = view.t === "later" && !query ? db.links.filter(l => l.later && !isPrivLink(l)) : null, many = later ? later.length : list.length, off = n => reordering || list.length < n ? " disabled" : "";
-  let h = '<div class="head"><div' + (own ? ' class="fdx-own"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query.trim()) + '”' : plural(many, "link") + (up ? " · in " + esc(up.name) : "")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
+  let h = '<div class="head"><div' + (own || inPriv() && !query ? ' class="fdx-own' + (own ? "" : " pvf-own") + '"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : inPriv() && !query ? '<span>' + esc(viewTitle()) + '</span><button class="pvf-lock" data-act="lockPrivate" aria-label="Lock the private folder">Lock</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query.trim()) + '”' : plural(many, "link") + (up ? " · in " + esc(up.name) : "")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
   if (query || view.t === "recent" || list.length < 2) reordering = false;
   if (many > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder"' + (list.length < 2 ? ' disabled' : '') + '>' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
   if (many) h += '<button class="btn openall" data-act="select"' + off(1) + '>' + IC.select + 'Select</button>';
@@ -720,6 +720,8 @@ function renderMain(){
   h += (query ? searchBar() : later && many ? laterBar(later) : "") + '<div id="clipHost"></div>';
   if (!total && !query && !list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button>' + (SHOW_NAT && window.syncDialog && !syOn() ? '<button class="btn" data-act="gsRestore">' + IC.refresh + 'Restore from Google Drive</button>' : '') + '</div></div>';
+  } else if (!list.length && inPriv() && !query) {
+    h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing private yet</h2><p>Links in here are encrypted and open in private tabs. They stay out of All links, search and the tags.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button></div></div>';
   } else if (!list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : later && many ? view.id === "read" ? "Nothing read yet" : "All read" : view.t === "dead" ? "No dead links" : view.t === "moved" ? "No changed addresses" : "Nothing here yet") + '</h2><p>' +
       (query ? "Try fewer words, or a tag, a folder or part of the address." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? !many ? "Add links to your reading list from the ⋯ menu on any link." : view.id === "read" ? "Links move here when you open them." : "Everything on your reading list has been opened." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : view.t === "tag" ? "No link has this tag now." : "Links you add or move here will show up in this list.") + '</p>' + (query ? noneActs() : "") + '</div>';
@@ -919,27 +921,29 @@ function selReading(L){
 }
 
 // ---- opening ----
-function chooseOpenHow(n){
+function chooseOpenHow(n, priv){
   return new Promise(res => {
-    menuSheet("Open " + plural(n, "link"), [
-      { icon: IC.tabs, label: "In KlickDock, one tab each", fn: () => res("internal") },
+    const m = menuSheet("Open " + plural(n, "link"), [
+      { icon: IC.tabs, label: priv ? "In private tabs, one each" : "In KlickDock, one tab each", fn: () => res("internal") },
       { icon: IC.ext, label: "In external browser", fn: () => res("external") }
     ]);
+    if (priv) m.shows = () => true;
   });
 }
 // gives back the ones it opened, or nothing when it was cancelled
 async function openMany(L, ticked){
   if (!L.length) return;
   const m = db.settings.openMode;
-  const how = m === "external" || m === "internal" ? m : await chooseOpenHow(L.length);
-  if (!how) return;
+  const how = m === "external" || m === "internal" ? m : await chooseOpenHow(L.length, L.every(isPrivLink));
+  if (!how || !L.every(l => byId(l.id))) return;   // the Private folder locked while it was asking
   const cap = how === "external" ? 10 : 40, over = L.length > cap;
   if (how === "external" ? L.length > 3 : L.length > 12) {
-    const ok = await confirmBox("Open " + (over ? "the first " + cap : "all " + L.length) + " links?", (how === "external" ? "Each one opens in your external browser." : "They open as tabs in the built-in browser.") + (over ? ticked ? " The rest stay selected, for another go." : " The rest are left out. Open them in another go." : ""), "Open", false);
+    const ok = await confirmBox("Open " + (over ? "the first " + cap : "all " + L.length) + " links?", (how === "external" ? "Each one opens in your external browser." : L.every(isPrivLink) ? "They open as private tabs in the built-in browser." : "They open as tabs in the built-in browser.") + (over ? ticked ? " The rest stay selected, for another go." : " The rest are left out. Open them in another go." : ""), "Open", false);
     if (!ok) return;
   }
   const part = L.slice(0, cap);
-  if (NATIVE) nat(how === "external" ? "openExternalMany" : "openInternalMany", JSON.stringify(part.map(l => ({ url: l.url, title: l.title }))));
+  if (how !== "external" && part.every(isPrivLink)) openPrivTabs(part.map(l => l.url));
+  else if (NATIVE) nat(how === "external" ? "openExternalMany" : "openInternalMany", JSON.stringify(part.map(l => ({ url: l.url, title: l.title }))));
   else part.slice(0, 8).forEach(l => window.open(l.url, "_blank", "noopener"));
   part.forEach(markOpened); persist();
   return part;
@@ -950,12 +954,15 @@ function openLink(l, how){
   how = how || effectiveMode(l);
   if (how === "ask") { openAsk(l); return; }
   markOpened(l); persist(1500);   // only a counter, so the page being opened goes first
-  if (how === "external") openExternal(l.url); else openInternal(l.url, l.title);
+  if (how === "external") openExternal(l.url); else if (isPrivLink(l) && how !== "normal") openPrivTabs([l.url]); else openInternal(l.url, l.title);
   setTimeout(render, 250);
 }
+// A private link opens in a private tab. The normal tab is there for sites that need you signed in
+const openRows = l => isPrivLink(l) ? [{ icon: IC.lock, label: "Open in a private tab", fn: () => openLink(l, "internal") }, { icon: IC.tabs, label: "Open in a normal tab", fn: () => openLink(l, "normal") }]
+  : [{ icon: IC.tabs, label: "Open in KlickDock", fn: () => openLink(l, "internal") }];
 function openAsk(l){
   const m = menuSheet(l.title || domain(l.url), [
-    { icon: IC.tabs, label: "Open in KlickDock", fn: () => openLink(l, "internal") },
+    ...openRows(l),
     { icon: IC.ext, label: "Open in external browser", fn: () => openLink(l, "external") }
   ], l.url);
   if (isPrivLink(l)) m.shows = () => true;
@@ -964,7 +971,7 @@ function openAsk(l){
 const askPrivDel = async l => await confirmBox("Delete this private link?", "Private links don’t go to Trash. You can undo right after.", "Delete", true) && !!byId(l.id);
 function linkMenu(l, btn){
   const m = menuSheet(l.title || domain(l.url), [
-    { icon: IC.tabs, label: "Open in KlickDock", fn: () => openLink(l, "internal") },
+    ...openRows(l),
     { icon: IC.ext, label: "Open in external browser", fn: () => openLink(l, "external") },
     "-",
     { icon: IC.edit, label: "Edit", fn: () => openEditor(l) },
@@ -1008,17 +1015,18 @@ function litWhile(m, held){
 
 // ---- the clipboard offer ----
 let clipSeen = lsGet("kd.clipSeen", "");
+const inPrivate = u => { const k = normKey(u); return privateLinksNow().some(l => normKey(l.url) === k); };
 function checkClipboard(){
   if (!NATIVE || !db.settings.clip || typeof Android.clipboard !== "function") return;
   let t = ""; try { t = String(Android.clipboard() || "").trim(); } catch (e) {}
   if (!/^https?:\/\/\S+$/i.test(t) || t === clipSeen) return;
-  const u = cleanUrl(t); if (!u || findByUrl(u)) return;
+  const u = cleanUrl(t); if (!u || findByUrl(u) || inPrivate(u)) return;   // one that is in the Private folder is not named on this page
   clipOffer = u; renderClip();
 }
 let clipOffer = "";
 function renderClip(){
   const host = $("clipHost"); if (!host) return;
-  if (!clipOffer || findByUrl(clipOffer)) { host.innerHTML = ""; return; }
+  if (!clipOffer || findByUrl(clipOffer) || inPriv()) { host.innerHTML = ""; return; }
   host.innerHTML = '<div class="banner">' + IC.clip + '<div class="bt"><b>' + esc(domain(clipOffer)) + '</b><span class="muted">' + (view.t === "later" ? "Link on your clipboard. Read it later?" : "Link on your clipboard. Save it?") + '</span></div><button class="btn sm pri" data-act="clipSave">Save</button><button class="icon-btn" data-act="clipNo" aria-label="Dismiss" style="width:36px;height:36px">' + IC.x + '</button></div>';
 }
 function clipDismiss(){ clipSeen = clipOffer; lsSet("kd.clipSeen", clipSeen); clipOffer = ""; renderClip(); }
@@ -1087,7 +1095,7 @@ function bindList(){
     const ft = e.target.closest('[data-act="foldTog"]');
     if (ft) { toggleShut(ft.parentElement.dataset.id); renderSide(); return; }
     const pl = e.target.closest('[data-act="lockPrivate"]');
-    if (pl) { lockPriv(); nat("privForget"); closeDrawer && closeDrawer(); return; }
+    if (pl) { lockNow(); return; }
     const po = e.target.closest('[data-act="openPrivate"]');
     if (po) { openPrivate(); return; }
     const v = e.target.closest("[data-view]");
@@ -1656,7 +1664,7 @@ function initReorder(){
         let want = under && under.closest('#side [data-view="folder"], #side [data-view="inbox"], #side [data-act="openPrivate"], .ftray-i');
         const toPriv = !!want && (want.dataset.id === PRIV || want.dataset.act === "openPrivate");
         const there = !!want && (toPriv ? isPrivLink(l0) : want.dataset.view === "folder" ? fids(l0).includes(want.dataset.id) : !l0.folder);   // it is in that one already
-        if (want !== dropEl) { if (dropEl) dropEl.classList.remove("dropin", "nodrop"); dropEl = want; if (dropEl) dropEl.classList.add(there || toPriv && !privOpen ? "nodrop" : "dropin"); chip.classList.toggle("tofolder", !!dropEl); }
+        if (want !== dropEl) { if (dropEl) dropEl.classList.remove("dropin", "nodrop"); dropEl = want; if (dropEl) dropEl.classList.add(there || toPriv && !privOpen && !privReady() ? "nodrop" : "dropin"); chip.classList.toggle("tofolder", !!dropEl); }
         if (dropEl) {}
         else if (cont && cont !== box) moveTo(cont, t && t.parentElement === cont ? t : null);
         else if (t && t !== el && t.parentElement === box && restsAt(t, x, py)) reorder(t);
@@ -1678,11 +1686,11 @@ function initReorder(){
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
       cancelAnimationFrame(raf); c.style.scrollBehavior = ""; c.style.overflowAnchor = ""; $("side").style.scrollBehavior = "";
       try { c.releasePointerCapture(e.pointerId); } catch (x) {}
-      // a folder it is in already, or the private folder while that is locked: nothing is changed, the order neither
+      // a folder it is in already, or the private folder before it has a password: nothing is changed, the order neither
       if (dropEl && dropEl.classList.contains("nodrop")) {
         const p = dropEl.dataset.id === PRIV || dropEl.dataset.act === "openPrivate";
         dropEl.classList.remove("nodrop"); chip.remove(); if (tray) tray.remove();
-        render(); toast(p && !privOpen ? "Unlock the Private folder first" : p ? "Already in the Private folder" : dropEl.dataset.view === "inbox" ? "Already in no folder" : "Already in " + folderName(dropEl.dataset.id));
+        render(); toast(p && !privOpen ? "Open the Private folder once first, to make its password" : p ? "Already in the Private folder" : dropEl.dataset.view === "inbox" ? "Already in no folder" : "Already in " + folderName(dropEl.dataset.id));
         return;
       }
       // dropped on a folder: the link is only being filed, so it keeps the pin it had even if the finger crossed the other section on the way
@@ -1705,7 +1713,8 @@ function initReorder(){
         setTimeout(() => chip.remove(), 230);
         el.classList.remove("slot");
         // a link that is in no folder yet is simply filed. One that is already in folders asks whether to move it or add the folder.
-        if (!fid || !l0.folder || fid === PRIV || isPrivLink(l0)) withUndo(fid ? "Moved to " + folderName(fid) : "Moved to No folder", () => { setFolders(l0, [fid]); });
+        if (fid === PRIV && !privOpen) { render(); privLetIn().then(ok => { const l = ok && byId(l0.id); if (l) withUndo("Moved to the Private folder", () => setFolders(l, [PRIV])); }); }
+        else if (!fid || !l0.folder || fid === PRIV || isPrivLink(l0)) withUndo(fid ? "Moved to " + placeName(fid) : "Moved to No folder", () => { setFolders(l0, [fid]); });
         else { render(); dropChoice(l0, fid); }   // drawn again first, or a cancelled drop leaves the card where it was carried past
         return;
       }
@@ -1726,6 +1735,7 @@ function initReorder(){
 }
 function listAct(a){
   if (a === "searchAll" || a === "searchHere") { if (view.t === "trash") clearSel(); searchHere = a === "searchHere"; shown = 120; toTop(); render(); return; }
+  if (a === "lockPrivate") { lockNow(); return; }
   if (a === "searchWeb") { const e = ENGINES[db.settings.engine] || ENGINES.ddg, q = query.trim(); openInternal(e[1].replace("%s", () => encodeURIComponent(q)), q); return; }
   if (a === "searchSave") { openEditor(null, { url: cleanUrl(query.trim()) }); return; }
   if (a === "gsRestore") return syncDialog();

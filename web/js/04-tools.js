@@ -461,7 +461,7 @@ async function runImport(text, name, m){
   const oldShield = inc.shield && data.shield ? shieldNow() : null;
   const shut = withPriv && !privOpen;
   if (withPriv) {
-    unlockPriv();
+    unlockPriv(true);
     if (privBad && window.syForgetPriv) syForgetPriv();
     privBad = false;   // restoring from a backup replaces whatever this phone couldn't read
   }

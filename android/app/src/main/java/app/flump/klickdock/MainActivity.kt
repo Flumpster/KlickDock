@@ -1000,7 +1000,8 @@ class MainActivity : Activity() {
                 web.evaluateJavascript("(function(){try{return KD.savePrivate(" + JSONObject.quote(url) + "," + JSONObject.quote(title) + ")}catch(e){return 'bad'}})()") { r ->
                     when (r?.trim('"')) {
                         "added" -> toast("Saved to your private folder")
-                        "exists" -> toast("Already in KlickDock")
+                        "exists" -> toast("Already in your private folder")
+                        "stuck" -> toast("Your private folder can’t be read. Open it in KlickDock to put that right.")
                         else -> toast("Couldn’t save that link")
                     }
                 }
@@ -1354,6 +1355,20 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) { }
             if (list.isNotEmpty()) runOnUiThread { browser.openMany(list) }
+        }
+
+        /** Links from the Private folder. It is open, so the lock has been passed and isn't asked for again. */
+        @JavascriptInterface
+        fun openPrivateMany(json: String) {
+            val list = ArrayList<String>()
+            try {
+                val arr = JSONArray(json)
+                for (i in 0 until minOf(arr.length(), 40)) {
+                    val u = arr.getString(i)
+                    if (u.startsWith("http://") || u.startsWith("https://")) list.add(u)
+                }
+            } catch (e: Exception) { }
+            if (list.isNotEmpty()) runOnUiThread { browser.openMany(list, true) }
         }
 
         @JavascriptInterface

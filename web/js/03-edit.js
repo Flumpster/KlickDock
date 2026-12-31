@@ -21,7 +21,7 @@ async function enrich(l, force, added, quiet){
 function noteTwin(l, final){
   if (!/^https?:/i.test(final || "") || normKey(final) === normKey(l.url)) return;
   const twin = sameAs(l, final); if (!twin) return;
-  toast("Same page as “" + (twin.title || domain(twin.url)) + "”", { action: "Merge", ms: 10000, fn: () => { const x = byId(l.id); if (x) moveLink(x, final); } });
+  toast("Same page as “" + (twin.title || domain(twin.url)) + "”", { action: "Merge", ms: 10000, secret: isPrivLink(l), fn: () => { const x = byId(l.id); if (x) moveLink(x, final); } });
 }
 function quickSave(url, title, folder, later){
   const u = cleanUrl(url); if (!u) { toast("That isn’t a web address"); return null; }
@@ -46,7 +46,7 @@ window.KD = {
   deleteLink(id){ const l = byId(id); if (l) { trashLinks([l]); db.links = db.links.filter(x => x.id !== id); persist(); render(); } },
   saveFromBrowser(url, title, later){
     const had = findByUrl(url);
-    if (had) { if (later && !isPrivLink(had)) { if (had.later && !had.read) return "listed:" + had.id; rlSet(had, true); persist(); render(); return "later:" + had.id; } return "exists:" + had.id; }
+    if (had) { if (later) { if (had.later && !had.read) return "listed:" + had.id; rlSet(had, true); persist(); render(); return "later:" + had.id; } return "exists:" + had.id; }
     const l = quickSave(url, title, null, later); return l ? (later ? "later:" : "added:") + l.id : "bad";
   },
   isSaved(url){ return !!findByUrl(url); },
@@ -69,10 +69,12 @@ window.KD = {
       const l = newLink(u, { title: title || "", folder: PRIV }); db.links.unshift(l); persist(); render(); enrich(l, false, true); return "added";
     }
     const arr = loadPriv();
-    if (privBad) return "bad";
+    if (privBad) return "stuck";
     if (arr.some(l => normKey(l.url) === k)) return "exists";
     arr.unshift(newLink(u, { title: title || "", folder: PRIV }));
     if (!privWrite(arr)) return "bad";
+    if (clipOffer && normKey(clipOffer) === k) { clipOffer = ""; renderClip(); }
+    if (window.syncDirty) syncDirty();
     return "added";
   }
 };
@@ -128,8 +130,8 @@ function openEditor(link, pre){
   const del = m.foot.querySelector(".e-del"); if (del) del.setAttribute("aria-label", "Delete link");
   const q = s => m.body.querySelector(s);
   const urlIn = q("#eUrl"), titleIn = q("#eTitle"), chips = q("#eChips"), tagIn = q("#eTag"), line = q("#eLine");
-  let openIn = d.openIn, ready = false;
-  const hint = () => { q("#eOpenHint").textContent = openIn === "default" ? "Uses your setting: " + ({ internal: "KlickDock’s browser", external: "the external browser", ask: "ask each time" }[db.settings.openMode]) : ({ internal: "Always opens in KlickDock’s browser", external: "Always opens in the external browser", ask: "Asks each time you open it" }[openIn]); };
+  let openIn = d.openIn, ready = false, fsel = null;
+  const hint = () => { const own = fsel && fsel.has(PRIV) ? "a private tab" : "KlickDock’s browser"; q("#eOpenHint").textContent = openIn === "default" ? "Uses your setting: " + ({ internal: own, external: "the external browser", ask: "ask each time" }[db.settings.openMode]) : ({ internal: "Always opens in " + own, external: "Always opens in the external browser", ask: "Asks each time you open it" }[openIn]); };
   hint();
   const picPrev = q("#ePicPrev"), picIn = q("#ePicIn");
   const paintHue = () => picPrev.style.setProperty("--h", d.hue != null ? d.hue : hue(domain(cleanUrl(urlIn.value) || d.url || "x")));
@@ -295,8 +297,8 @@ function openEditor(link, pre){
   tagIn.addEventListener("blur", () => { sugs.hidden = true; });
   tagIn.addEventListener("change", takeTags);
   tagIn.addEventListener("blur", takeTags);
-  const fsel = new Set(fids(d)); // a private link can't go on the reading list, so that switch is put away
-  bindFSummary(q("#eFolders"), fsel, () => { const t = q("#eLater"); if (t) (t.closest(".sw") || t).style.display = fsel.has(PRIV) ? "none" : ""; if (ready) drawLine(); });
+  fsel = new Set(fids(d)); // a private link can't go on the reading list, so that switch is put away
+  bindFSummary(q("#eFolders"), fsel, () => { const t = q("#eLater"); if (t) (t.closest(".sw") || t).style.display = fsel.has(PRIV) ? "none" : ""; hint(); if (ready) drawLine(); });
   bindToggle(m.body, "ePin", on => { d.pin = on; });
   bindToggle(m.body, "eLater", on => { d.later = on; });
   m.body.addEventListener("click", async e => {
@@ -411,7 +413,7 @@ function openEditor(link, pre){
       const l = newLink(u, fields);
       if (p) Object.assign(l, { img: noPg ? "" : p.img, icon: p.icon, desc: p.desc });
       if (d.later && fid !== PRIV) rlSet(l, true);
-      db.settings.lastFolder = fid;
+      if (fid !== PRIV) db.settings.lastFolder = fid;   // the next shared link never starts in the Private folder by itself
       db.links.unshift(l); persist(); render(); toast("Link added");
       if (!p) enrich(l, false, true);
     }
@@ -424,13 +426,16 @@ function openEditor(link, pre){
 // A list of folders with tick boxes. A link can be in several at once. The Private folder (when it is open) can't be mixed with the others.
 const folderRows = (sel, k) => folderTree().filter(({ f }) => !k || fold(f.id === PRIV ? "Private folder" : folderPath(f.id)).includes(k)).map(({ f, depth }) =>
   '<button type="button" class="fck' + (sel.has(f.id) ? " on" : "") + '" data-f="' + esc(f.id) + '" role="checkbox" aria-checked="' + sel.has(f.id) + '" style="padding-left:' + (k ? 10 : folderPad(depth)) + 'px"><i>' + IC.check + '</i>' + (f.id === PRIV ? IC.lock : IC.folder) + '<span class="nm">' + esc(f.id === PRIV ? "Private folder" : f.name) + (k && f.parent ? '<small>in ' + esc(folderPath(f.parent)) + '</small>' : "") + '</span>' + (sel.size > 1 && [...sel][0] === f.id ? "<em>Main</em>" : "") + '</button>').join("");
+// The Private folder while it is locked: tapping it asks to unlock, then picks it.
+const lockedRow = (k, one) => !privReady() || k && !fold("Private folder").includes(k) ? "" : '<button type="button" class="fck' + (one ? " slx-one" : "") + '" data-unlock="1" style="padding-left:10px"><i></i>' + IC.lock + '<span class="nm">Private folder</span><em>Locked</em></button>';
 function bindFChecks(root, sel, made, changed){
   root.innerHTML = (db.folders.length > 8 ? '<div class="fdx-bar"><input class="field" type="search" placeholder="Search folders" aria-label="Search folders" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div>' : "") +
     '<div class="fchecks fdx-list"></div><button type="button" class="fck new" data-new="1"><i>+</i><span class="nm">New folder…</span></button>';
   const list = root.querySelector(".fchecks"), find = root.querySelector("input");
   const draw = () => {
     const top = list.scrollTop;
-    list.innerHTML = folderRows(sel, find ? fold(find.value).trim() : "") || '<p class="muted fdx-none">' + (db.folders.length ? "No folders found" : "No folders yet") + '</p>';
+    const k = find ? fold(find.value).trim() : "";
+    list.innerHTML = folderRows(sel, k) + lockedRow(k) || '<p class="muted fdx-none">' + (db.folders.length ? "No folders found" : "No folders yet") + '</p>';
     list.scrollTop = top;
     if (changed) changed();
   };
@@ -447,7 +452,8 @@ function bindFChecks(root, sel, made, changed){
       const row = list.querySelector('[data-f="' + f.id + '"]'); if (row) row.scrollIntoView({ block: "nearest" });
       return;
     }
-    const id = b.dataset.f;
+    if (b.dataset.unlock && !(await privLetIn() && root.isConnected)) return;
+    const id = b.dataset.unlock ? PRIV : b.dataset.f;
     if (sel.has(id)) sel.delete(id);
     else { if (id === PRIV) sel.clear(); else sel.delete(PRIV); sel.add(id); }
     draw();
@@ -508,7 +514,7 @@ function moveDialog(L){
     q(".slx-say").textContent = (add ? "Keeps " : "Takes ") + (n === 1 ? "it" : "them") + (add ? " in the old folders too." : " out of the old folders.");
     const name = f => f.id === PRIV ? "Private folder" : f.name, path = f => f.id === PRIV ? "Private folder" : folderPath(f.id);
     list.innerHTML = (!k ? row(NONE, IC.inbox, "No folder", 10) : "") +
-      folderTree().filter(({ f }) => (!add || f.id !== PRIV) && (!k || fold(path(f)).includes(k))).map(({ f, depth }) => row(f.id, f.id === PRIV ? IC.lock : IC.folder, name(f), k ? 10 : folderPad(depth), k && f.parent ? folderPath(f.parent) : "")).join("") ||
+      folderTree().filter(({ f }) => (!add || f.id !== PRIV) && (!k || fold(path(f)).includes(k))).map(({ f, depth }) => row(f.id, f.id === PRIV ? IC.lock : IC.folder, name(f), k ? 10 : folderPad(depth), k && f.parent ? folderPath(f.parent) : "")).join("") + (add ? "" : lockedRow(k, true)) ||
       '<p class="muted fdx-none">' + (k ? "No folders found" : "No folders yet") + '</p>';
     list.scrollTop = top;
     ok.querySelector("span").textContent = add ? "Add" : "Move";
@@ -520,7 +526,7 @@ function moveDialog(L){
     done = true;
     const ch = L.filter(l => db.links.includes(l) && (add ? ids.some(i => !fids(l).includes(i)) : fids(l).join() !== ids.join()));
     clearSel();
-    withUndo((add ? "Added " : "Moved ") + plural(ch.length, "link") + " to " + (!ids.length ? "No folder" : ids.length > 1 ? ids.length + " folders" : ids[0] === PRIV ? "the Private folder" : folderName(ids[0])), () => ch.forEach(l => setFolders(l, add ? fids(l).concat(ids) : ids)));
+    withUndo((add ? "Added " : "Moved ") + plural(ch.length, "link") + " to " + (!ids.length ? "No folder" : ids.length > 1 ? ids.length + " folders" : placeName(ids[0])), () => ch.forEach(l => setFolders(l, add ? fids(l).concat(ids) : ids)));
   }
   const pick = id => { if (!add) to = to === id ? "" : id; else if (also.has(id)) also.delete(id); else also.add(id); };
   m.body.addEventListener("click", async e => {
@@ -541,6 +547,7 @@ function moveDialog(L){
       const r = list.querySelector('[data-f="' + f.id + '"]'); if (r) r.scrollIntoView({ block: "nearest" });
       return;
     }
+    if (b.dataset.unlock) { if (!await privLetIn() || m.closed) return; to = PRIV; draw(); return; }
     pick(b.dataset.f); draw();
   });
   if (find) { find.addEventListener("input", () => { draw(); list.scrollTop = 0; }); find.addEventListener("keydown", e => { if (e.key === "Enter") find.blur(); }); }
@@ -622,28 +629,46 @@ async function folderAct(f, what){
 }
 
 // ---- private folder: unlock and lock ----
+// whether it can be offered as a place while it is locked: shown in the side menu, and with its password made
+const privReady = () => !privOpen && db.settings.showPriv !== false && (NATIVE || !!window.__DEMO) && vaultExists();
+let privAsk = null;   // a second tap waits for the same question
+function privLetIn(){
+  if (privOpen) return Promise.resolve(true);
+  return privAsk = privAsk || ask("unlock", [], () => ({ ok: true }), 300000).then(r => { privAsk = null; return !!(r && r.ok) && unlockPriv(); });
+}
 async function openPrivate(){
   if ((NATIVE || window.__DEMO) && !vaultExists()) {   // the first visit makes the password, and is let straight in
     setView("vault"); VAULT.forPriv = true;   // the same page as Passwords, which goes on to the folder once it is made
     return;
   }
-  const r = await ask("unlock", [], () => ({ ok: true }), 300000);
-  if (!r || !r.ok) return;
-  unlockPriv();
-  setView("folder", PRIV);
+  if (await privLetIn()) setView("folder", PRIV);
 }
-function unlockPriv(){
-  if (!privOpen) {
-    privOpen = true; guardRecents();
-    if (window.syStamp) setTimeout(syStamp);
-    if (!folderById(PRIV)) db.folders.push({ id: PRIV, name: "Private", parent: null });
-    const have = new Set(db.links.map(l => l.id));
-    loadPriv().forEach(l => { if (!have.has(l.id)) db.links.push(l); });
-    if (privBad) setTimeout(() => privBad && modal({ title: "Private folder can’t be opened here", body: '<p class="muted" style="margin:6px 0 8px">The private links were locked by another phone’s key, or before KlickDock was reinstalled, so this phone can’t read them. Nothing has been changed, and nothing you add here is saved yet. Restore an encrypted backup from Backup and restore to bring them back, or start a new empty private folder.</p>', actions: [{ label: "Start new", fn: () => { privBad = false; lsSet(PKEY, ""); privCopy(""); if (window.syForgetPriv) syForgetPriv(); toast("New private folder started"); } }, { label: "OK", cls: "pri" }] }), 300);
-    db.links.filter(l => isPrivLink(l) && (!l.title || !l.icon)).slice(0, 30).forEach(l => enrich(l));
-    showParked();
-  }
+const privLooked = new Set();   // a page without a title or icon is asked once, not at every unlock
+// Gives back whether it is open. "anyway" is for a restore, which replaces what can't be read.
+function unlockPriv(anyway){
+  if (privOpen) return true;
+  const list = loadPriv();
+  if (privBad && !anyway) { privStuck(); return false; }
+  privOpen = true; guardRecents();
+  if (window.syStamp) setTimeout(syStamp);
+  if (!folderById(PRIV)) db.folders.push({ id: PRIV, name: "Private", parent: null });
+  const have = new Set(db.links.map(l => l.id));
+  list.forEach(l => { if (!have.has(l.id)) db.links.push(l); });
+  db.links.filter(l => isPrivLink(l) && (!l.title || !l.icon) && !privLooked.has(l.id)).slice(0, 30).forEach(l => { privLooked.add(l.id); enrich(l); });
+  showParked();
   render();
+  return true;
+}
+// Its links are there but can't be read. The folder stays shut and nothing is written over them until he has chosen.
+function privStuck(){
+  const sync = syOn();
+  const m = modal({ title: "Private folder can’t be read", icon: IC.lock, body: '<p class="muted" style="margin:6px 0 8px">Your private links are still here, but this device can’t unlock them. It happens when KlickDock was reinstalled or moved from another device. Nothing has been changed.</p><p class="muted" style="margin:6px 0 8px">Restore an encrypted backup to bring them back, or start with an empty folder.' + (sync ? " Drive sync then puts back the links it has." : "") + '</p>',
+    actions: [{ label: "Start empty", fn: async () => {
+      if (!(await confirmBox("Delete the unreadable links?", "The private links on this device are gone for good after this." + (sync ? " Drive sync puts back the ones it has." : ""), "Delete", true))) return false;
+      privBad = false; lsSet(PKEY, ""); privCopy(""); if (window.syForgetPriv) syForgetPriv();
+      m.close(); unlockPriv(); setView("folder", PRIV);
+    } }, { label: "Restore", fn: () => { m.close(); backupDialog(); } },
+    { label: "Try again", cls: "pri", fn: () => { loadPriv(); if (privBad) { toast("It still can’t be read"); return false; } m.close(); unlockPriv(); setView("folder", PRIV); } }] });
 }
 // Windows that show private links go away when the folder locks. An editor with unsaved typing waits, unseen, and comes back when it opens again.
 let parked = [];
@@ -668,14 +693,18 @@ function showParked(){
 function lockPriv(){
   if (!privOpen) return;
   flush();
+  const inside = inPriv() || view.t === "vault";
+  if (clipOffer && db.links.some(l => isPrivLink(l) && normKey(l.url) === normKey(clipOffer))) clipOffer = "";
   hidePrivate();
+  document.querySelectorAll("#toasts .toast[data-priv]").forEach(t => t.remove());
   db.links = db.links.filter(l => !isPrivLink(l));
   db.folders = db.folders.filter(f => f.id !== PRIV);
   privOpen = false; guardRecents();
-  if (view.t === "folder" && view.id === PRIV) view = { t: "all", id: "" };
-  clearSel && clearSel();
-  query = "";
-  render();
+  if (inPriv()) { view = { t: "all", id: "" }; reordering = false; searchHere = searchFrom = null; }
+  if (inside) { clearSel(); query = ""; }   // a search or ticks in the library have nothing to do with it and stay
+  render(); pushHues();
 }
+// the Lock buttons: the next way in asks again
+function lockNow(){ lockPriv(); nat("privForget"); closeDrawer(); }
 window.__lock = () => { lockPriv(); };
 window.KD.privateCount = () => (privOpen ? db.links.filter(isPrivLink) : loadPriv()).length;

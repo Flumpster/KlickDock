@@ -750,7 +750,7 @@ function bindSetup(c){
     toast("Vault created");
     await tieQuick();
     await vaultShowCode();
-    if (forPriv) { vaultLock(); unlockPriv(); setView("folder", PRIV); }   // he came for the Private folder, so he ends up in it
+    if (forPriv) { vaultLock(); if (unlockPriv()) setView("folder", PRIV); }   // he came for the Private folder, so he ends up in it
   };
 }
 // The phone's own lock is the everyday way in, the same as the Private folder. The master password stays underneath for a new phone,
