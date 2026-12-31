@@ -1,0 +1,109 @@
+1209:12-31 03:05:24.250  1146  1146 I Choreographer: Skipped 173 frames!  The application may be doing too much work on its main thread.
+1590:12-31 03:05:24.726  1466  1677 I Choreographer: Skipped 30 frames!  The application may be doing too much work on its main thread.
+2130:12-31 03:05:25.647  1466  1466 I Choreographer: Skipped 30 frames!  The application may be doing too much work on its main thread.
+4646:12-31 03:05:30.364  1146  1146 I Choreographer: Skipped 366 frames!  The application may be doing too much work on its main thread.
+5502:12-31 03:05:31.723  1146  1461 I HWUI    : Davey! duration=7454ms; Flags=0, FrameTimelineVsyncId=4534, IntendedVsync=51032925984, Vsync=57132925740, InputEventId=0, HandleInputStart=57142124728, AnimationStart=57142
+6184:12-31 03:05:32.759  1146  1146 I Choreographer: Skipped 142 frames!  The application may be doing too much work on its main thread.
+6198:12-31 03:05:32.802  1146  2073 I HWUI    : Davey! duration=2403ms; Flags=0, FrameTimelineVsyncId=6492, IntendedVsync=57149592406, Vsync=59516258978, InputEventId=0, HandleInputStart=59540759753, AnimationStart=59540
+6518:12-31 03:05:33.547  1146  1584 I HWUI    : Davey! duration=717ms; Flags=0, FrameTimelineVsyncId=7485, IntendedVsync=59549592310, Vsync=59766258968, InputEventId=0, HandleInputStart=59920300688, AnimationStart=599203
+12136:12-31 03:05:40.123  3416  3416 I Choreographer: Skipped 99 frames!  The application may be doing too much work on its main thread.
+12157:12-31 03:05:40.153  3416  3441 I HWUI    : Davey! duration=2335ms; Flags=0, FrameTimelineVsyncId=9188, IntendedVsync=64566258776, Vsync=64566258776, InputEventId=0, HandleInputStart=64566577008, AnimationStart=6456
+14098:12-31 03:05:44.081  1146  2462 I HWUI    : Davey! duration=715ms; Flags=0, FrameTimelineVsyncId=9660, IntendedVsync=69999591892, Vsync=70016258558, InputEventId=0, HandleInputStart=70026847644, AnimationStart=70026
+15122:12-31 03:05:46.983  3416  3416 I Choreographer: Skipped 374 frames!  The application may be doing too much work on its main thread.
+15127:12-31 03:05:46.995  3416  3448 I HWUI    : Davey! duration=6651ms; Flags=0, FrameTimelineVsyncId=9516, IntendedVsync=67099592008, Vsync=67482925326, InputEventId=0, HandleInputStart=67486629696, AnimationStart=6748
+15295:12-31 03:05:47.587  3416  3448 I HWUI    : Davey! duration=6653ms; Flags=0, FrameTimelineVsyncId=9614, IntendedVsync=67516258658, Vsync=73749591742, InputEventId=0, HandleInputStart=73760094785, AnimationStart=7376
+21904:12-31 03:06:01.193  3416  3660 I HWUI    : Davey! duration=6918ms; Flags=0, FrameTimelineVsyncId=11110, IntendedVsync=81016258118, Vsync=81249591442, InputEventId=0, HandleInputStart=81266006170, AnimationStart=812
+21921:12-31 03:06:01.276  3416  3416 I Choreographer: Skipped 404 frames!  The application may be doing too much work on its main thread.
+22037:12-31 03:06:01.782  3416  3551 I HWUI    : Davey! duration=7246ms; Flags=0, FrameTimelineVsyncId=11133, IntendedVsync=81299591440, Vsync=88032924504, InputEventId=0, HandleInputStart=88050344198, AnimationStart=880
+22182:12-31 03:06:02.069  3416  3416 I Choreographer: Skipped 34 frames!  The application may be doing too much work on its main thread.
+23397:12-31 03:06:05.270  3416  3416 I Choreographer: Skipped 185 frames!  The application may be doing too much work on its main thread.
+23400:12-31 03:06:05.292  3416  3551 I HWUI    : Davey! duration=3732ms; Flags=0, FrameTimelineVsyncId=11281, IntendedVsync=88266257828, Vsync=88832924472, InputEventId=0, HandleInputStart=88843412935, AnimationStart=888
+23734:12-31 03:06:07.019  3416  3551 I HWUI    : Davey! duration=4648ms; Flags=0, FrameTimelineVsyncId=11320, IntendedVsync=88949591134, Vsync=92032924344, InputEventId=0, HandleInputStart=92049825898, AnimationStart=920
+23810:12-31 03:06:07.165  3416  3416 I Choreographer: Skipped 112 frames!  The application may be doing too much work on its main thread.
+24707:12-31 03:06:09.546  3416  3551 I HWUI    : Davey! duration=4249ms; Flags=0, FrameTimelineVsyncId=11415, IntendedVsync=92066257676, Vsync=93932924268, InputEventId=0, HandleInputStart=93939579380, AnimationStart=939
+24711:12-31 03:06:09.607  3416  3551 I HWUI    : Davey! duration=4266ms; Flags=1, FrameTimelineVsyncId=11415, IntendedVsync=92066257676, Vsync=93932924268, InputEventId=0, HandleInputStart=93939579380, AnimationStart=939
+24790:12-31 03:06:09.654  3416  3416 I Choreographer: Skipped 147 frames!  The application may be doing too much work on its main thread.
+24926:12-31 03:06:09.996  3416  3441 I HWUI    : Davey! duration=2796ms; Flags=0, FrameTimelineVsyncId=11457, IntendedVsync=93966257600, Vsync=96416257502, InputEventId=0, HandleInputStart=96427970219, AnimationStart=964
+24927:12-31 03:06:09.997  3416  3441 I HWUI    : Davey! duration=2485ms; Flags=0, FrameTimelineVsyncId=11457, IntendedVsync=93966257600, Vsync=96416257502, InputEventId=0, HandleInputStart=96427970219, AnimationStart=964
+54997:12-31 03:06:31.930  3416  3416 I Choreographer: Skipped 30 frames!  The application may be doing too much work on its main thread.
+55165:12-31 03:06:32.791  3416  3416 I Choreographer: Skipped 49 frames!  The application may be doing too much work on its main thread.
+55418:12-31 03:06:32.837  3416  4252 I HWUI    : Davey! duration=1334ms; Flags=0, FrameTimelineVsyncId=17258, IntendedVsync=118199589964, Vsync=118682923278, InputEventId=0, HandleInputStart=118708107663, AnimationStart=
+58388:12-31 03:06:33.433  3416  4252 I HWUI    : Davey! duration=1454ms; Flags=0, FrameTimelineVsyncId=17290, IntendedVsync=118732923276, Vsync=119549589910, InputEventId=0, HandleInputStart=119565939580, AnimationStart=
+60955:12-31 03:06:35.716  3416  3416 I Choreographer: Skipped 59 frames!  The application may be doing too much work on its main thread.
+60956:12-31 03:06:35.723  3416  4252 I HWUI    : Davey! duration=1233ms; Flags=0, FrameTimelineVsyncId=17447, IntendedVsync=121249589842, Vsync=121466256500, InputEventId=0, HandleInputStart=121475894935, AnimationStart=
+60959:12-31 03:06:35.848  3416  4252 I HWUI    : Davey! duration=1059ms; Flags=0, FrameTimelineVsyncId=17470, IntendedVsync=121499589832, Vsync=122482923126, InputEventId=0, HandleInputStart=122491206933, AnimationStart=
+68205:12-31 03:06:39.023  3416  3416 I Choreographer: Skipped 35 frames!  The application may be doing too much work on its main thread.
+68207:12-31 03:06:39.033  3416  3440 I HWUI    : Davey! duration=916ms; Flags=0, FrameTimelineVsyncId=17995, IntendedVsync=124882923030, Vsync=125149589686, InputEventId=0, HandleInputStart=125151653848, AnimationStart=1
+68598:12-31 03:06:39.319  3416  3440 I HWUI    : Davey! duration=701ms; Flags=0, FrameTimelineVsyncId=18017, IntendedVsync=125199589684, Vsync=125782922994, InputEventId=0, HandleInputStart=125801443808, AnimationStart=1
+77987:12-31 03:06:48.559  3416  3660 I HWUI    : Davey! duration=752ms; Flags=0, FrameTimelineVsyncId=19622, IntendedVsync=134566255976, Vsync=134566255976, InputEventId=0, HandleInputStart=134579064427, AnimationStart=1
+77990:12-31 03:06:48.624  3416  3416 I Choreographer: Skipped 45 frames!  The application may be doing too much work on its main thread.
+78038:12-31 03:06:48.810  3416  3660 I HWUI    : Davey! duration=932ms; Flags=0, FrameTimelineVsyncId=19638, IntendedVsync=134632922640, Vsync=135382922610, InputEventId=0, HandleInputStart=135397908889, AnimationStart=1
+78751:12-31 03:06:55.718  3416  3416 I Choreographer: Skipped 31 frames!  The application may be doing too much work on its main thread.
+78962:12-31 03:06:57.236  3416  3416 I Choreographer: Skipped 47 frames!  The application may be doing too much work on its main thread.
+78963:12-31 03:06:57.243  3416  3440 I HWUI    : Davey! duration=837ms; Flags=0, FrameTimelineVsyncId=20727, IntendedVsync=143132922300, Vsync=143149588966, InputEventId=0, HandleInputStart=143150565389, AnimationStart=1
+79001:12-31 03:06:57.490  3416  3440 I HWUI    : Davey! duration=1024ms; Flags=0, FrameTimelineVsyncId=20743, IntendedVsync=143216255630, Vsync=143999588932, InputEventId=0, HandleInputStart=144010641370, AnimationStart=
+79173:12-31 03:06:59.385  3416  4252 I HWUI    : Davey! duration=824ms; Flags=0, FrameTimelineVsyncId=21039, IntendedVsync=145316255546, Vsync=145382922210, InputEventId=0, HandleInputStart=145395526682, AnimationStart=1
+79181:12-31 03:06:59.420  3416  3416 I Choreographer: Skipped 41 frames!  The application may be doing too much work on its main thread.
+79209:12-31 03:06:59.469  3416  4252 I HWUI    : Davey! duration=732ms; Flags=0, FrameTimelineVsyncId=21055, IntendedVsync=145499588872, Vsync=146182922178, InputEventId=0, HandleInputStart=146196531853, AnimationStart=1
+79761:12-31 03:07:06.704  3416  3551 I HWUI    : Davey! duration=1192ms; Flags=0, FrameTimelineVsyncId=22342, IntendedVsync=152266255268, Vsync=152266255268, InputEventId=0, HandleInputStart=152266656964, AnimationStart=
+79770:12-31 03:07:06.765  3416  3416 I Choreographer: Skipped 74 frames!  The application may be doing too much work on its main thread.
+79779:12-31 03:07:06.832  3416  3551 I HWUI    : Davey! duration=1272ms; Flags=0, FrameTimelineVsyncId=22358, IntendedVsync=152299588600, Vsync=153532921884, InputEventId=0, HandleInputStart=153539420198, AnimationStart=
+79958:12-31 03:07:11.752  3416  4252 I HWUI    : Davey! duration=1017ms; Flags=0, FrameTimelineVsyncId=23158, IntendedVsync=157482921726, Vsync=157482921726, InputEventId=0, HandleInputStart=157498500944, AnimationStart=
+79962:12-31 03:07:11.774  3416  3416 I Choreographer: Skipped 58 frames!  The application may be doing too much work on its main thread.
+79965:12-31 03:07:11.891  3416  4252 I HWUI    : Davey! duration=1066ms; Flags=0, FrameTimelineVsyncId=23174, IntendedVsync=157566255056, Vsync=158532921684, InputEventId=0, HandleInputStart=158547869017, AnimationStart=
+81263:12-31 03:07:29.296  3416  3416 I Choreographer: Skipped 36 frames!  The application may be doing too much work on its main thread.
+82844:12-31 03:07:49.484  3416  3448 I HWUI    : Davey! duration=969ms; Flags=0, FrameTimelineVsyncId=32530, IntendedVsync=195249592428, Vsync=195249592428, InputEventId=0, HandleInputStart=195254306895, AnimationStart=1
+82849:12-31 03:07:49.498  3416  3416 I Choreographer: Skipped 56 frames!  The application may be doing too much work on its main thread.
+82854:12-31 03:07:49.802  3416  3448 I HWUI    : Davey! duration=1115ms; Flags=0, FrameTimelineVsyncId=32553, IntendedVsync=195332925759, Vsync=196266258999, InputEventId=0, HandleInputStart=196277944983, AnimationStart=
+83003:12-31 03:07:51.763  3416  3416 I Choreographer: Skipped 32 frames!  The application may be doing too much work on its main thread.
+84026:12-31 03:08:03.675  3416  3416 I Choreographer: Skipped 31 frames!  The application may be doing too much work on its main thread.
+86312:12-31 03:08:36.834  3416  3416 I Choreographer: Skipped 33 frames!  The application may be doing too much work on its main thread.
+86349:12-31 03:08:37.187  3416  4252 I HWUI    : Davey! duration=862ms; Flags=0, FrameTimelineVsyncId=41316, IntendedVsync=243049584970, Vsync=243599584948, InputEventId=0, HandleInputStart=243607194015, AnimationStart=2
+86400:12-31 03:08:38.158  3416  4252 I HWUI    : Davey! duration=1208ms; Flags=0, FrameTimelineVsyncId=41338, IntendedVsync=243632918280, Vsync=243932918268, InputEventId=0, HandleInputStart=243943854532, AnimationStart=
+86401:12-31 03:08:38.195  3416  3416 I Choreographer: Skipped 55 frames!  The application may be doing too much work on its main thread.
+86411:12-31 03:08:38.813  3416  4252 I HWUI    : Davey! duration=1283ms; Flags=0, FrameTimelineVsyncId=41361, IntendedVsync=244049584930, Vsync=244966251560, InputEventId=0, HandleInputStart=244973801679, AnimationStart=
+86560:12-31 03:08:39.476  3416  3416 I Choreographer: Skipped 39 frames!  The application may be doing too much work on its main thread.
+86563:12-31 03:08:39.549  3416  4252 I HWUI    : Davey! duration=938ms; Flags=0, FrameTimelineVsyncId=41376, IntendedVsync=244999584892, Vsync=245232918216, InputEventId=0, HandleInputStart=245245348828, AnimationStart=2
+86578:12-31 03:08:39.837  3416  4252 I HWUI    : Davey! duration=839ms; Flags=0, FrameTimelineVsyncId=41406, IntendedVsync=245599584868, Vsync=246249584842, InputEventId=-39872282, HandleInputStart=246250205516, Animatio
+86624:12-31 03:08:40.791  3416  4252 I HWUI    : Davey! duration=897ms; Flags=0, FrameTimelineVsyncId=41460, IntendedVsync=246632923707, Vsync=247066256997, InputEventId=0, HandleInputStart=247082560865, AnimationStart=2
+86703:12-31 03:08:41.742  3416  3440 I HWUI    : Davey! duration=1142ms; Flags=0, FrameTimelineVsyncId=41504, IntendedVsync=247132918140, Vsync=247566251456, InputEventId=0, HandleInputStart=247574179218, AnimationStart=
+86704:12-31 03:08:41.751  3416  3416 I Choreographer: Skipped 42 frames!  The application may be doing too much work on its main thread.
+86717:12-31 03:08:42.294  3416  3448 I HWUI    : Davey! duration=1216ms; Flags=0, FrameTimelineVsyncId=41534, IntendedVsync=247816262548, Vsync=248516262520, InputEventId=0, HandleInputStart=248525010466, AnimationStart=
+86729:12-31 03:08:42.839  3416  3416 I Choreographer: Skipped 31 frames!  The application may be doing too much work on its main thread.
+86730:12-31 03:08:42.858  3416  3660 I HWUI    : Davey! duration=953ms; Flags=0, FrameTimelineVsyncId=41566, IntendedVsync=248649592311, Vsync=249049592271, InputEventId=0, HandleInputStart=249064053432, AnimationStart=2
+86744:12-31 03:08:43.214  3416  6637 I HWUI    : Davey! duration=866ms; Flags=0, FrameTimelineVsyncId=41587, IntendedVsync=249082918062, Vsync=249599584708, InputEventId=-889619241, HandleInputStart=249612164441, Animati
+86754:12-31 03:08:43.647  3416  4252 I HWUI    : Davey! duration=717ms; Flags=0, FrameTimelineVsyncId=41610, IntendedVsync=249666251372, Vsync=249999584692, InputEventId=0, HandleInputStart=250014899621, AnimationStart=2
+86790:12-31 03:08:44.241  3416  4252 I HWUI    : Davey! duration=848ms; Flags=0, FrameTimelineVsyncId=41655, IntendedVsync=250049584690, Vsync=250382918010, InputEventId=0, HandleInputStart=250393672228, AnimationStart=2
+86825:12-31 03:08:44.806  3416  4252 I HWUI    : Davey! duration=954ms; Flags=0, FrameTimelineVsyncId=41685, IntendedVsync=250516251338, Vsync=250999584652, InputEventId=0, HandleInputStart=251019047233, AnimationStart=2
+86828:12-31 03:08:44.859  3416  3416 I Choreographer: Skipped 30 frames!  The application may be doing too much work on its main thread.
+86831:12-31 03:08:45.143  3416  3551 I HWUI    : Davey! duration=716ms; Flags=0, FrameTimelineVsyncId=41708, IntendedVsync=251116251314, Vsync=251616251294, InputEventId=0, HandleInputStart=251632274605, AnimationStart=2
+86906:12-31 03:08:48.557  3416  3551 I HWUI    : Davey! duration=817ms; Flags=0, FrameTimelineVsyncId=41970, IntendedVsync=254482917846, Vsync=254816251166, InputEventId=0, HandleInputStart=254820247243, AnimationStart=2
+86911:12-31 03:08:48.933  3416  3441 I HWUI    : Davey! duration=732ms; Flags=0, FrameTimelineVsyncId=41994, IntendedVsync=254866251164, Vsync=255299584480, InputEventId=0, HandleInputStart=255307755484, AnimationStart=2
+86970:12-31 03:08:50.999  3416  4252 I HWUI    : Davey! duration=882ms; Flags=0, FrameTimelineVsyncId=42152, IntendedVsync=256866262187, Vsync=257266262147, InputEventId=0, HandleInputStart=257282082101, AnimationStart=2
+87177:12-31 03:08:57.351  3416  4252 I HWUI    : Davey! duration=742ms; Flags=0, FrameTimelineVsyncId=42716, IntendedVsync=263332928594, Vsync=263649595248, InputEventId=0, HandleInputStart=263659000277, AnimationStart=2
+88000:12-31 03:09:11.406  3416  3440 I HWUI    : Davey! duration=3284ms; Flags=0, FrameTimelineVsyncId=44322, IntendedVsync=274599583708, Vsync=274782917034, InputEventId=0, HandleInputStart=274787011671, AnimationStart=
+88029:12-31 03:09:11.481  3416  3416 I Choreographer: Skipped 192 frames!  The application may be doing too much work on its main thread.
+88054:12-31 03:09:11.885  3416  4252 I HWUI    : Davey! duration=3379ms; Flags=0, FrameTimelineVsyncId=44352, IntendedVsync=275049583690, Vsync=278249583562, InputEventId=-766447225, HandleInputStart=278255831808, Animat
+88091:12-31 03:09:14.512  3416  3416 I Choreographer: Skipped 32 frames!  The application may be doing too much work on its main thread.
+88116:12-31 03:09:14.898  3416  3441 I HWUI    : Davey! duration=742ms; Flags=0, FrameTimelineVsyncId=44583, IntendedVsync=280749583462, Vsync=281282916774, InputEventId=-873568010, HandleInputStart=281286583764, Animati
+88126:12-31 03:09:15.850  3416  3440 I HWUI    : Davey! duration=873ms; Flags=0, FrameTimelineVsyncId=44629, IntendedVsync=281649595539, Vsync=282032928834, InputEventId=0, HandleInputStart=282043598011, AnimationStart=2
+90610:12-31 03:10:01.480  1466  1466 I Choreographer: Skipped 45 frames!  The application may be doing too much work on its main thread.
+90618:12-31 03:10:01.503  1466  1715 I HWUI    : Davey! duration=769ms; Flags=1, FrameTimelineVsyncId=49411, IntendedVsync=327466261888, Vsync=327466261888, InputEventId=0, HandleInputStart=327466570300, AnimationStart=3
+90724:12-31 03:10:01.541  1466  2152 I HWUI    : Davey! duration=785ms; Flags=0, FrameTimelineVsyncId=49419, IntendedVsync=327499592189, Vsync=328249592114, InputEventId=0, HandleInputStart=328253187590, AnimationStart=3
+92627:12-31 03:10:06.113  6981  7058 I HWUI    : Davey! duration=714ms; Flags=1, FrameTimelineVsyncId=51009, IntendedVsync=332149581406, Vsync=332532914724, InputEventId=0, HandleInputStart=332549678618, AnimationStart=3
+92731:12-31 03:10:08.250  6981  6992 I HWUI    : Davey! duration=2428ms; Flags=0, FrameTimelineVsyncId=51215, IntendedVsync=332566248056, Vsync=332899581376, InputEventId=0, HandleInputStart=332907546445, AnimationStart=
+92764:12-31 03:10:08.490  6981  6981 I Choreographer: Skipped 130 frames!  The application may be doing too much work on its main thread.
+92855:12-31 03:10:08.715  6981  6991 I HWUI    : Davey! duration=2361ms; Flags=0, FrameTimelineVsyncId=51590, IntendedVsync=333082914702, Vsync=335249581282, InputEventId=0, HandleInputStart=335266487248, AnimationStart=
+92956:12-31 03:10:09.026  1146  1146 I Choreographer: Skipped 31 frames!  The application may be doing too much work on its main thread.
+93023:12-31 03:10:09.598  1146  1146 I Choreographer: Skipped 33 frames!  The application may be doing too much work on its main thread.
+93106:12-31 03:10:10.607  1146  1584 I HWUI    : Davey! duration=1523ms; Flags=0, FrameTimelineVsyncId=52745, IntendedVsync=335282925717, Vsync=335799592332, InputEventId=0, HandleInputStart=335805567046, AnimationStart=
+93301:12-31 03:10:19.045  6981  6981 I Choreographer: Skipped 564 frames!  The application may be doing too much work on its main thread.
+93302:12-31 03:10:19.050  6981  7070 I HWUI    : Davey! duration=9337ms; Flags=0, FrameTimelineVsyncId=53126, IntendedVsync=335932914588, Vsync=335966247920, InputEventId=0, HandleInputStart=335982535620, AnimationStart=
+93447:12-31 03:10:21.348  6981  6981 I Choreographer: Skipped 126 frames!  The application may be doing too much work on its main thread.
+93479:12-31 03:10:21.447  6981  6992 I HWUI    : Davey! duration=11412ms; Flags=0, FrameTimelineVsyncId=53355, IntendedVsync=336416252654, Vsync=345816251714, InputEventId=0, HandleInputStart=345823189131, AnimationStart
+93567:12-31 03:10:22.937  6981  6981 I Choreographer: Skipped 80 frames!  The application may be doing too much work on its main thread.
+93570:12-31 03:10:22.974  6981  6992 I HWUI    : Davey! duration=3472ms; Flags=0, FrameTimelineVsyncId=55521, IntendedVsync=346016247518, Vsync=348116247434, InputEventId=0, HandleInputStart=348121558333, AnimationStart=
+93750:12-31 03:10:25.650  6981  6992 I HWUI    : Davey! duration=4023ms; Flags=0, FrameTimelineVsyncId=55561, IntendedVsync=348366247424, Vsync=349699580704, InputEventId=0, HandleInputStart=349716813816, AnimationStart=
+93751:12-31 03:10:25.650  6981  6981 I Choreographer: Skipped 157 frames!  The application may be doing too much work on its main thread.
+93857:12-31 03:10:27.996  6981  6992 I HWUI    : Davey! duration=2134ms; Flags=0, FrameTimelineVsyncId=55624, IntendedVsync=352449580594, Vsync=352599580588, InputEventId=0, HandleInputStart=352620393519, AnimationStart=
+93863:12-31 03:10:28.033  6981  6981 I Choreographer: Skipped 112 frames!  The application may be doing too much work on its main thread.
