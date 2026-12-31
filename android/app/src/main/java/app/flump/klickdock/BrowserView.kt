@@ -2876,11 +2876,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             addBtn.setPadding(dp(10), dp(10), dp(10), dp(10))
             railMid.addView(addBtn, LinearLayout.LayoutParams(dp(46), dp(46)))
             railBox.addView(railMid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).also { it.topMargin = -dp(32) })   // and under the house
-            // refresh, close and the menu at the bottom, spaced out so close isn't hit by mistake
-            railBox.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(18) })
-            railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(12); it.bottomMargin = dp(12) })
+            // refresh, close and the menu at the bottom: close enough to leave room for one more tab, with a small gap so close isn't hit by mistake
+            railBox.addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(8) })
+            railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(4); it.bottomMargin = dp(4) })
             railBox.clipToPadding = false
-            railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.bottomMargin = -dp(12) })   // the three sit low, so the menu clears its button
+            railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.bottomMargin = -dp(28) })   // the three sit low, 16dp off the end of the rail
         } else {
             railBox.setPadding(0, 0, 0, 0)
             bar.setPadding(dp(12), dp(4), dp(4), dp(4))   // the back arrow stands off the screen edge, in line with the house above
