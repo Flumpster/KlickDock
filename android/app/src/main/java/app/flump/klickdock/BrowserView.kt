@@ -2628,7 +2628,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val plain = Paint()
         var shrunk = false   // the page behind is drawn smaller too, and falls a little short of the right and bottom edges
+        var whole: Bitmap? = null   // the picture with the rest of the page below it, as it is in the new place
         override fun onDraw(c: Canvas) {
+            whole?.let { c.drawBitmap(it, 0f, 0f, null); return }
             val k = width / pic.width.toFloat()
             if (shrunk && k < 1f) {
                 plain.color = pic.getPixel(pic.width - 1, pic.height - 1)
@@ -2693,7 +2695,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             switchWeb = w
             beforeDraw {
                 val k = content.width / pic.width.toFloat()
-                if (switchWeb === w && k < 1f) { v.shrunk = true; v.invalidate(); w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k }
+                if (switchWeb === w && k < 1f) {
+                    v.shrunk = true; v.invalidate(); w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k
+                    v.postDelayed({ keepWhole(v) }, 34)
+                }
             }
             var going = false
             fun melt() {
@@ -2725,6 +2730,21 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 if (res != android.view.PixelCopy.SUCCESS) { switchDone(); swap() } else go(pic)
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (e: Throwable) { switchDone(); swap() }
+    }
+
+    /** The page redraws a few times on its way to the new width, so what is seen below the picture is made part of it straight away. */
+    private fun keepWhole(v: OldPage) {
+        if (switchPic !== v || !v.shrunk || v.alpha < 1f || android.os.Build.VERSION.SDK_INT < 26) return
+        val at = IntArray(2); content.getLocationInWindow(at)
+        val own = IntArray(2); getLocationInWindow(own)
+        val high = minOf(content.height, own[1] + height - at[1])
+        if (content.width <= 0 || high <= 0) return
+        try {
+            val p = Bitmap.createBitmap(content.width, high, Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + p.width, at[1] + high), p, { res ->
+                if (res == android.view.PixelCopy.SUCCESS && switchPic === v && v.shrunk && v.alpha == 1f && p.width == v.width) { v.whole = p; v.invalidate(); switchFits() }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (e: Throwable) { }
     }
 
     /** Runs once, when the new layout is in place and before it is drawn. */
