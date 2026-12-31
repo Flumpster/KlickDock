@@ -858,6 +858,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (topRow.paddingTop == g) return
         topRow.setPadding(0, g, 0, 0)
         (topRow.layoutParams as? LinearLayout.LayoutParams)?.let { it.height = dp(TOP_H) + g; topRow.layoutParams = it }
+        startFit()
         post { barsFitSoon(60L) }
     }
 
@@ -2614,6 +2615,23 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }, 900)
     }
 
+    /**
+     * The start page is the same size with the tabs on top or down the side, so it has nothing to lay out again when they move.
+     * Beside the rail it runs out of sight by the same amount left and right, which leaves it in the middle of what is seen. Only
+     * where there is room to spare, as its links would be cut off otherwise.
+     */
+    private fun startRoomy() = resources.configuration.screenWidthDp - 76 >= 830
+    private fun startFit() {
+        val over = if (sideMode() && startRoomy()) dp(76) else 0
+        val top = if (over > 0) topRow.layoutParams.height else 0
+        startViews.filterNotNull().forEach { v ->
+            val lp = v.layoutParams as? FrameLayout.LayoutParams ?: return@forEach
+            if (lp.leftMargin == -(over / 2) && lp.rightMargin == over / 2 - over && lp.topMargin == top) return@forEach
+            lp.leftMargin = -(over / 2); lp.rightMargin = over / 2 - over; lp.topMargin = top
+            v.layoutParams = lp
+        }
+    }
+
     private var switchPic: android.widget.ImageView? = null   // the old layout, fading away over the new one
     private var switchTurn = 0
     private fun switchDone() { switchTurn++; switchPic?.let { it.animate().cancel(); removeView(it) }; switchPic = null }
@@ -2670,7 +2688,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 }
                 // the old width goes on being drawn until the page has been laid out again, so the page is asked when it has the new one
                 val t = current
-                val w = if (t != null && t.painted && t.url.isNotEmpty()) t.web else null   // the start page is light, so it isn't asked
+                val w = if (t != null && t.painted && t.url.isNotEmpty()) t.web else if (startRoomy()) null else startView?.takeIf { it.visibility == View.VISIBLE }   // a start page that keeps its size has nothing to wait for
                 fun ready() {
                     if (going || switchPic !== v || w == null) return
                     w.evaluateJavascript(SEEN_WIDE_JS) { r ->
@@ -2757,6 +2775,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             sizeChip(t, side)
         }
         applyColors()
+        startFit()
         post { barsFitSoon(60L) }   // one bar on the side, two on top, so they have a different way to go
     }
 
@@ -3130,6 +3149,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }, "KDStart")
             content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).also { it.bottomMargin = barsExtra() + barsOdd })
             startViews[if (priv) 1 else 0] = v
+            startFit()
         }
         var logo = ""; val tiles = StringBuilder()
         try {
