@@ -54,13 +54,14 @@ class PullWeb(context: Context) : WebView(context) {
         return insets
     }
 
+    // both ask for a layout when set too, as Android otherwise goes by the size it remembers from the last time it was this wide
     /** Out of sight, the page keeps the size it has until this is let go. */
     var hold = false
-        set(v) { if (field != v) { field = v; if (!v) requestLayout() } }
+        set(v) { if (field != v) { field = v; requestLayout() } }
 
     /** The same for the page on screen, while the browser gets a picture of it over the top. */
     var still = false
-        set(v) { if (field != v) { field = v; if (!v) requestLayout() } }
+        set(v) { if (field != v) { field = v; requestLayout() } }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         if ((still || hold && visibility != VISIBLE) && width > 0) setMeasuredDimension(width, height) else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
