@@ -17,7 +17,7 @@ const ENG_PICS = {
 };
 const engIcon = k => '<img class="kse-ic" src="' + ENG_PICS[k] + '" alt="">';
 window.KD = window.KD || {};
-KD.setEngine = k => { if (ENGINES[k]) { db.settings.engine = k; persist(); } };
+KD.setEngine = k => { if (ENGINES[k]) { db.settings.engine = k; persist(); setsShow(); } };
 function pushEngine(){ const e = ENGINES[db.settings.engine] || ENGINES.ddg; nat("setEngine", e[1]); nat("setDesktop", !!db.settings.desktop); nat("setChooser", !!db.settings.chooser); nat("setLibFull", !!db.settings[fullKey()]); }
 function segHtml(id, opts, cur){
   return '<div class="seg full" id="' + id + '">' + opts.map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + (cur === k ? "on" : "") + '">' + n + '</button>').join("") + '</div>';
@@ -27,6 +27,10 @@ function bindSeg(root, id, fn){
   if (!el) return;   // some choices are only on the page where the device can do them
   el.onclick = e => { const b = e.target.closest("button"); if (!b) return; el.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fn(b.dataset.v); };
 }
+function setSeg(root, id, v){ root.querySelectorAll("#" + id + " button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
+// Settings that change while the window is open (sync, a restore, the browser's own menu) show in it at once
+let setsFill = null;
+function setsShow(){ if (setsFill) setsFill(); }
 // the preview (no app behind it) shows the app-only options too, so they can be seen
 const SHOW_NAT = NATIVE || !!window.__DEMO;
 // developer options: a block of text to read, copy or send on
@@ -71,10 +75,18 @@ function textDialog(){
       '<label><span>Font</span><select class="field tx-part" id="txFont">' + fonts.map(([k, n]) => '<option value="' + k + '">' + n + '</option>').join("") + '</select></label></div>' +
       '<div class="tx-cols" id="txCols"></div>' +
       '<div id="txSw"></div>',
-    actions: [{ label: "Done", cls: "pri" }] });
-  const q = k => m.body.querySelector(k);
+    actions: [{ label: "Back to standard", id: "txReset", keep: true, fn: () => {
+      const was = {}; TXK.forEach(k => { was[k] = s[k]; });
+      const put = o => { Object.assign(s, o); change(); if (!m.closed) draw(); };
+      put(TXS); toast("App text is back to standard", { action: "Undo", fn: () => put(was) });
+    } }] });
+  // everything this window can change, and how it is to begin with. Card details and tags start out bold
+  const TXK = Object.keys(DEFAULTS).filter(k => /^t[A-Z]/.test(k)), TXS = {};
+  TXK.forEach(k => { TXS[k] = k === "tBold" ? "tMeta tTags" : DEFAULTS[k]; });
+  const same = k => k === "tBold" ? String(s[k] || "").split(" ").sort().join(" ") === TXS[k] : (s[k] || "") === (TXS[k] || "");
+  const q = k => m.body.querySelector(k), offer = () => { m.foot.querySelector("#txReset").disabled = TXK.every(same); };
   // the text is all styled by CSS, so the page behind isn't rebuilt (that could flash)
-  const change = () => { persist(); applyText(); queueFit(); };
+  const change = () => { persist(); applyText(); queueFit(); offer(); };
   const has = key => String(s[key] || "").split(" ").includes(part);
   const flip = (key, on) => { s[key] = String(s[key] || "").split(" ").filter(x => x && x !== part).concat(on ? [part] : []).join(" "); change(); };
   const draw = () => {
@@ -91,7 +103,7 @@ function textDialog(){
   q("#txPart").onchange = e => { part = e.target.value; draw(); };
   q("#txFont").onchange = e => { s[fontKey()] = e.target.value; change(); };
   q("#txCols").onclick = e => { const b = e.target.closest("button"); if (!b) return; s[part] = b.dataset.v; draw(); change(); };
-  draw();
+  draw(); offer();
 }
 // Settings is split into sections. Wide screens list them down the side, narrow ones show a menu that opens one at a time.
 const KSET_WIDE = window.matchMedia("(min-width: 720px)");
@@ -109,21 +121,22 @@ function settingsDialog(start){
   const links =
     '<div class="fld"><span class="lbl">Tap a link to open it in</span>' + segHtml("sOpen", [["internal", "KlickDock"], ["external", "External browser"], ["ask", "Ask"]], s.openMode) + '<span class="hint">A link can have its own choice, set when you edit it.</span></div>' +
     (SHOW_NAT ? toggleHtml("sChooser", "Pick the external browser each time", "Shows Android’s list of browsers instead of using your default", s.chooser) : "");
-  const browser = SHOW_NAT ? '<div class="fld"><label for="sEngine">Search engine</label><div class="kse-box"><span id="sEngineIc">' + engIcon(ENGINES[s.engine] ? s.engine : "ddg") + '</span><select class="field" id="sEngine">' + Object.entries(ENGINES).map(([k, e]) => '<option value="' + k + '" data-eng="' + k + '"' + (s.engine === k ? " selected" : "") + '>' + e[0] + '</option>').join("") + '</select></div></div>' + toggleHtml("sAdblock", "Shield", "Blocks ads and trackers in the built-in browser. Lists and rules are in Shield, from a tab’s menu.", (typeof nat("adblockOn") === "boolean" ? nat("adblockOn") : s.adblock !== false)) + toggleHtml("sDesktop", "Desktop sites by default", "The built-in browser asks every new tab for the desktop version of a site, except on a phone held upright. A tab’s menu can switch it either way.", s.desktop) : "";
+  const browser = SHOW_NAT ? '<div class="fld"><label for="sEngine">Search engine</label><div class="kse-box"><span id="sEngineIc">' + engIcon(ENGINES[s.engine] ? s.engine : "ddg") + '</span><select class="field" id="sEngine">' + Object.entries(ENGINES).map(([k, e]) => '<option value="' + k + '" data-eng="' + k + '"' + (s.engine === k ? " selected" : "") + '>' + e[0] + '</option>').join("") + '</select></div></div>' + toggleHtml("sAdblock", "Shield", "Blocks ads and trackers. Its lists and rules are in a tab’s menu, under Shield.", (typeof nat("adblockOn") === "boolean" ? nat("adblockOn") : s.adblock !== false)) + toggleHtml("sDesktop", "Desktop sites by default", "New tabs ask for the desktop version, except on a phone held upright. A tab’s menu can switch it.", s.desktop) : "";
   const saving = SHOW_NAT ? toggleHtml("sClip", "Offer to save copied links", "Shows a suggestion when you copy a web address and open KlickDock", s.clip) : "";
-  const priv = SHOW_NAT ? toggleHtml("sPriv", "Show the private folder", "Shows a locked Private folder at the bottom of Folders. Hiding it locks it first.", s.showPriv !== false) + toggleHtml("sPrivPins", "Private folder pins", "Shows the private folder’s pinned links on the new tab page in private mode. Off by default.", !!s.privPins) + '' + toggleHtml("sPhone", "Unlock with face, fingerprint or PIN", "For the private folder and your passwords. Off asks for your KlickDock password instead.", !s.vaultPhoneOff) + '<div class="fld"><label for="sLock">Ask to unlock</label><select class="field" id="sLock"><option value="always"' + (s.lockWhen === "always" ? " selected" : "") + '>Every time</option><option value="away"' + (s.lockWhen === "away" ? " selected" : "") + '>After a few minutes away</option><option value="restart"' + (s.lockWhen === "restart" ? " selected" : "") + '>Only when the app restarts</option><option value="custom"' + (s.lockWhen === "custom" ? " selected" : "") + '>Custom</option></select></div><div class="fld" id="sLockCustF"' + (s.lockWhen === "custom" ? "" : " hidden") + '><label for="sLockCust">Custom time away</label><select class="field" id="sLockCust">' + [[1, "1 minute"], [2, "2 minutes"], [5, "5 minutes"], [10, "10 minutes"], [15, "15 minutes"], [30, "30 minutes"], [45, "45 minutes"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"], [480, "8 hours"], [720, "12 hours"], [1440, "24 hours"]].map(([v, n]) => '<option value="' + v + '"' + ((s.lockCustom || 10) === v ? " selected" : "") + '>' + n + '</option>').join("") + '</select></div><div class="fld"><div class="hint muted" style="font-size:12.5px;margin-top:6px">Applies to private browsing and the private folder. Private tabs are closed and cleared when the lock comes due.</div></div>' : "";
+  const priv = SHOW_NAT ? toggleHtml("sPriv", "Show the private folder", "Shows a locked Private folder at the bottom of Folders. Hiding it locks it.", s.showPriv !== false) + toggleHtml("sPrivPins", "Private folder pins", "Shows the private folder’s pinned links on the new tab page in private mode", !!s.privPins) + '' + toggleHtml("sPhone", "Unlock with face, fingerprint or PIN", "For the private folder and your passwords. Off asks for your KlickDock password instead.", !s.vaultPhoneOff) + '<div class="fld"><label for="sLock">Ask to unlock</label><select class="field" id="sLock"><option value="always"' + (s.lockWhen === "always" ? " selected" : "") + '>Every time</option><option value="away"' + (s.lockWhen === "away" ? " selected" : "") + '>After a few minutes away</option><option value="restart"' + (s.lockWhen === "restart" ? " selected" : "") + '>Only when the app restarts</option><option value="custom"' + (s.lockWhen === "custom" ? " selected" : "") + '>Custom</option></select><span class="hint" id="sLockSay"></span></div><div class="fld" id="sLockCustF"' + (s.lockWhen === "custom" ? "" : " hidden") + '><label for="sLockCust">Custom time away</label><select class="field" id="sLockCust">' + [[1, "1 minute"], [2, "2 minutes"], [5, "5 minutes"], [10, "10 minutes"], [15, "15 minutes"], [30, "30 minutes"], [45, "45 minutes"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"], [480, "8 hours"], [720, "12 hours"], [1440, "24 hours"]].map(([v, n]) => '<option value="' + v + '"' + ((s.lockCustom || 10) === v ? " selected" : "") + '>' + n + '</option>').join("") + '</select></div>' : "";
   const inTrash = () => (db.trash || []).length ? plural(db.trash.length, "deleted link") + " to empty" : "Nothing in it";
+  const inBackup = () => s.lastBackup ? "Last backup " + ago(s.lastBackup) : "You haven’t made a backup yet";
   const row = (k, icon, title, sub, cls, off) => '<button type="button" class="ksd-row' + (cls || "") + '" data-s="' + k + '"' + (off ? " disabled" : "") + '>' + icon + '<span><b>' + title + '</b><i>' + sub + '</i></span></button>';
   const group = (title, rows) => rows ? '<div class="ksd-h">' + title + '</div><div class="ksd-list">' + rows + '</div>' : "";
   const data =
-    group("Keep it safe", (SHOW_NAT ? row("sync", IC.refresh, "Google Drive sync", sySub("The same links and passwords on every device")) : "") + row("backup", IC.download, "Backup and restore", "Save, send or import a file")) +
+    group("Keep it safe", (SHOW_NAT ? row("sync", IC.refresh, "Google Drive sync", sySub("The same links and passwords on every device")) : "") + row("backup", IC.download, "Backup and restore", inBackup())) +
     group("Clear", (SHOW_NAT ? row("clear", IC.clock, "Browsing data", "Cookies, cache and history") + row("shield", IC.shield, "Shield data", "Statistics and query log") : "") + row("trash", IC.trash, "Trash", inTrash(), "", !(db.trash || []).length)) +
-    group("Passwords", vaultExists() || window.__DEMO ? row("pwexp", VIC.key, "Export passwords", "To a file, encrypted") + row("pwdel", IC.trash, "Delete all passwords", "Removes the vault from this device", " bad") : "") +
+    group("Passwords", SHOW_NAT || vaultExists() ? row("pwexp", VIC.key, "Export passwords", "To a file, encrypted") + row("pwdel", IC.trash, "Delete all passwords", "Removes the vault from this device", " bad") : "") +
     group("Start over", row("wipe", IC.alert, "Reset everything", "Back to how it was when installed", " bad"));
   const secs = [
     ["look", "Appearance", "Theme, app text, pinned links, launch animation", IC.moon, look],
     ["links", "Links", "How links open and copied ones are saved", IC.ext, links + saving],
-    ["browser", "Browser", "Shield and desktop sites", IC.globe, browser],
+    ["browser", "Browser", "Search engine, Shield and desktop sites", IC.globe, browser],
     ["priv", "Private folder", "Show it, its pins and when it locks", IC.lock, priv],
     ["data", "Your data", "Backup, clearing and passwords", IC.download, data],
     ["dev", "Developer options", "Testing tools", IC.alert, dvOn() && SHOW_NAT ? toggleHtml("dv-touch", "Show touches", "Draws where your fingers are and where they’ve been, for screen recordings.", nat("showTouches") === true) + toggleHtml("dv-report", "Page report", "Adds Page report to a browser tab’s menu.", nat("pageReportOn") !== false) +
@@ -137,8 +150,7 @@ function settingsDialog(start){
     '</div><div class="kset-panes">' + secs.map(x => '<div class="kset-pane" data-pane="' + x[0] + '">' + (x[0] === "data" ? "" : '<div class="ksd-h kset-wide">' + x[1] + '</div>') + x[4] + '</div>').join("") + '</div></div>';
   let sec = typeof start === "string" ? start : "";
   let onSize = null;
-  const m = modal({ title: "Settings", body: html, wide: true, actions: [{ label: "Done", cls: "pri" }], onClose: () => KSET_WIDE.removeEventListener("change", onSize) });
-  m.again = () => syRow(m.body, "The same links and passwords on every device");
+  const m = modal({ title: "Settings", body: html, wide: true, actions: [{ label: "Done", cls: "pri" }], onClose: () => { KSET_WIDE.removeEventListener("change", onSize); setsFill = null; } });
   m.el.querySelector(".sheet").classList.add("kset-sheet");
   const show = () => {
     const wide = KSET_WIDE.matches, cur = sec || secs[0][0];
@@ -147,6 +159,7 @@ function settingsDialog(start){
     m.body.querySelectorAll("[data-pane]").forEach(p => p.classList.toggle("on", p.dataset.pane === cur));
     const named = !wide && sec && secs.find(x => x[0] === sec);
     m.el.querySelector(".sh-head h2").textContent = named ? named[1] : "Settings";
+    m.el.querySelector(".kw-tile").innerHTML = named ? named[3] : IC.gear;
     m.setBack(named ? () => { sec = ""; show(); m.body.scrollTop = 0; } : null);
   };
   onSize = show;
@@ -176,15 +189,36 @@ function settingsDialog(start){
     bindToggle(m.body, "sPrivPins", on => { s.privPins = on; persist(); if (!on) nat("setStartPriv", ""); });
     bindToggle(m.body, "sPhone", async on => {
       if (await setPhoneUnlock(on)) return;
-      const t = m.body.querySelector("#sPhone"); t.classList.toggle("on", !on); t.setAttribute("aria-checked", String(!on));
+      setToggle(m.body, "sPhone", !on);
     });
     bindToggle(m.body, "sPriv", on => { s.showPriv = on; if (!on) { lockPriv(); nat("privForget"); } persist(); render(); });
     bindToggle(m.body, "sFull", on => { s[fullKey()] = on; persist(); nat("setLibFull", on); });
     bindSeg(m.body, "sTabs", v => nat("setTabsSide", v === "side"));
-    m.body.querySelector("#sEngine").onchange = e => { s.engine = e.target.value; persist(); pushEngine(); const ic = m.body.querySelector("#sEngineIc"); ic.innerHTML = engIcon(s.engine); };
-    m.body.querySelector("#sLock").onchange = e => { s.lockWhen = e.target.value; persist(); nat("setLock", lockSpec()); m.body.querySelector("#sLockCustF").hidden = s.lockWhen !== "custom"; };
+    m.body.querySelector("#sEngine").onchange = e => { s.engine = e.target.value; persist(); pushEngine(); fill(); };
+    m.body.querySelector("#sLock").onchange = e => { s.lockWhen = e.target.value; persist(); nat("setLock", lockSpec()); fill(); };
     m.body.querySelector("#sLockCust").onchange = e => { s.lockCustom = +e.target.value; persist(); nat("setLock", lockSpec()); };
   }
+  const fill = setsFill = m.again = () => {
+    const q = k => m.body.querySelector(k), pick = (id, v) => { if (q(id) && q(id).value !== String(v)) q(id).value = v; };
+    const say = (k, t) => { const i = q('[data-s="' + k + '"] i'); if (i && i.textContent !== t) i.textContent = t; };
+    setSeg(m.body, "sTheme", s.theme); setSeg(m.body, "sOpen", s.openMode); setSeg(m.body, "sSplash", splashChoice()); soundOff();
+    setToggle(m.body, "sSplashSound", s.splashSound !== false); setToggle(m.body, "sPinIcons", !s.pinCards);
+    say("backup", inBackup()); say("trash", inTrash()); q('[data-s="trash"]').disabled = !(db.trash || []).length;
+    if (!SHOW_NAT) return;
+    const ads = nat("adblockOn"), eng = ENGINES[s.engine] ? s.engine : "ddg", none = !vaultExists() && !window.__DEMO;
+    setToggle(m.body, "sAdblock", typeof ads === "boolean" ? ads : s.adblock !== false);
+    [["sChooser", s.chooser], ["sDesktop", s.desktop], ["sClip", s.clip], ["sPriv", s.showPriv !== false], ["sPrivPins", s.privPins], ["sPhone", !s.vaultPhoneOff], ["sFull", s[fullKey()]]].forEach(([id, on]) => setToggle(m.body, id, on));
+    setSeg(m.body, "sTabs", nat("tabsSide") === true ? "side" : "top");
+    pick("#sEngine", eng);
+    if (q("#sEngineIc").dataset.k !== eng) { q("#sEngineIc").dataset.k = eng; q("#sEngineIc").innerHTML = engIcon(eng); }
+    pick("#sLock", s.lockWhen || "away"); pick("#sLockCust", s.lockCustom || 10); q("#sLockCustF").hidden = s.lockWhen !== "custom";
+    // the passwords can have a time of their own, chosen in their own settings
+    q("#sLockSay").textContent = "For the private folder" + ((s.vaultLock || "same") === "same" ? ", your passwords" : "") + " and private tabs, which close when it locks.";
+    syRow(m.body, "The same links and passwords on every device");
+    ["pwexp", "pwdel"].forEach(k => { q('[data-s="' + k + '"]').disabled = none; });
+    say("pwexp", none ? "None saved yet" : "To a file, encrypted"); say("pwdel", none ? "Nothing to delete" : "Removes the vault from this device");
+  };
+  fill();
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-s]"); if (!b) return;
     if (b.dataset.s === "cardtext") textDialog();
@@ -195,15 +229,17 @@ function settingsDialog(start){
     else if (b.dataset.s === "dverr") dvErrorDialog();
     else if (b.dataset.s === "shield") clearDataDialog(true);
     else if (b.dataset.s === "trash") {
-      if (!(db.trash || []).length) return toast("Trash is empty already");
-      await trashAct("emptyAll"); b.querySelector("i").textContent = inTrash(); b.disabled = !(db.trash || []).length;
+      await trashAct("emptyAll"); fill();
     }
     else if (b.dataset.s === "pwexp") vaultExportAsk();
     else if (b.dataset.s === "pwdel") vaultDeleteAsk();
     else if (b.dataset.s === "sync") syncDialog(b);
     else if (b.dataset.s === "wipe") {
       const pn = KD.privateCount();
-      if (!(await confirmBox("Reset KlickDock?", "This puts the app back to how it was when you installed it: all " + plural(db.links.filter(l => !isPrivLink(l)).length, "link") + " and " + plural(db.folders.filter(f => f.id !== PRIV).length, "folder") + (pn ? ", the " + plural(pn, "private link") : "") + (vaultExists() ? ", the password vault" : "") + ", the browser tabs, Shield rules and every setting. The app will close. Make a backup first if you might want anything back.", "Reset everything", true))) return;
+      const st = syState(), nl = db.links.filter(l => !isPrivLink(l)).length, nf = db.folders.filter(f => f.id !== PRIV).length;
+      const all = [nl && plural(nl, "link"), nf && plural(nf, "folder"), pn && plural(pn, "private link"), vaultExists() && "your passwords", NATIVE && "the browser’s tabs and history", NATIVE && "Shield’s rules", "every setting"].filter(Boolean);
+      if (!(await confirmBox("Reset KlickDock?", "This deletes " + all.slice(0, -1).join(", ") + (all.length > 1 ? " and " : "") + all[all.length - 1] + " from this device" + (NATIVE ? ", then closes the app. " : ". ") +
+        (st.on && !st.need ? "The copy in Google Drive stays, and turning sync on again brings it back." : s.lastBackup ? "Your last backup was " + ago(s.lastBackup) + "." : "You haven’t made a backup yet."), "Reset everything", true))) return;
       if (NATIVE && nat("factoryReset") === true) return;   // Android wipes all the app's data and closes it
       // no app around (a web page), so reset what the page holds
       if (pn) { lockPriv(); lsSet(PKEY, ""); privCopy(""); }
@@ -219,10 +255,11 @@ function settingsDialog(start){
 }
 // what Android should remove, one digit for each thing it knows about
 function clearDataDialog(shield){
-  const rows = shield ? [[3, "Shield statistics", true], [4, "Query log", true]] : [[0, "Cookies and site data", true], [1, "Cache", true], [2, "Browsing history", false]];
+  const rows = shield ? [[3, "Shield statistics", true, "What has been blocked so far"], [4, "Query log", true, "The addresses pages have asked for"]] :
+    [[0, "Cookies and site data", true, "Signs you out of websites"], [1, "Cache", true, "Sites load a little slower the first time after"], [2, "Browsing history", false, "Pages you visited, and the list of downloads"]];
   const on = [0, 0, 0, 0, 0];
   rows.forEach(([i, , v]) => { on[i] = v ? 1 : 0; });
-  const m = modal({ title: shield ? "Clear Shield data" : "Clear browsing data", icon: IC.trash, body: rows.map(([i, t, v]) => toggleHtml("cd-" + i, t, "", v)).join(""),
+  const m = modal({ title: shield ? "Clear Shield data" : "Clear browsing data", icon: IC.trash, body: rows.map(([i, t, v, d]) => toggleHtml("cd-" + i, t, d, v)).join(""),
     actions: [{ label: "Cancel" }, { label: "Clear", cls: "pri", id: "cdGo", fn: () => { nat("clearData", on.join("")); } }] });
   rows.forEach(([i]) => bindToggle(m.body, "cd-" + i, v => { on[i] = v ? 1 : 0; m.foot.querySelector("#cdGo").disabled = !on.includes(1); }));
 }

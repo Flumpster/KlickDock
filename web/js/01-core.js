@@ -399,7 +399,7 @@ function pinItems(list, own){
 // Called by the browser when private mode is entered (the lock has just been passed).
 // a screen being tried on a tablet keeps a full screen switch of its own, so it never changes the app's
 const fullKey = () => nat("forceLayout") ? "tryFull" : "fullscreen";
-window.__setFull = on => { db.settings[fullKey()] = !!on; persist(); };
+window.__setFull = on => { db.settings[fullKey()] = !!on; persist(); setsShow(); };
 window.__privStart = () => {
   if (!NATIVE) return;
   if (!db.settings.privPins) { nat("setStartPriv", ""); return; }
@@ -929,8 +929,12 @@ function toggleHtml(id, title, sub, on){
 }
 function bindToggle(root, id, fn){
   const b = root.querySelector("#" + id);
-  b.onclick = () => { const on = !b.classList.contains("on"); b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false"); fn(on); };
+  b.onclick = () => { const on = !b.classList.contains("on"); setToggle(root, id, on); fn(on); };
+  // the words beside it flip it too
+  const row = b.closest(".sw"), words = row && row.querySelector(".st");
+  if (words) { row.classList.add("sw-tap"); words.onclick = () => { if (!b.disabled) b.click(); }; }
 }
+function setToggle(root, id, on){ const b = root.querySelector("#" + id); if (b) { b.classList.toggle("on", !!on); b.setAttribute("aria-checked", on ? "true" : "false"); } }
 
 // ---- theme ----
 const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -941,6 +945,7 @@ function applyTheme(){
   nat("setThemeMode", t || "system");
   nat("setTheme", dark ? "dark" : "light");
   applyText();
+  setsShow();
 }
 // the colours and weight of the writing round the app
 const TEXT_COLOURS = ["white", "grey", "cream", "ice", "amber"];

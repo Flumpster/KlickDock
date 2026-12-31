@@ -300,8 +300,10 @@ function mergeImport(data, replace, withPriv){
 function takeSettings(from){
   const out = { ...DEFAULTS, ...from };
   SY_LOCAL.concat("tryFull", "folderMine").forEach(k => { if (db.settings[k] === undefined) delete out[k]; else out[k] = db.settings[k]; });
-  db.settings = out;
+  putSettings(out);
 }
+// Swaps the settings for others inside the same object, as open windows hold on to it and would go on changing the old one.
+function putSettings(o){ const s = db.settings; Object.keys(s).forEach(k => { if (!(k in o)) delete s[k]; }); Object.assign(s, o); }
 function importDialog(){
   const m = modal({ title: "Import or restore a file", body:
     '<p class="muted" style="margin:6px 0 8px">Bring in a KlickDock backup, or links from another browser.</p>' +
@@ -408,7 +410,9 @@ function restoreChoice(data, bare){
 // Restored settings take effect at once.
 // the lock timing as the app takes it, a custom one carries its minutes
 function lockSpec(){ const s = db.settings, p = s.lockWhen || "away"; return p === "custom" ? "custom:" + (s.lockCustom || 10) : p; }
-function applySettings(){ applyTheme(); pushEngine(); nat("setLock", lockSpec()); nat("setPhoneUnlock", !db.settings.vaultPhoneOff); nat("setAdblock", db.settings.adblock !== false); if (!db.settings.privPins) nat("setStartPriv", ""); vaultOpts(); render(); }
+function applySettings(){ applyTheme(); pushEngine(); nat("setLock", lockSpec()); nat("setPhoneUnlock", !db.settings.vaultPhoneOff); if (!db.settings.privPins) nat("setStartPriv", ""); vaultOpts(); render(); setsShow(); setTimeout(privHidden); }
+// Hidden from another device while it is open here. Only once whoever brought the settings in has saved the private links.
+function privHidden(){ if (privOpen && db.settings.showPriv === false) lockNow(); }
 function shieldNow(){ try { return JSON.parse(nat("shieldExport") || "null") || undefined; } catch (e) { return undefined; } }
 function restoreShield(sh, replace){ if (!NATIVE || !sh || typeof sh !== "object") return false; nat("shieldImport", JSON.stringify(sh), !!replace); return true; }
 async function runImport(text, name, m){
@@ -487,7 +491,7 @@ async function runImport(text, name, m){
   if (inc.shield && data.shield) said.push("Shield restored");
   const summary = said.join(", ") || "Nothing new to restore";
   toast(summary[0].toUpperCase() + summary.slice(1), { ms: 9000, ...(res || setts || oldShield || (v && v.undo) ? { action: "Undo", fn: async () => {
-    if (oldSettings) db.settings = JSON.parse(oldSettings);
+    if (oldSettings) putSettings(JSON.parse(oldSettings));
     if (res) res.undo();
     if (oldSettings) applySettings();
     persist(); render();

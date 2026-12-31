@@ -2276,3 +2276,4 @@ body.selecting .trow > .trs-back { visibility: hidden; }
 .pvf-own h1 { gap: 10px; }
 .pvf-own .pvf-lock { margin: -1px 0; }
 @media (max-width: 760px) { .pvf-own .pvf-lock { height: 26px; margin: 0 0 -2px; } }
+.sw-tap .st { cursor: pointer; }
