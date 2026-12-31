@@ -107,7 +107,7 @@ window.__shared = () => {
   let s = null;
   try { if (NATIVE && typeof Android.pendingShare === "function") s = JSON.parse(String(Android.pendingShare() || "null")); } catch (e) {}
   if (!s || !s.url) return;
-  const u = cleanUrl(s.url); if (!u) { toast("That isn’t a web address"); return; }
+  const u = cleanUrl(pullUrl(" " + s.url + " .")); if (!u) { toast("That isn’t a web address"); return; }
   const ex = findByUrl(u);
   if (ex) { toast("Already in your library"); openEditor(ex); return; }
   const lf = db.settings.lastFolder && folderById(db.settings.lastFolder) ? db.settings.lastFolder : null;

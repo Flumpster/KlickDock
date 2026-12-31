@@ -67,18 +67,36 @@ const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x=".5" y=".5" wi
 const EMPTY_ART = '<svg class="big" viewBox="0 0 96 96" fill="none" aria-hidden="true"><path d="M48 12l34 17.5L48 47 14 29.5 48 12z" fill="currentColor" opacity=".95"/><path d="M14 44l34 17.5L82 44" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/><path d="M14 59l34 17.5L82 59" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".3"/></svg>';
 
 // ---- addresses ----
+// Typed without http in front, a device on your own network (192.168.1.50:8080, nas:8080, router.local) is taken as http, as those rarely answer on https.
+// The browser's address bar does the same.
+function ownNet(s){
+  const h = s.split(/[\/?#]/)[0].toLowerCase();
+  return /^\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?$/.test(h) || /^\[[\da-f:]+\](:\d{1,5})?$/.test(h) || /^localhost(:\d{1,5})?$/.test(h) || /^[a-z][a-z0-9-]*:\d{1,5}$/.test(h) || /\.(local|lan|home|internal|localdomain|home\.arpa)(:\d{1,5})?$/.test(h);
+}
+// Pasted or shared words with a link among them: only the link is kept, without a full stop or bracket that belongs to the sentence.
+function pullUrl(text){
+  const t = String(text || "").trim(), hit = t.match(/https?:\/\/[^\s<>"“”]+/i);
+  let u = hit ? hit[0] : /\s/.test(t) ? t.split(/\s+/).find(w => /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}([\/:?#]|\W*$)/i.test(w) && cleanUrl(w)) || t : t;
+  if (u === t) return u;
+  for (;;) {
+    const c = u.slice(-1), n = x => u.split(x).length;
+    if (/[.,;:!?'’»*]/.test(c) || (c === ")" && n(")") > n("(")) || (c === "]" && n("]") > n("["))) u = u.slice(0, -1); else return u;
+  }
+}
 function cleanUrl(raw){
   let s = String(raw || "").trim();
   if (!s || /\s/.test(s)) return "";
   const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(s);
+  const own = !hasScheme && ownNet(s);
   if (!hasScheme) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[^\/:]+:\d+(\/|$)/.test(s)) return "";   // mailto:, tel:, javascript: ...
-    s = "https://" + s;
+    if (/^[^\/?#]*@/.test(s) || (/^[\d.,]+$/.test(s) && !own)) return "";   // an email address or a plain number
+    s = (own ? "http://" : "https://") + s;
   }
   try {
     const u = new URL(s);
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-    if (!hasScheme && !u.hostname.includes(".") && u.hostname !== "localhost") return "";
+    if (!hasScheme && !own && !u.hostname.includes(".")) return "";
     return u.href;
   } catch (e) { return ""; }
 }
@@ -386,7 +404,7 @@ function folderTree(){ const out = []; (function walk(pid, depth){ childrenOf(pi
 function folderIds(id){ const s = new Set([id]); let grew = true; while (grew) { grew = false; db.folders.forEach(f => { if (f.parent && s.has(f.parent) && !s.has(f.id)) { s.add(f.id); grew = true; } }); } return s; }
 function folderPath(id){ const out = []; let f = folderById(id), n = 0; while (f && n++ < 20) { out.unshift(f.name); f = f.parent ? folderById(f.parent) : null; } return out.join(" / "); }
 function allTags(){ const m = new Map(); db.links.forEach(l => isPrivLink(l) || l.tags.forEach(t => { const k = t.toLowerCase(); const e = m.get(k); if (e) e.n++; else m.set(k, { name: t, n: 1 }); })); return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)); }
-function canonTag(t){ t = String(t).trim().replace(/^#/, ""); const k = t.toLowerCase(); const e = allTags().find(x => x.name.toLowerCase() === k); return e ? e.name : t; }
+function canonTag(t){ t = String(t).trim().replace(/^#+\s*/, ""); const k = t.toLowerCase(); const e = allTags().find(x => x.name.toLowerCase() === k); return e ? e.name : t; }
 // for searching: lower case with the accents taken off, so "cafe" finds "Café"
 const fold = s => { s = String(s).toLowerCase(); return /[^\x00-\x7f]/.test(s) ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s; };
 const hasTag = (l, t) => l.tags.some(x => x.toLowerCase() === String(t).toLowerCase());
@@ -765,11 +783,14 @@ function modal(o){
   };
   m.setActions(o.actions);
   body.addEventListener("keydown", e => kbEnter(m, e));
-  wrap.querySelector("[data-x]").onclick = () => m.close(o.cancelValue);
+  // the cross and a tap outside ask first when something typed would be lost, the same as Back
+  let asking = false;   // a second tap doesn't ask twice
+  m.leave = () => { if (asking) return; if (m.dirty && m.dirty()) { asking = true; askDiscard().then(ok => { asking = false; if (ok) m.close(o.cancelValue); }); } else m.close(o.cancelValue); };
+  wrap.querySelector("[data-x]").onclick = () => m.leave();
   m.setBack = fn => { m.back = fn || null; wrap.querySelector("[data-kb]").hidden = !fn; };
   wrap.querySelector("[data-kb]").onclick = () => { if (m.back) m.back(); };
   wrap.addEventListener("pointerdown", e => { if (e.target === wrap && !o.sticky) { m._down = true; } else m._down = false; });
-  wrap.addEventListener("click", e => { if (e.target === wrap && m._down && !o.sticky) m.close(o.cancelValue); });
+  wrap.addEventListener("click", e => { if (e.target === wrap && m._down && !o.sticky) m.leave(); });
   // the picture editor's windows look after themselves: the one underneath is hidden while they are up
   if (o.ownSlide) wrap.classList.add("sf-own");
   if (o.over && o.ownSlide && modals.length && modals[modals.length - 1].el) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }

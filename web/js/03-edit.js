@@ -108,8 +108,8 @@ function openEditor(link, pre){
   const isNew = !link;
   const d = link ? { ...link, tags: [...link.tags], xf: [...(link.xf || [])] } : { url: (pre && pre.url) || "", title: (pre && pre.title) || "", note: "", tags: [], folder: (pre && pre.folder !== undefined ? pre.folder : view.t === "folder" ? view.id : null), xf: [], pin: view.t === "pinned", later: view.t === "later", openIn: "default", hue: randomHue(), pic: "" };
   const html =
-    '<div class="fld"><label for="eUrl">Address</label><div class="inline"><input class="field" id="eUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com/page" value="' + esc(d.url) + '">' + clipBtns("eUrl") + '</div><span class="err" id="eErr" hidden></span></div>' +
-    '<div class="fld"><label for="eTitle">Title</label><div class="inline"><input class="field" id="eTitle" autocomplete="off" placeholder="Filled in from the page when left empty" value="' + esc(d.title) + '">' + clipBtns("eTitle") + '</div></div>' +
+    '<div class="fld"><label for="eUrl">Address</label><div class="inline"><input class="field" id="eUrl" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com/page" value="' + esc(d.url) + '">' + clipBtns("eUrl") + '</div><div class="el-line" id="eLine" role="status"><span></span><button type="button" hidden></button></div></div>' +
+    '<div class="fld"><label for="eTitle">Title</label><div class="inline"><input class="field" id="eTitle" autocomplete="off" placeholder="From the page if left empty" value="' + esc(d.title) + '">' + clipBtns("eTitle") + '</div></div>' +
     '<div class="fld"><span class="lbl">Folders</span><div id="eFolders"></div></div>' +
     '<div class="fld"><label for="eTag">Tags</label><div class="tagwrap"><div class="chips" id="eChips"><input id="eTag" placeholder="Add a tag" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div><div class="sugs" id="eSugs" hidden></div></div></div>' +
     '<div class="fld"><label for="eNote">Note</label><div class="inline top"><textarea class="field" id="eNote" maxlength="' + NOTE_MAX + '" placeholder="Why you saved it, a login hint, anything">' + esc(d.note) + '</textarea>' + clipBtns("eNote") + '</div></div>' +
@@ -119,23 +119,29 @@ function openEditor(link, pre){
     '<div class="fld"><span class="lbl">Colour</span><div class="swatches" id="eHue">' + [null].concat(PALETTE).map(h => '<button type="button" class="swatch' + (h === null ? " auto" : "") + ((d.hue == null ? null : d.hue) === h ? " on" : "") + '" data-h="' + (h === null ? "" : h) + '" aria-label="' + (h === null ? "Automatic" : "Colour " + h) + '"' + (h === null ? "" : ' style="--h:' + h + '"') + '>' + (h === null ? "A" : "") + '</button>').join("") + '</div></div>' +
     toggleHtml("ePin", "Pin to the top", "Pinned links also appear in the quick launcher", d.pin) +
     toggleHtml("eLater", "Reading list", "Keep it to read later", d.later);
-  const m = modal({ title: isNew ? "Add a link" : "Edit link", body: html, wide: false, focus: !isNew, actions: (isNew ? [] : [{ label: "Delete", cls: "danger e-del", icon: IC.trash, fn: () => { withUndo("Link deleted", () => { trashLinks([link]); db.links = db.links.filter(x => x.id !== link.id); }); } }]).concat([{ label: "Cancel" }, { label: isNew ? "Save" : "Save changes", cls: "pri", fn: save }]) });
+  const m = modal({ title: isNew ? "Add a link" : "Edit link", body: html, wide: false, focus: !isNew, actions: (isNew ? [] : [{ label: "Delete", cls: "danger e-del", icon: IC.trash, fn: () => { withUndo("Link deleted", () => { trashLinks([link]); db.links = db.links.filter(x => x.id !== link.id); }); } }]).concat([{ label: "Cancel", fn: () => { m.leave(); return false; } }, { label: isNew ? "Save" : "Save changes", cls: "pri", fn: save }]) });
   m.el.classList.add("ep-win"); slideShut(m);   // Edit link slides up and down like the picture editor
   // it is a long window and slow to draw the first time, so it is held below the screen until drawn. Otherwise the start of the slide is skipped
   m.el.classList.add("ep-hold"); requestAnimationFrame(() => requestAnimationFrame(() => { m.el.classList.remove("ep-hold"); if (m.el.classList.contains("sf-after")) m.el._in = Date.now(); }));
   setTimeout(() => { if (!m.closed) (window.requestIdleCallback || setTimeout)(() => needPacks()); }, 700);   // Create and Edit need the stickers, so they are fetched once this window is up and still
   const del = m.foot.querySelector(".e-del"); if (del) del.setAttribute("aria-label", "Delete link");
   const q = s => m.body.querySelector(s);
-  const urlIn = q("#eUrl"), titleIn = q("#eTitle"), chips = q("#eChips"), tagIn = q("#eTag"), err = q("#eErr");
-  let openIn = d.openIn, fetched = "";
-  const hint = () => { q("#eOpenHint").textContent = openIn === "default" ? "Uses your setting: " + ({ internal: "KlickDock’s browser", external: "the external browser", ask: "ask each time" }[db.settings.openMode]) : ""; };
+  const urlIn = q("#eUrl"), titleIn = q("#eTitle"), chips = q("#eChips"), tagIn = q("#eTag"), line = q("#eLine");
+  let openIn = d.openIn, ready = false;
+  const hint = () => { q("#eOpenHint").textContent = openIn === "default" ? "Uses your setting: " + ({ internal: "KlickDock’s browser", external: "the external browser", ask: "ask each time" }[db.settings.openMode]) : ({ internal: "Always opens in KlickDock’s browser", external: "Always opens in the external browser", ask: "Asks each time you open it" }[openIn]); };
   hint();
   const picPrev = q("#ePicPrev"), picIn = q("#ePicIn");
   const paintHue = () => picPrev.style.setProperty("--h", d.hue != null ? d.hue : hue(domain(cleanUrl(urlIn.value) || d.url || "x")));
   paintHue(); urlIn.addEventListener("change", paintHue);
   let pgSrc = "";   // the page's own picture as a data URL, once it has been fetched
   let noPg = !!d.noimg;   // the page's picture was removed for this link
-  const pageImg = () => !noPg && link && link.img ? link.img : "";
+  // What the page says about itself, for the address in the box. It is only kept when Save is tapped.
+  let pg = null, looking = "";
+  const keyNow = () => { const u = cleanUrl(urlIn.value); return u ? normKey(u) : ""; };
+  const sameUrl = () => !!link && keyNow() === normKey(link.url);
+  const pgHas = () => pg && pg.k === keyNow() ? pg : null;
+  const pageImg = () => { if (noPg) return ""; const p = pgHas(); return p ? p.img : sameUrl() ? link.img : ""; };
+  const pageIcon = () => { const p = pgHas(); return p ? p.icon : sameUrl() ? link.icon : ""; };
   // a picture from a file is cut to the shape it will be shown in, centred. The Edit button moves, zooms and changes it.
   // Edit link slides out of the way for the picture editor, and comes back after it
   let waiting = false;
@@ -188,7 +194,7 @@ function openEditor(link, pre){
   // the icon pins show: a small square picture of its own
   const icoPrev = q("#eIcoPrev"), icoImg = q("#eIcoImg"), icoIn = q("#eIcoIn");
   function drawIco(){
-    const src = d.ico || (link && link.icon) || "";
+    const src = d.ico || pageIcon();
     icoPrev.style.setProperty("--h", d.hue != null ? d.hue : hue(domain(cleanUrl(urlIn.value) || d.url || "x")));
     icoPrev.querySelector(".ltr").textContent = letter({ title: titleIn.value.trim(), url: cleanUrl(urlIn.value) || d.url || "" });
     // only set when it changes, so a picture that would not load stays hidden and the letter shows, as it does on the pin
@@ -247,13 +253,12 @@ function openEditor(link, pre){
   // Fetches the page's own picture again (a link's picture is only read when it is first saved).
   if (q("#ePicGet")) q("#ePicGet").onclick = async () => {
     const b = q("#ePicGet"), u = cleanUrl(urlIn.value) || link.url, t = q("#ePicGet span");
-    d.pic = ""; drawPic();   // any saved picture of your own goes
     b.disabled = true; t.textContent = "Looking…";
     const r = await ask("fetchMeta", [u], null, 30000);
     b.disabled = false; t.textContent = "Page picture";
-    if (!r || r.err || !r.img) { toast("No picture found on that page"); return; }
-    if (!byId(link.id)) return;
-    link.img = String(r.img); link.noimg = false; noPg = false; persist(); render(); paintCover();
+    if (m.closed || u !== (cleanUrl(urlIn.value) || link.url)) return;
+    if (!r || r.err || !r.img) { toast("No picture found on that page"); return; }   // a picture of your own stays
+    d.pic = ""; pg = pageSays(u, r); noPg = false;
     await loadPre(); toast("Page picture updated. Tap Edit to adjust it");
   };
   picIn.onchange = async () => {
@@ -267,7 +272,7 @@ function openEditor(link, pre){
     d.tags.forEach((t, i) => { const c = document.createElement("span"); c.className = "chip"; c.innerHTML = esc(t) + '<button type="button" aria-label="Remove ' + esc(t) + '">' + IC.x + '</button>'; c.querySelector("button").onclick = () => { d.tags.splice(i, 1); drawChips(); }; chips.insertBefore(c, tagIn); });
   }
   function takeTags(){
-    tagIn.value.split(/[,\n]/).map(s => s.trim()).filter(Boolean).forEach(t => { const tag = canonTag(t); if (!d.tags.some(x => x.toLowerCase() === tag.toLowerCase())) d.tags.push(tag); });
+    tagIn.value.split(/[,\n]/).map(canonTag).filter(Boolean).forEach(tag => { if (!d.tags.some(x => x.toLowerCase() === tag.toLowerCase())) d.tags.push(tag); });
     tagIn.value = ""; drawChips(); showSugs();
   }
   drawChips();
@@ -284,13 +289,13 @@ function openEditor(link, pre){
   }
   sugs.addEventListener("pointerdown", e => e.preventDefault());   // keeps the typing box focused so nothing is added half-typed
   sugs.addEventListener("click", e => { const b = e.target.closest(".sug"); if (!b) return; tagIn.value = b.dataset.t; takeTags(); tagIn.focus(); showSugs(); });
-  tagIn.addEventListener("input", showSugs);
+  tagIn.addEventListener("input", () => { if (tagIn.value.includes(",")) takeTags(); else showSugs(); });   // phone keyboards don't say which key was pressed, so the comma is looked for in the box
   tagIn.addEventListener("focus", showSugs);
   tagIn.addEventListener("blur", () => { sugs.hidden = true; });
   tagIn.addEventListener("change", takeTags);
   tagIn.addEventListener("blur", takeTags);
   const fsel = new Set(fids(d)); // a private link can't go on the reading list, so that switch is put away
-  bindFSummary(q("#eFolders"), fsel, () => { const t = q("#eLater"); if (t) (t.closest(".sw") || t).style.display = fsel.has(PRIV) ? "none" : ""; });
+  bindFSummary(q("#eFolders"), fsel, () => { const t = q("#eLater"); if (t) (t.closest(".sw") || t).style.display = fsel.has(PRIV) ? "none" : ""; if (ready) drawLine(); });
   bindToggle(m.body, "ePin", on => { d.pin = on; });
   bindToggle(m.body, "eLater", on => { d.later = on; });
   m.body.addEventListener("click", async e => {
@@ -300,45 +305,113 @@ function openEditor(link, pre){
     const t = await readClip();
     if (!t) { toast("The clipboard is empty"); return; }
     if (el.id === "eNote") { const a = el.selectionStart == null ? el.value.length : el.selectionStart, z = el.selectionEnd == null ? a : el.selectionEnd; el.value = el.value.slice(0, a) + t + el.value.slice(z); el.selectionStart = el.selectionEnd = a + t.length; }
-    else el.value = t.trim().replace(/\s+/g, el.id === "eUrl" ? "" : " ");
+    else el.value = el.id === "eUrl" ? pullUrl(t) : t.trim().replace(/\s+/g, " ");
     el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change"));
   });
-  // when the address is filled in, fetch a title for it
-  urlIn.addEventListener("change", async () => {
-    const u = cleanUrl(urlIn.value); err.hidden = true;
-    if (!u || u === fetched || titleIn.value.trim() || !NATIVE) return;
-    fetched = u; titleIn.placeholder = "Fetching the title…";
-    const r = await unbroken(() => ask("fetchMeta", [u], null, 15000), r => r && !r.err, () => !m || m.closed);
-    titleIn.placeholder = "Filled in from the page when left empty";
-    if (r && r.title && !titleIn.value.trim() && m && !m.closed) titleIn.value = String(r.title).slice(0, 300);
+  // ---- the line under the address: always there and one row high, so nothing below it moves ----
+  const pageSays = (u, r) => ({ k: normKey(u), got: true, title: String(r.title || "").slice(0, 300), desc: String(r.desc || "").slice(0, 600), img: String(r.img || ""), icon: String(r.icon || ""), final: String(r.final || "") });
+  let tried = false, wasKey = keyNow(), autoTitle = null, offered = "", lineFn = null, typing = false;
+  const titleWas = titleIn.value;
+  const nameOf = l => "“" + (l.title || domain(l.url)) + "”";
+  // the same address saved already. A link that keeps its address is never stopped by a copy that was there before
+  function twinOf(u){
+    const priv = fsel.has(PRIV), k = normKey(u);
+    if (link && normKey(link.url) === k && isPrivLink(link) === priv) return null;
+    return db.links.find(l => l !== link && l.id !== (link && link.id) && isPrivLink(l) === priv && normKey(l.url) === k) || null;
+  }
+  function goTo(l){
+    const now0 = JSON.parse(state()), was0 = JSON.parse(asOpened);
+    if (autoTitle !== null && titleIn.value === autoTitle) now0[1] = was0[1];
+    now0[0] = was0[0];   // the address is what brought us here
+    const go = () => { m.close(); setTimeout(() => { if (byId(l.id)) openEditor(l); }, 0); };
+    if (JSON.stringify(now0) !== JSON.stringify(was0)) askDiscard().then(ok => { if (ok) go(); }); else go();
+  }
+  function drawLine(){
+    const raw = urlIn.value.trim(), u = cleanUrl(raw), p = pgHas();
+    let text = "", kind = "", act = "", fn = null;
+    const dup = u && twinOf(u);
+    const fwd = !dup && p && /^https?:/i.test(p.final) && normKey(p.final) !== p.k ? twinOf(p.final) : null;
+    if (dup || fwd) { const t = dup || fwd; text = (dup ? "Already saved as " : "Same page as ") + nameOf(t); kind = dup && !typing ? "bad" : ""; act = "Edit that one"; fn = () => goTo(t); }
+    else if (!u && tried) { text = raw ? "That isn’t a web address" : "Type or paste an address first"; kind = "bad"; }
+    else if (u && looking === u) { text = "Reading the page…"; kind = "busy"; }
+    else if (p && p.failed) text = "The page can’t be read, but you can save it";
+    else if (p && link && p.title && p.title !== titleIn.value.trim() && !sameUrl()) { text = "Page title: " + p.title; act = "Use it"; fn = () => { titleIn.value = autoTitle = p.title; titleIn.dispatchEvent(new Event("input")); drawLine(); }; }
+    else if (p && !sameUrl()) text = p.img ? "Title and picture found" : p.title ? "Title found, the page has no picture" : "The page gives no title or picture";
+    else if (link && sameUrl()) text = "Added " + ago(link.added) + ", " + (link.n ? "opened " + plural(link.n, "time") : "not opened yet");
+    else if (offered && !raw) { text = domain(offered) + " is on your clipboard"; act = "Use it"; fn = () => { urlIn.value = offered; offered = ""; urlIn.dispatchEvent(new Event("input")); urlIn.dispatchEvent(new Event("change")); }; }
+    else text = u ? "Ready to save" : "Type or paste a web address";
+    if (kind !== "bad") tried = tried && !u;
+    line.className = "el-line" + (kind ? " el-" + kind : "");
+    line.firstChild.textContent = text; line.lastChild.hidden = !act; line.lastChild.textContent = act; lineFn = fn;
+  }
+  line.lastChild.onclick = () => { if (lineFn) lineFn(); };
+  // another address: what was removed or found for the last one no longer counts
+  function moved(){
+    const k = keyNow(); if (k === wasKey) return false;
+    wasKey = k; noPg = sameUrl() && !!d.noimg;
+    if (autoTitle !== null && titleIn.value === autoTitle) { titleIn.value = titleWas; autoTitle = null; dimCopy(); }   // the last page's title doesn't belong to this one
+    return true;
+  }
+  async function look(){
+    const u = cleanUrl(urlIn.value);
+    if (!u || !NATIVE || looking === u || sameUrl() || (pgHas() && !pg.failed) || twinOf(u)) { drawLine(); return; }
+    looking = u; drawLine();
+    const r = await unbroken(() => ask("fetchMeta", [u], null, 20000), r => r && !r.err, () => m.closed);
+    if (looking === u) looking = "";
+    if (m.closed || cleanUrl(urlIn.value) !== u) return;
+    pg = !r || r.err ? { k: normKey(u), failed: true, title: "", desc: "", img: "", icon: "", final: "" } : pageSays(u, r);
+    // a title is only put in where there is none, or where the last page looked up put one
+    if (pg.title && (!titleIn.value.trim() || (autoTitle !== null && titleIn.value === autoTitle))) { titleIn.value = autoTitle = pg.title; dimCopy(); }
+    drawIco(); loadPre(); drawLine();
+  }
+  const dimCopy = () => m.body.querySelectorAll('[data-cp="copy"]').forEach(b => { b.disabled = !q("#" + b.dataset.for).value.trim(); });
+  ["input", "change"].forEach(t => m.body.addEventListener(t, dimCopy, true));
+  dimCopy();
+  urlIn.addEventListener("input", () => { typing = true; drawLine(); drawIco(); });
+  urlIn.addEventListener("paste", () => setTimeout(() => urlIn.dispatchEvent(new Event("change"))));
+  urlIn.addEventListener("change", () => {
+    typing = false;
+    if (!cleanUrl(urlIn.value) && urlIn.value.trim()) { const u = pullUrl(urlIn.value); if (cleanUrl(u)) urlIn.value = u; else tried = true; }
+    if (moved()) { drawIco(); loadPre(); }
+    look();
   });
+  if (isNew && !d.url && clipOffer && !findByUrl(clipOffer)) offered = clipOffer;
   // everything Save would keep, to tell whether Back would lose something
-  const state = () => JSON.stringify([urlIn.value, titleIn.value, q("#eNote").value, d.tags.concat(tagIn.value.trim()).filter(Boolean), [...fsel], !!d.pin, !!d.later, openIn, d.hue, d.pic || "", d.ico || "", noPg]);
+  const state = () => JSON.stringify([urlIn.value, titleIn.value, q("#eNote").value, d.tags.concat(tagIn.value.trim()).filter(Boolean), [...fsel], !!d.pin, !!d.later, openIn, d.hue, d.pic || "", d.ico || "", noPg, pg && pg.got ? pg.img : ""]);
   const asOpened = state();
-  m.dirty = () => state() !== asOpened;
+  m.dirty = () => state() !== asOpened && !(isNew && autoOnly());
+  // a title the page filled in by itself is nothing to ask about
+  const autoOnly = () => { if (autoTitle === null || titleIn.value !== autoTitle) return false; const s = JSON.parse(state()); s[1] = titleWas; s[s.length - 1] = ""; return JSON.stringify(s) === asOpened; };
+  ready = true;
+  if (isNew && d.url) look(); else drawLine();   // a shared link is read straight away
   m.link = link || null;
   m.secret = () => !!(link && isPrivLink(link)) || fsel.has(PRIV);
   function save(){
     takeTags();
     const u = cleanUrl(urlIn.value);
-    if (!u) { err.textContent = "That doesn’t look like a web address."; err.hidden = false; return false; }
-    const dup = findByUrl(u);
-    if (dup && (!link || dup.id !== link.id)) { err.textContent = "Already saved as “" + (dup.title || domain(dup.url)) + "”."; err.hidden = false; return false; }
+    if (!u || twinOf(u)) { tried = true; typing = false; drawLine(); m.body.scrollTo({ top: 0, behavior: "smooth" }); return false; }
+    moved();
+    const p = pgHas() && !pg.failed ? pg : null;
     const fl = [...fsel], fid = fl[0] || null;
     const fields = { url: u, title: titleIn.value.trim(), note: q("#eNote").value.trim(), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, later: d.later && fid !== PRIV, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "", noimg: noPg };
-    if (noPg && link) link.img = "";
+    if (p && !fields.title) fields.title = p.title;
     if (link) {
       const urlChanged = normKey(link.url) !== normKey(u), wasLater = link.later;
       Object.assign(link, fields);
       if (fields.later && !wasLater) link.read = false;
-      if (urlChanged) { link.st = null; link.img = ""; link.noimg = false; link.icon = ""; link.desc = ""; }
+      if (urlChanged) { link.st = null; link.img = ""; link.icon = ""; link.desc = ""; }
+      if (p) Object.assign(link, { img: p.img, icon: p.icon || link.icon, desc: p.desc || link.desc });
+      if (noPg) link.img = "";
+      // deleted while it was open (an Undo, say): what was typed is not thrown away
+      if (!byId(link.id)) { db.links.unshift(link); db.trash = (db.trash || []).filter(t => t.l.id !== link.id); }
       persist(); render(); toast("Saved");
-      if (urlChanged || !link.title) enrich(link);
+      if ((urlChanged && !p) || !link.title) enrich(link);
     } else {
       const l = newLink(u, fields);
+      if (p) Object.assign(l, { img: noPg ? "" : p.img, icon: p.icon, desc: p.desc });
       db.settings.lastFolder = fid;
       db.links.unshift(l); persist(); render(); toast("Link added");
-      enrich(l, false, true);
+      if (!p) enrich(l, false, true);
     }
   }
   return m;
