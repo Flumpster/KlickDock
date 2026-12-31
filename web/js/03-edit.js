@@ -119,7 +119,7 @@ function openEditor(link, pre){
     '<div class="fld"><span class="lbl">Colour</span><div class="swatches" id="eHue">' + [null].concat(PALETTE).map(h => '<button type="button" class="swatch' + (h === null ? " auto" : "") + ((d.hue == null ? null : d.hue) === h ? " on" : "") + '" data-h="' + (h === null ? "" : h) + '" aria-label="' + (h === null ? "Automatic" : "Colour " + h) + '"' + (h === null ? "" : ' style="--h:' + h + '"') + '>' + (h === null ? "A" : "") + '</button>').join("") + '</div></div>' +
     toggleHtml("ePin", "Pin to the top", "Pinned links also appear in the quick launcher", d.pin) +
     toggleHtml("eLater", "Reading list", "Keep it to read later", d.later);
-  const m = modal({ title: isNew ? "Add a link" : "Edit link", body: html, wide: false, focus: !isNew, actions: (isNew ? [] : [{ label: "Delete", cls: "danger e-del", icon: IC.trash, fn: () => { withUndo("Link deleted", () => { trashLinks([link]); db.links = db.links.filter(x => x.id !== link.id); }); } }]).concat([{ label: "Cancel", fn: () => { m.leave(); return false; } }, { label: isNew ? "Save" : "Save changes", cls: "pri", fn: save }]) });
+  const m = modal({ title: isNew ? "Add a link" : "Edit link", body: html, wide: false, focus: !isNew, actions: (isNew ? [] : [{ label: "Delete", cls: "danger e-del", icon: IC.trash, fn: async () => { if (isPrivLink(link) && !(await askPrivDel(link))) return false; withUndo("Link deleted", () => { trashLinks([link]); db.links = db.links.filter(x => x.id !== link.id); }); } }]).concat([{ label: "Cancel", fn: () => { m.leave(); return false; } }, { label: isNew ? "Save" : "Save changes", cls: "pri", fn: save }]) });
   m.el.classList.add("ep-win"); slideShut(m);   // Edit link slides up and down like the picture editor
   // it is a long window and slow to draw the first time, so it is held below the screen until drawn. Otherwise the start of the slide is skipped
   m.el.classList.add("ep-hold"); requestAnimationFrame(() => requestAnimationFrame(() => { m.el.classList.remove("ep-hold"); if (m.el.classList.contains("sf-after")) m.el._in = Date.now(); }));
@@ -465,18 +465,85 @@ function bindFSummary(root, sel, changed){
     if (out) { sel.clear(); out.forEach(x => sel.add(x)); draw(); }
   });
 }
-// "moving" is for links being moved: its button says what will happen, as nothing ticked takes them out of every folder
-function pickFolders(title, current, moving){
+// a folder made in a window that was then cancelled goes again, unless something is in it already
+function unmake(made){
+  const n = db.folders.length;
+  db.folders = db.folders.filter(f => !made.includes(f.id) || db.links.some(l => fids(l).includes(f.id)) || db.folders.some(x => x.parent === f.id && !made.includes(x.id)));
+  if (db.folders.length !== n) { persist(); render(); }
+}
+function pickFolders(title, current){
   return new Promise(res => {
     const sel = new Set(current || []), made = []; let out;
-    const label = () => !moving ? "Done" : sel.size > 1 ? "Move to " + sel.size : sel.size ? "Move here" : "No folder";
-    const m = modal({ title, body: '<div id="pfChecks"></div>', onClose: () => {
-      // a folder made here goes again when the window is cancelled, unless something is in it already
-      if (!out) { const n = db.folders.length; db.folders = db.folders.filter(f => !made.includes(f.id) || db.links.some(l => fids(l).includes(f.id)) || db.folders.some(x => x.parent === f.id && !made.includes(x.id))); if (db.folders.length !== n) { persist(); render(); } }
-      res(out);
-    }, over: true, actions: [{ label: "Cancel" }, { id: "pfOk", label: label(), cls: "pri", fn: () => { out = [...sel]; } }] });
-    bindFChecks(m.body.querySelector("#pfChecks"), sel, made, () => { m.foot.querySelector("#pfOk span").textContent = label(); });
+    const m = modal({ title, body: '<div id="pfChecks"></div>', onClose: () => { if (!out) unmake(made); res(out); },
+      over: true, actions: [{ label: "Cancel" }, { id: "pfOk", label: "Done", cls: "pri", fn: () => { out = [...sel]; } }] });
+    // it goes away when the Private folder locks: a link put in there while it is locked would be saved nowhere
+    m.shows = () => privOpen;
+    bindFChecks(m.body.querySelector("#pfChecks"), sel, made);
   });
+}
+// Moving the ticked links. Move takes them out of the folders they are in, Add leaves them there too. The same two words as dropping a card on a folder.
+function moveDialog(L){
+  const made = [], n = L.length, NONE = "-";
+  const priv = L.some(isPrivLink);   // the Private folder can't be mixed with other folders, so then there is only moving
+  let add = false, to = "", also = new Set(), done = false;
+  const has = id => L.filter(l => id === NONE ? !l.folder : fids(l).includes(id)).length;
+  const only = id => L.filter(l => id === NONE ? !l.folder : fids(l).join() === id).length;   // in that one and no other
+  const m = modal({ title: "Move " + plural(n, "link"), icon: IC.moveto, onClose: () => { if (!done) unmake(made); }, body:
+    (priv ? "" : '<div class="seg full txt slx-how"><button type="button" class="on" data-how="move">Move</button><button type="button" data-how="add">Add</button></div>') +
+    '<p class="slx-say"></p>' +
+    (db.folders.length > 8 ? '<div class="fdx-bar"><input class="field" type="search" placeholder="Search folders" aria-label="Search folders" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div>' : "") +
+    '<div class="fchecks fdx-list"></div><button type="button" class="fck new" data-new="1"><i>+</i><span class="nm">New folder…</span></button>',
+    actions: [{ label: "Cancel" }, { id: "slxOk", label: "Move", cls: "pri", fn: save }] });
+  m.shows = () => privOpen;   // as in pickFolders
+  const q = s => m.body.querySelector(s), list = q(".fchecks"), find = q("input"), ok = m.foot.querySelector("#slxOk");
+  const row = (id, ic, name, pad, sub) => {
+    const c = has(id), stay = add ? c === n || id === NONE : only(id) === n, on = add ? id !== NONE && stay || also.has(id) : to === id;
+    return '<button type="button" class="fck' + (on ? " on" : "") + (stay ? " slx-stay" : "") + (add ? "" : " slx-one") + '" data-f="' + esc(id) + '" role="' + (add ? "checkbox" : "radio") + '" aria-checked="' + on + '"' + (stay ? " disabled" : "") + ' style="padding-left:' + pad + 'px"><i>' + IC.check + '</i>' + ic +
+      '<span class="nm">' + esc(name) + (sub ? '<small>in ' + esc(sub) + '</small>' : "") + '</span>' + (c ? '<em>' + (c === n ? n === 1 ? "In here" : "All in here" : c + " in here") + '</em>' : "") + '</button>';
+  };
+  function draw(){
+    const k = find ? fold(find.value).trim() : "", top = list.scrollTop;
+    q(".slx-say").textContent = (add ? "Keeps " : "Takes ") + (n === 1 ? "it" : "them") + (add ? " in the old folders too." : " out of the old folders.");
+    const name = f => f.id === PRIV ? "Private folder" : f.name, path = f => f.id === PRIV ? "Private folder" : folderPath(f.id);
+    list.innerHTML = (!k ? row(NONE, IC.inbox, "No folder", 10) : "") +
+      folderTree().filter(({ f }) => (!add || f.id !== PRIV) && (!k || fold(path(f)).includes(k))).map(({ f, depth }) => row(f.id, f.id === PRIV ? IC.lock : IC.folder, name(f), k ? 10 : folderPad(depth), k && f.parent ? folderPath(f.parent) : "")).join("") ||
+      '<p class="muted fdx-none">' + (k ? "No folders found" : "No folders yet") + '</p>';
+    list.scrollTop = top;
+    ok.querySelector("span").textContent = add ? "Add" : "Move";
+    ok.disabled = add ? !also.size : !to;
+  }
+  function save(){
+    const ids = add ? [...also].filter(folderById) : to === NONE ? [] : [to];
+    if (add ? !ids.length : !to || ids.length && !folderById(to)) return false;
+    done = true;
+    const ch = L.filter(l => db.links.includes(l) && (add ? ids.some(i => !fids(l).includes(i)) : fids(l).join() !== ids.join()));
+    clearSel();
+    withUndo((add ? "Added " : "Moved ") + plural(ch.length, "link") + " to " + (!ids.length ? "No folder" : ids.length > 1 ? ids.length + " folders" : ids[0] === PRIV ? "the Private folder" : folderName(ids[0])), () => ch.forEach(l => setFolders(l, add ? fids(l).concat(ids) : ids)));
+  }
+  const pick = id => { if (!add) to = to === id ? "" : id; else if (also.has(id)) also.delete(id); else also.add(id); };
+  m.body.addEventListener("click", async e => {
+    const how = e.target.closest("[data-how]");
+    if (how) {
+      const next = how.dataset.how === "add"; if (next === add) return;
+      // what was picked goes along to the other side when it can be picked there
+      if (next) also = new Set(to && to !== NONE && to !== PRIV && has(to) < n ? [to] : []);
+      else { const x = [...also]; to = x.length === 1 && only(x[0]) < n ? x[0] : ""; }
+      add = next; m.body.querySelectorAll("[data-how]").forEach(b => b.classList.toggle("on", b === how)); draw(); return;
+    }
+    const b = e.target.closest(".fck"); if (!b || b.disabled) return;
+    if (b.dataset.new) {
+      const f = await newFolderFlow(); if (!f || m.closed) return;
+      made.push(f.id); if (add) also.add(f.id); else to = f.id;
+      if (find) find.value = "";
+      draw();
+      const r = list.querySelector('[data-f="' + f.id + '"]'); if (r) r.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    pick(b.dataset.f); draw();
+  });
+  if (find) { find.addEventListener("input", () => { draw(); list.scrollTop = 0; }); find.addEventListener("keydown", e => { if (e.key === "Enter") find.blur(); }); }
+  draw(); kdsGrip(list);
+  requestAnimationFrame(() => { list.style.minHeight = list.offsetHeight + "px"; });   // the window keeps its size, whatever is searched
 }
 const folderClash = (name, parent) => "“" + name + "” is already in " + (parent ? "“" + folderName(parent) + "”" : "the top level");
 // One window for a new folder, a new name and a move. It says straight away when that place has a folder with the same name.

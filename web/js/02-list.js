@@ -675,18 +675,22 @@ function watchMore(){ if (!moreWatch) return; moreWatch.disconnect(); const b = 
 function renderSel(){
   // here rather than in syncSel only, because a redraw keeps the old Pinned row with whatever marks it had
   document.querySelectorAll("#content .tile[data-id], #content .card[data-id], #content .row[data-id]").forEach(el => el.classList.toggle("sel", sel.has(el.dataset.id)));
-  const bar = $("selbar");
+  const bar = $("selbar"), selL = db.links.filter(l => sel.has(l.id));
+  // a ticked link that has gone since, deleted from its own menu say, no longer counts
+  if (selL.length < sel.size) { const there = new Set(selL.map(l => l.id)); [...sel].forEach(id => there.has(id) || sel.delete(id)); if (!sel.size && !selManual) selecting = false; }
   document.body.classList.toggle("selecting", selecting);
   document.querySelectorAll('[data-act="select"]').forEach(b => b.classList.toggle("on", selecting));
   if (!selecting) { bar.hidden = true; return; }
   bar.hidden = false;
   const vis = visibleLinks(true), allSel = vis.length > 0 && vis.every(l => sel.has(l.id));
-  const selL = db.links.filter(l => sel.has(l.id)), pinnedN = selL.filter(l => l.pin).length;
+  const pinnedN = selL.filter(l => l.pin).length;
   const unpinMode = pinnedN * 2 > selL.length;   // mostly pinned: the button unpins, otherwise it pins
   const pinName = (unpinMode ? "Unpin" : "Pin") + (pinnedN > 0 && pinnedN < selL.length ? " " + (unpinMode ? pinnedN : selL.length - pinnedN) : "");
-  const b = (act, ic, nm) => '<button class="icon-btn" data-sel="' + act + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '<span>' + nm + '</span></button>';
+  const priv = selL.length ? selL.every(isPrivLink) : inPriv();   // private links can't go on the reading list
+  bar.classList.toggle("slx-six", priv);
+  const b = (act, ic, nm) => '<button class="icon-btn" data-sel="' + act + '" aria-label="' + nm + '" title="' + nm + '"' + (act !== "all" && !selL.length ? " disabled" : "") + '>' + ic + '<span>' + nm + '</span></button>';
   bar.innerHTML = '<button class="icon-btn" data-sel="cancel" aria-label="Cancel">' + IC.x + '</button><span class="cnt">' + sel.size + '<span class="w"> selected</span></span>' +
-    b("all", IC.select, allSel ? "None" : "All") + b("open", IC.tabs, "Open") + b("move", IC.folder, "Move") + b("tag", IC.tag, "Tag") + (selL.length && selL.every(isPrivLink) ? "" : b("read", IC.later, "Reading")) + b("pin", IC.pin, pinName) + b("del", IC.trash, "Delete");
+    b("all", IC.select, allSel ? "None" : "All") + b("open", IC.tabs, "Open") + b("move", IC.folder, "Move") + b("tag", IC.tag, "Tag") + (priv ? "" : b("read", IC.later, "Reading")) + b("pin", IC.pin, pinName) + b("del", IC.trash, "Delete");
 }
 function render(){
   const q = $("q"); if (q.value !== query) q.value = query;
@@ -701,34 +705,40 @@ function render(){
 function clearSel(){ sel.clear(); selecting = false; selManual = false; }
 // Changes the marks in place so the icons are not rebuilt (rebuilding them made some flicker)
 function syncSel(){ renderSel(); }
-function startSel(id){ selecting = true; selManual = !id; if (id) sel.add(id); syncSel(); try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
+function startSel(id){ if (reordering) toggleReorder(); selecting = true; selManual = !id; if (id) sel.add(id); syncSel(); try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
 function toggleSel(id){ if (sel.has(id)) sel.delete(id); else sel.add(id); if (!sel.size && !selManual) selecting = false; syncSel(); }
 // ticked, but not in the list on screen, because of a search made since
 function awayN(list){ const on = new Set(list.map(l => l.id)); return [...sel].filter(id => !on.has(id)).length; }
-function selected(){ return db.links.filter(l => sel.has(l.id)); }
+// in the order they are on screen, the ones out of view last
+function selected(){
+  const list = visibleLinks(), top = $("pinStrip") ? list.filter(l => l.pin).concat(list.filter(l => !l.pin)) : list;
+  const at = new Map(top.map((l, i) => [l.id, i])), n = l => at.has(l.id) ? at.get(l.id) : at.size;
+  return db.links.filter(l => sel.has(l.id)).sort((a, b) => n(a) - n(b));
+}
 async function selAction(a){
   const L = selected();
   if (a === "cancel") { clearSel(); render(); return; }
   if (a === "all") { const vis = visibleLinks(true); if (vis.length && vis.every(l => sel.has(l.id))) vis.forEach(l => sel.delete(l.id)); else vis.forEach(l => sel.add(l.id)); syncSel(); return; }
   if (!L.length) return;
   if (a === "open") {
-    await openMany(L);
-    clearSel(); render();
+    const went = await openMany(L, true); if (!went) return;
+    went.forEach(l => sel.delete(l.id));
+    if (sel.size) toast(went.length + " opened, " + sel.size + " still selected"); else clearSel();
+    render();
   } else if (a === "move") {
-    const ids = await pickFolders("Move " + plural(L.length, "link"), fids(L[0]).filter(i => L.every(l => fids(l).includes(i))), true);
-    if (ids === undefined) return;
-    withUndo("Moved " + plural(L.length, "link"), () => L.forEach(l => { setFolders(l, ids); })); clearSel(); render();
+    moveDialog(L);
   } else if (a === "tag") {
     selTags(L);
   } else if (a === "read") {
     selReading(L);
   } else if (a === "pin") {
     const on = !(L.filter(l => l.pin).length * 2 > L.length);   // same rule as the button label
-    const ch = L.filter(l => !!l.pin !== on); ch.forEach(l => { l.pin = on; }); persist(); clearSel(); render(); toast((on ? "Pinned " : "Unpinned ") + plural(ch.length, "link"));
+    const ch = L.filter(l => !!l.pin !== on); clearSel(); withUndo((on ? "Pinned " : "Unpinned ") + plural(ch.length, "link"), () => ch.forEach(l => { l.pin = on; }));
   } else if (a === "del") {
-    const away = awayN(visibleLinks(true));
-    if (!(await confirmBox("Delete " + plural(L.length, "link") + "?", (L.length === 1 ? "It goes" : "They go") + " to Trash. You can undo right after." + (away ? " " + (away === 1 ? "1 of them isn’t" : away + " of them aren’t") + " in the list on screen." : ""), "Delete", true))) return;
-    withUndo("Deleted " + plural(L.length, "link"), () => { trashLinks(db.links.filter(l => sel.has(l.id))); db.links = db.links.filter(l => !sel.has(l.id)); }); clearSel(); render();
+    const away = awayN(visibleLinks(true)), noTrash = L.filter(isPrivLink).length;
+    if (!(await confirmBox("Delete " + plural(L.length, "link") + "?", (noTrash === L.length ? "Private links don’t go to Trash." : (L.length === 1 ? "It goes" : "They go") + " to Trash" + (noTrash ? ", except the private ones." : ".")) + " You can undo right after." + (away ? " " + (away === 1 ? "1 of them isn’t" : away + " of them aren’t") + " in the list on screen." : ""), "Delete", true))) return;
+    const out = new Set(sel); if (!out.size) return;   // the Private folder locked while it was asking
+    clearSel(); withUndo("Deleted " + plural(L.length, "link"), () => { trashLinks(L); db.links = db.links.filter(l => !out.has(l.id)); });
   }
 }
 
@@ -786,7 +796,7 @@ function selTags(L){
 function selReading(L){
   L = L.filter(l => !isPrivLink(l));
   const out = L.filter(l => !l.later), unread = L.filter(l => l.later && !l.read), inl = L.filter(l => l.later);
-  const go = (list, label, fn) => () => { withUndo(label + " " + plural(list.length, "link"), () => list.forEach(fn)); clearSel(); render(); };
+  const go = (list, label, fn) => () => { clearSel(); withUndo(label + " " + plural(list.length, "link"), () => list.forEach(fn)); };
   menuSheet("Reading list", [
     out.length ? { icon: IC.later, label: "Add to reading list", small: String(out.length), fn: go(out, "Added", l => { l.later = true; l.read = false; }) } : null,
     unread.length ? { icon: IC.check, label: "Mark as read", small: String(unread.length), fn: go(unread, "Marked as read", l => { l.read = true; }) } : null,
@@ -803,20 +813,22 @@ function chooseOpenHow(n){
     ]);
   });
 }
-async function openMany(L){
+// gives back the ones it opened, or nothing when it was cancelled
+async function openMany(L, ticked){
   if (!L.length) return;
   const m = db.settings.openMode;
   const how = m === "external" || m === "internal" ? m : await chooseOpenHow(L.length);
   if (!how) return;
   const cap = how === "external" ? 10 : 40, over = L.length > cap;
   if (how === "external" ? L.length > 3 : L.length > 12) {
-    const ok = await confirmBox("Open " + (over ? "the first " + cap : "all " + L.length) + " links?", (how === "external" ? "Each one opens in your external browser." : "They open as tabs in the built-in browser.") + (over ? " The rest are left out. Open them in another go." : ""), "Open", false);
+    const ok = await confirmBox("Open " + (over ? "the first " + cap : "all " + L.length) + " links?", (how === "external" ? "Each one opens in your external browser." : "They open as tabs in the built-in browser.") + (over ? ticked ? " The rest stay selected, for another go." : " The rest are left out. Open them in another go." : ""), "Open", false);
     if (!ok) return;
   }
   const part = L.slice(0, cap);
   if (NATIVE) nat(how === "external" ? "openExternalMany" : "openInternalMany", JSON.stringify(part.map(l => ({ url: l.url, title: l.title }))));
   else part.slice(0, 8).forEach(l => window.open(l.url, "_blank", "noopener"));
   part.forEach(markOpened); persist();
+  return part;
 }
 function markOpened(l){ l.opened = now(); l.n = (l.n || 0) + 1; if (l.later) l.read = true; }
 function effectiveMode(l){ return l.openIn !== "default" ? l.openIn : db.settings.openMode; }
@@ -834,6 +846,8 @@ function openAsk(l){
   ], l.url);
   if (isPrivLink(l)) m.shows = () => true;
 }
+// false too when the folder locked while it was asking
+const askPrivDel = async l => await confirmBox("Delete this private link?", "Private links don’t go to Trash. You can undo right after.", "Delete", true) && !!byId(l.id);
 function linkMenu(l, btn){
   const m = menuSheet(l.title || domain(l.url), [
     { icon: IC.tabs, label: "Open in KlickDock", fn: () => openLink(l, "internal") },
@@ -843,7 +857,7 @@ function linkMenu(l, btn){
     { icon: IC.pin, label: l.pin ? "Unpin" : "Pin", fn: () => { l.pin = !l.pin; persist(); render(); toast(l.pin ? "Pinned" : "Unpinned"); } },
     isPrivLink(l) ? null : { icon: IC.later, label: l.later ? "Remove from reading list" : "Add to reading list", fn: () => { l.later = !l.later; if (l.later) l.read = false; persist(); render(); toast(l.later ? "Added to the reading list" : "Removed from the reading list"); } },
     l.later ? { icon: IC.check, label: l.read ? "Mark as unread" : "Mark as read", fn: () => { l.read = !l.read; persist(); render(); } } : null,
-    { icon: IC.folder, label: "Folders", small: l.folder ? folderName(l.folder) + ((l.xf || []).length ? " +" + l.xf.length : "") : "", fn: async () => { const ids = await pickFolders("Folders", fids(l)); if (ids !== undefined) { setFolders(l, ids); persist(); render(); toast("Saved"); } } },
+    { icon: IC.folder, label: "Folders", small: l.folder ? folderName(l.folder) + ((l.xf || []).length ? " +" + l.xf.length : "") : "", fn: async () => { const ids = await pickFolders("Folders", fids(l)); if (ids && ids.join() !== fids(l).join()) withUndo("Folders saved", () => setFolders(l, ids)); } },
     { icon: IC.tag, label: "Tags", small: l.tags.length ? l.tags[0].slice(0, 20) + (l.tags.length > 1 ? " +" + (l.tags.length - 1) : "") : "", fn: () => selTags([l]) },
     "-",
     { icon: IC.copy, label: "Copy link", fn: () => copyText(l.url, "Link copied") },
@@ -851,7 +865,10 @@ function linkMenu(l, btn){
     { icon: IC.refresh, label: "Check this link", fn: () => checkOne(l) },
     isMoved(l) ? { icon: IC.link, label: sameAs(l, l.st.to) ? "Merge with the saved copy" : "Use the new address", fn: () => { moveLink(l, l.st.to); } } : null,
     "-",
-    { icon: IC.trash, label: "Delete", danger: true, fn: () => withUndo("Link deleted", () => { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); }) }
+    { icon: IC.trash, label: "Delete", danger: true, fn: async () => {
+      if (isPrivLink(l) && !(await askPrivDel(l))) return;
+      withUndo("Link deleted", () => { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); });
+    } }
   ], l.url, null, btn);
   if (isPrivLink(l)) m.shows = () => true;
   // the header shows the link's own icon (the chosen one first), its letter if there is none, and the rows get icon tiles
@@ -908,9 +925,9 @@ function bindList(){
     if (lay) { setLayout(lay.dataset.layout); persist(); render(); return; }
     if (!item || reordering) return;
     if (!selecting && e.target.closest(".flags")) return;   // a tap on the badges, or the space between them, doesn't open the link
-    if (item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;   // launcher tiles: only a little room around the icon and name counts
+    if (!selecting && item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;   // launcher tiles: only a little room around the icon and name counts
     const l = byId(item.dataset.id); if (!l) return;
-    if (act && act.dataset.act === "menu") { linkMenu(l, act); return; }
+    if (act && act.dataset.act === "menu" && !selecting) { linkMenu(l, act); return; }   // while selecting the menu button is the tick
     if (selecting) toggleSel(l.id); else openLink(l);
   });
   c.addEventListener("change", e => { if (e.target.id === "sortSel") { setSort(e.target.value); toTop(); persist(); render(); } });
@@ -931,7 +948,7 @@ function bindList(){
   c.addEventListener("pointerup", () => { cancel(); setTimeout(() => { swallow = false; }, 60); });
   c.addEventListener("pointercancel", cancel);
   c.addEventListener("scroll", cancel, { passive: true });
-  c.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.classList.contains("tile")) { const l = byId(e.target.dataset.id); if (l) openLink(l); } });
+  c.addEventListener("keydown", e => { if (e.key === "Enter" && !reordering && e.target.classList.contains("tile")) { const l = byId(e.target.dataset.id); if (l) selecting ? toggleSel(l.id) : openLink(l); } });
 
   { let fT = 0, fId = "", fX = 0, fY = 0, fDone = false; const side = $("side");
     const fCancel = () => { clearTimeout(fT); fId = ""; };
@@ -991,8 +1008,9 @@ function applyOrder(ids){
 // Going in to move links changes nothing by itself. The order on screen becomes My order once a card has really been moved.
 let orderWas = null;
 function ownOrder(){
-  const sort = sortNow(); if (sort === "mine") return;
-  orderWas = { ids: db.links.map(l => l.id), key: sortSection(), sort };
+  const sort = sortNow();
+  if (!orderWas) orderWas = { ids: db.links.map(l => l.id), key: sortSection(), sort, set: (db.settings.sorts || {})[sortSection()], pins: new Map() };
+  if (sort === "mine") return;
   applyOrder(visibleLinks().map(l => l.id)); setSort("mine");
   const s = $("sortSel"); if (s) s.value = "mine";
 }
@@ -1004,10 +1022,10 @@ function toggleReorder(){
   } else {
     reordering = false;
     const was = orderWas; orderWas = null;
-    // the first card moved while on another sort put a new order over the one made by hand before
-    if (was) toast("Saved as My order", { action: "Undo", fn: () => {
+    if (was) toast(was.sort === "mine" ? "Order saved" : "Saved as My order", { action: "Undo", fn: () => {
       const at = new Map(was.ids.map((id, i) => [id, i])), n = l => at.has(l.id) ? at.get(l.id) : -1;
-      db.links.sort((a, b) => n(a) - n(b)); db.settings.sorts = { ...(db.settings.sorts || {}), [was.key]: was.sort };
+      db.links.sort((a, b) => n(a) - n(b)); db.settings.sorts = { ...(db.settings.sorts || {}), [was.key]: was.set || was.sort };
+      was.pins.forEach((pin, id) => { const l = byId(id); if (l) l.pin = pin; });
       persist(); render();
     } });
   }
@@ -1364,7 +1382,7 @@ function initSwipeSel(){
   c.addEventListener("touchstart", e => {
     end();
     if (e.touches.length !== 1 || reordering) return;
-    const item = e.target.closest("[data-id]"); if (!item || e.target.closest("[data-act]")) return;
+    const item = e.target.closest("[data-id]"); if (!item || !selecting && e.target.closest("[data-act]")) return;
     const t = e.touches[0];
     touch = { id: item.dataset.id, x: t.clientX, y: t.clientY };
   }, { passive: true });
@@ -1522,8 +1540,8 @@ function initReorder(){
         // over a folder (sidebar or tray): the card waits to be dropped in it, and the list stays as it is
         let want = under && under.closest('#side [data-view="folder"], #side [data-view="inbox"], #side [data-act="openPrivate"], .ftray-i');
         const toPriv = !!want && (want.dataset.id === PRIV || want.dataset.act === "openPrivate");
-        if (want && (toPriv ? isPrivLink(l0) : want.dataset.view === "folder" ? fids(l0).includes(want.dataset.id) : !l0.folder)) want = null;
-        if (want !== dropEl) { if (dropEl) dropEl.classList.remove("dropin", "nodrop"); dropEl = want; if (dropEl) dropEl.classList.add(toPriv && !privOpen ? "nodrop" : "dropin"); chip.classList.toggle("tofolder", !!dropEl); }
+        const there = !!want && (toPriv ? isPrivLink(l0) : want.dataset.view === "folder" ? fids(l0).includes(want.dataset.id) : !l0.folder);   // it is in that one already
+        if (want !== dropEl) { if (dropEl) dropEl.classList.remove("dropin", "nodrop"); dropEl = want; if (dropEl) dropEl.classList.add(there || toPriv && !privOpen ? "nodrop" : "dropin"); chip.classList.toggle("tofolder", !!dropEl); }
         if (dropEl) {}
         else if (cont && cont !== box) moveTo(cont, t && t.parentElement === cont ? t : null);
         else if (t && t !== el && t.parentElement === box && restsAt(t, x, py)) reorder(t);
@@ -1545,18 +1563,20 @@ function initReorder(){
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
       cancelAnimationFrame(raf); c.style.scrollBehavior = ""; c.style.overflowAnchor = ""; $("side").style.scrollBehavior = "";
       try { c.releasePointerCapture(e.pointerId); } catch (x) {}
-      // the private folder only takes links while it is unlocked
-      if (dropEl && !privOpen && (dropEl.dataset.id === PRIV || dropEl.dataset.act === "openPrivate")) {
+      // a folder it is in already, or the private folder while that is locked: nothing is changed, the order neither
+      if (dropEl && dropEl.classList.contains("nodrop")) {
+        const p = dropEl.dataset.id === PRIV || dropEl.dataset.act === "openPrivate";
         dropEl.classList.remove("nodrop"); chip.remove(); if (tray) tray.remove();
-        render(); toast("Unlock the Private folder first");
+        render(); toast(p && !privOpen ? "Unlock the Private folder first" : p ? "Already in the Private folder" : dropEl.dataset.view === "inbox" ? "Already in no folder" : "Already in " + folderName(dropEl.dataset.id));
         return;
       }
       // dropped on a folder: the link is only being filed, so it keeps the pin it had even if the finger crossed the other section on the way
       if (dropEl) {}
       else if (cross) {
         const nowPin = box === strip;
+        if (moved()) { ownOrder(); if (startPin !== nowPin && !orderWas.pins.has(l0.id)) orderWas.pins.set(l0.id, startPin); }
         l0.pin = nowPin;
-        if (moved()) { ownOrder(); applyOrder(idsOf(strip)); applyOrder(idsOf(items)); }
+        if (moved()) { applyOrder(idsOf(strip)); applyOrder(idsOf(items)); }
       } else if (moved()) { ownOrder(); applyOrder(idsOf(box)); }
       persist();
       if (tray) { tray.remove(); }
@@ -1570,9 +1590,8 @@ function initReorder(){
         setTimeout(() => chip.remove(), 230);
         el.classList.remove("slot");
         // a link that is in no folder yet is simply filed. One that is already in folders asks whether to move it or add the folder.
-        if (fid && fid !== PRIV && fids(l0).join() === fid) toast("Already in " + folderName(fid));
-        else if (!fid || !l0.folder || fid === PRIV || isPrivLink(l0)) withUndo(fid ? "Moved to " + folderName(fid) : "Moved to No folder", () => { setFolders(l0, [fid]); });
-        else dropChoice(l0, fid);
+        if (!fid || !l0.folder || fid === PRIV || isPrivLink(l0)) withUndo(fid ? "Moved to " + folderName(fid) : "Moved to No folder", () => { setFolders(l0, [fid]); });
+        else { render(); dropChoice(l0, fid); }   // drawn again first, or a cancelled drop leaves the card where it was carried past
         return;
       }
       // the chip drops into the slot and the real item shows up in it

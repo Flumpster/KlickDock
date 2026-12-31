@@ -4,7 +4,12 @@ function toolsMenu(){
   const dead = db.links.filter(l => isDead(l) && !isPrivLink(l)).length;
   const m = menuSheet("KlickDock", [
     "# Links",
-    { icon: IC.select, label: "Select links", fn: () => { if (!db.links.length) return toast("Nothing to select yet"); startSel(""); selecting = true; render(); } },
+    { icon: IC.select, label: "Select links", fn: () => { 
+      // Trash, the passwords and an empty section have nothing to tick
+      if (view.t === "vault" || view.t === "trash" || !visibleLinks().length) setView("all");
+      if (!visibleLinks().length) return toast("Nothing to select yet");
+      startSel(""); render();
+    } },
     { icon: IC.refresh, label: "Check links", small: dead ? dead + " dead" : "", fn: () => checkDialog() },
     { icon: IC.merge, label: "Find duplicates", fn: dupesDialog },
     "# Passwords",

@@ -2233,3 +2233,27 @@ body.freordering .side-h .addbtn.fdx-az:disabled { opacity: .45; pointer-events:
 .sq-why { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
 .sq-why b { font-weight: 600; color: var(--faint); }
 html[data-ts] #content .tg .sq-m { background: none; box-shadow: none; text-decoration: underline; text-underline-offset: 2px; }   /* solid tags have a colour of their own */
+
+/* ---------- selecting and moving (slx-) ---------- */
+/* while selecting, the menu button is a tick in the same place */
+body.selecting #content .more { background: color-mix(in srgb, var(--surface) 88%, transparent); border-color: var(--muted); }
+body.selecting #content .more svg { visibility: hidden; }
+body.selecting #content .sel > .more, body.selecting #content .sel > .prev > .more { background: var(--accent); border-color: var(--accent); }
+body.selecting #content .sel > .more::after, body.selecting #content .sel > .prev > .more::after { content: ""; position: absolute; left: 50%; top: 50%; width: 26%; height: 50%; margin-top: -4%; border: solid #1a1a1a; border-width: 0 2.5px 2.5px 0; transform: translate(-50%, -58%) rotate(45deg); box-sizing: border-box; }
+body.selecting #content .row > .more { position: relative; top: 0; right: 0; }
+#selbar .icon-btn:disabled { opacity: .4; pointer-events: none; }
+/* one row beside the open side list or on a small tablet: the words go under the icons, so Delete is never pushed off the edge */
+@media (min-width: 641px) and (max-width: 859px), (min-width: 900px) and (max-width: 1099px) {
+  #selbar { gap: 0; padding-top: 6px; }
+  #selbar .icon-btn:not([data-sel="cancel"]) { flex: 1 1 0; min-width: 0; height: 50px; padding: 5px 0 0; grid-auto-flow: row; gap: 3px; justify-items: center; align-content: start; font-size: 12px; line-height: 1.1; }
+}
+/* the words change (All and None, Pin and Unpin 2), the buttons beside them stay where they are */
+@media (min-width: 860px) and (max-width: 899px), (min-width: 1100px) {
+  #selbar [data-sel="all"] { min-width: 88px; justify-content: start; }
+  #selbar [data-sel="pin"] { min-width: 102px; justify-content: start; }
+}
+@media (max-width: 640px) { #selbar.slx-six { grid-template-columns: repeat(6, 1fr); } #selbar.slx-six .cnt { grid-column: 2 / -1; } }
+.slx-how { margin-top: 6px; }
+.slx-say { margin: 10px 2px; font-size: 13.5px; line-height: 20px; color: var(--tdc, var(--tx-descr)); }
+.fck.slx-one i { border-radius: 50%; }
+.fck.slx-stay { opacity: .6; }
