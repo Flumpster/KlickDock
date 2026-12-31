@@ -1072,6 +1072,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private fun bgNext() {
         removeCallbacks(bgTimeout)
+        if (switchPic != null) { postDelayed(bgTimeout, 300); return }   // the page on screen is being laid out again, so the next one waits
         bgWait = null
         while (bgQueue.isNotEmpty()) {
             val t = bgQueue.removeAt(0)
@@ -1317,8 +1318,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         "var gid=CanvasRenderingContext2D.prototype.getImageData;CanvasRenderingContext2D.prototype.getImageData=function(){var r=gid.apply(this,arguments);try{if(r.data.length>64)r.data[0]=(r.data[0]+n)&255}catch(e){}return r};}" +
         "}catch(e){}})();"
     /** Desktop mode: the page is laid out 1280 wide, the way a desktop browser would. Only the top page of a tab in desktop mode, never the frames inside it. */
-    // a page that is briefly too wide while loading would shrink to fit and spring back, so the zoom is held until it has loaded
-    private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var f=kdab.fit?kdab.fit():0,hold=f>0?',minimum-scale='+f:'';var fix=function(){var h=document.head||document.documentElement;if(!h)return;var want='width=1280'+hold,l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content=want;h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!==want)l[i].content=want};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});var free=function(){if(hold){hold='';fix()}};addEventListener('load',function(){setTimeout(free,1500)});setTimeout(function(){free();o.disconnect()},8000)}catch(e){}})();"
+    // a page that is briefly too wide while loading would shrink to fit and spring back, so the zoom is held until it has loaded. The hold is for one width of
+    // screen, so it is worked out again when the tabs move or the screen turns, or the page would be cut off on the right
+    private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var f=kdab.fit?kdab.fit():0,hold=f>0?',minimum-scale='+f:'';var fix=function(){var h=document.head||document.documentElement;if(!h)return;var want='width=1280'+hold,l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content=want;h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!==want)l[i].content=want};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});var free=function(){if(hold){hold='';fix()}};var again=function(){if(!hold)return;var n=kdab.fit();if(n>0&&Math.abs(n-f)>.002){f=n;hold=',initial-scale='+n+',minimum-scale='+n;fix()}};window.__kdFit=again;addEventListener('resize',again);if(window.visualViewport)visualViewport.addEventListener('resize',again);addEventListener('load',function(){setTimeout(free,1500)});setTimeout(function(){free();o.disconnect()},8000)}catch(e){}})();"
     // the PC identity says x86_64, so the page must not be told this is an Android processor, or it can take us for a tablet
     private val PC_JS = "(function(){try{if(!window.kdab||!kdab.pc||!kdab.pc())return;Object.defineProperty(Navigator.prototype,'platform',{get:function(){return 'Linux x86_64'},configurable:true,enumerable:true})}catch(e){}})();"
     // notes for Page report: how wide the page looked as it started, and when it said tablet or desktop
@@ -1515,7 +1517,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             fun fit(): Double {
                 // a tab that is not on screen yet has no width of its own
                 val px = if (w.width > 0) w.width else w.resources.displayMetrics.widthPixels
-                return Math.floor(px / w.resources.displayMetrics.density / 1280.0 * 1000) / 1000
+                return Math.floor(px / w.resources.displayMetrics.density / 1280.0 * 100000) / 100000
             }
             @JavascriptInterface
             fun pc(): Boolean = t.ident == "pc"
@@ -1739,6 +1741,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun select(t: Tab) {
+        if (t !== current) switchDone()
+        (t.web as? PullWeb)?.hold = false
         pullSpin.hide()
         barsAway(false)
         if (t !== current) closeFind()
@@ -1759,7 +1763,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         chipShown = null
         tabs.forEach { it.web.visibility = if (it === t || it === cover) View.VISIBLE else View.INVISIBLE }   // invisible rather than gone, so a hidden page is already the right width when it is picked
         cover?.let { holdCover(it, t) }
-        if (t.painted) widthCheck(t)
         if (isOpen) loadIfNeeded(t)
         t.web.onResume()
         if (!keepKeys) t.web.requestFocus()
@@ -2303,17 +2306,19 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         // the bar only scrolls when a different tab is picked. A title arriving moves tabs about, and following that
         // dragged you back while you were looking at other tabs
-        current?.chip?.let { c ->
-            val holder: View = if (side) rail else strip
-            holder.post {
-                // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
-                if (c !== chipShown && holder.isShown && c.width > 0) {
-                    chipShown = c
-                    if (side) rail.smoothScrollTo(0, rail.rest(inView(c.top, c.bottom, rail.scrollY, rail.height, dp(34), 0)))
-                    else strip.smoothScrollTo(inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(6 + UNDER_END), 0), 0)
-                }
-            }
-        }
+        (if (side) rail else strip).post { if (!chipWaits) bringChip(true) }
+    }
+
+    private var chipWaits = false   // the tabs have moved and are not laid out in their new place yet
+    private fun bringChip(slide: Boolean) {
+        val side = sideMode()
+        val c = current?.chip ?: return
+        val holder: View = if (side) rail else strip
+        // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
+        if (c === chipShown || !holder.isShown || c.width <= 0) return
+        chipShown = c
+        if (side) rail.rest(inView(c.top, c.bottom, rail.scrollY, rail.height, dp(34), 0)).let { if (slide) rail.smoothScrollTo(0, it) else rail.scrollTo(0, it) }
+        else inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(6 + UNDER_END), 0).let { if (slide) strip.smoothScrollTo(it, 0) else strip.scrollTo(it, 0) }
     }
 
     /**
@@ -2599,21 +2604,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         return d
     }
 
-    private val SEEN_WIDE_JS = "window.visualViewport?visualViewport.width*visualViewport.scale:0"
-    /** Once all has settled the page should be as wide as its place. One still laid out for the old width would run off the screen, so it is told again. */
-    private fun widthCheck(t: Tab) {
-        val w = t.web
-        w.postDelayed({
-            if (t === current && isOpen && t.painted && t.url.isNotEmpty()) w.evaluateJavascript(SEEN_WIDE_JS) { r ->
-                val wide = r?.toFloatOrNull() ?: 0f
-                val lp = w.layoutParams as? FrameLayout.LayoutParams
-                if (t === current && lp != null && wide > 0f && kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 4f) {
-                    lp.rightMargin = 1; w.layoutParams = lp
-                    w.postDelayed({ lp.rightMargin = 0; w.layoutParams = lp }, 120)
-                }
-            }
-        }, 900)
-    }
+    private val SEEN_WIDE_JS = "window.__kdFit&&__kdFit(),window.visualViewport?visualViewport.width*visualViewport.scale:0"
 
     /**
      * The start page is the same size with the tabs on top or down the side, so it has nothing to lay out again when they move.
@@ -2632,17 +2623,46 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
     }
 
-    private var switchPic: android.widget.ImageView? = null   // the old layout, fading away over the new one
+    /** The page as it looked before the tabs moved, drawn as wide as its new place. */
+    private class OldPage(context: Context, val pic: Bitmap) : View(context) {
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val plain = Paint()
+        var shrunk = false   // the page behind is drawn smaller too, and falls a little short of the bottom edge
+        var behind = 0       // how tall that page is
+        var whole: Bitmap? = null   // the picture with the rest of the page below it, as it is in the new place
+        override fun onDraw(c: Canvas) {
+            whole?.let { c.drawBitmap(it, 0f, 0f, null); return }
+            val k = width / pic.width.toFloat()
+            if (shrunk && k < 1f) {
+                plain.color = pic.getPixel(pic.width * 3 / 4, pic.height - 1)
+                c.drawRect(0f, behind * k - 1f, width.toFloat(), height.toFloat(), plain)
+            }
+            c.scale(k, k)
+            c.drawBitmap(pic, 0f, 0f, paint)
+        }
+    }
+    /** Nothing but one colour, as when the page had not drawn yet. */
+    private fun blankPic(p: Bitmap): Boolean {
+        val first = p.getPixel(p.width / 2, p.height / 2)
+        for (y in 1..24) for (x in 1..24) if (p.getPixel(p.width * x / 25, p.height * y / 25) != first) return false
+        return true
+    }
+    private var switchPic: OldPage? = null
     private var switchTurn = 0
-    private fun switchDone() { switchTurn++; switchPic?.let { it.animate().cancel(); removeView(it) }; switchPic = null }
+    private var switchWeb: WebView? = null   // the page behind it, still drawn for the old width
+    private fun switchFits() { switchWeb?.let { it.scaleX = 1f; it.scaleY = 1f; (it as? PullWeb)?.still = false }; switchWeb = null; switchPic?.let { if (it.shrunk) { it.shrunk = false; it.invalidate() } } }
+    private fun switchDone() { switchTurn++; switchFits(); switchPic?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }; switchPic = null }
 
     /**
-     * Tabs on top or down the side. The page is resized and laid out a few times while the bars move, so a picture of how it all
-     * looked stays up until the new layout has settled under it, and then melts into it. Taps go through the picture.
+     * Tabs on top or down the side. The bars move at once. A page takes a while to be laid out for its new width, longer still while it
+     * loads, so a picture of it at that width stands in until the page has drawn itself. Taps go through the picture.
      */
     private fun switchLayout() {
         val turn = ++switchTurn
+        val t = current
         fun swap() {
+            // the pages out of sight get their new width afterwards, or they all hold up the one that is being looked at
+            (normalTabs + privateTabs).forEach { if (it !== current) (it.web as? PullWeb)?.hold = true }
             sideTabs = !sideTabs
             prefs.edit().putBoolean("side", sideTabs).apply()
             applyTabLayout()
@@ -2654,60 +2674,120 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 tabs.forEach { (it.web as? PullWeb)?.below = extra }
                 barsPut(0f)
             }
-            current?.let { widthCheck(it) }
+            post { barsFit() }
+            removeCallbacks(freeHeld); postDelayed(freeHeld, 500L)
         }
-        // with no picture to be had, the page is hidden while it settles
-        fun plain() {
+        // a start page that keeps its size has nothing to wait for
+        val w = if (t != null && t.url.isNotEmpty()) t.web else if (startRoomy()) null else startView?.takeIf { it.visibility == View.VISIBLE }
+        val at = IntArray(2); content.getLocationInWindow(at)
+        val own = IntArray(2); getLocationInWindow(own)
+        val high = minOf(content.height, own[1] + height - at[1])
+        if (w == null || android.os.Build.VERSION.SDK_INT < 26 || content.width <= 0 || high <= 0) { switchDone(); swap(); return }
+        fun go(pic: Bitmap) {
             switchDone()
-            content.animate().cancel()
-            content.animate().alpha(0f).setDuration(80).withEndAction {
-                swap()
-                content.postDelayed({ content.animate().alpha(1f).setDuration(160).start() }, 140)
-            }.start()
+            if (blankPic(pic)) { swap(); return }
+            val v = OldPage(context, pic)
+            v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            switchPic = v
+            content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            // beside the tabs more of the page is seen than the picture holds. The page is only drawn smaller at first, and gets its new
+            // width when the picture has been completed with what is seen of it
+            val more = !sideTabs && resources.configuration.screenWidthDp >= 720 && w is PullWeb
+            if (more) { switchWeb = w; (w as PullWeb).still = true }
+            swap()
+            var going = false
+            fun melt() {
+                if (going || switchPic !== v) return
+                going = true
+                switchFits()
+                v.animate().alpha(0f).setDuration(100).withEndAction { if (switchPic === v) switchDone() }.start()
+            }
+            // the old width goes on being drawn until the page has been laid out again, so the page is asked when it has the new one
+            fun ready() {
+                if (going || switchPic !== v) return
+                // not laid out in its new place yet, so the page would be compared with its old width
+                if (isLayoutRequested || w.isLayoutRequested || (w is PullWeb && w.width != content.width)) { v.postDelayed({ ready() }, 16); return }
+                w.evaluateJavascript(SEEN_WIDE_JS) { r ->
+                    val wide = r?.toFloatOrNull() ?: 0f
+                    if (going || switchPic !== v) return@evaluateJavascript
+                    if (kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 2f) { v.postDelayed({ ready() }, 16); return@evaluateJavascript }
+                    w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { v.postDelayed({ melt() }, 32) } })
+                }
+            }
+            var begun = false
+            fun begin() {
+                if (begun || switchPic !== v) return
+                begun = true
+                switchFits()
+                v.postDelayed({ ready() }, 32)
+            }
+            if (more) {
+                beforeDraw {
+                    val k = content.width / pic.width.toFloat()
+                    if (switchWeb === w && k < 1f) {
+                        v.shrunk = true; v.behind = w.height; v.invalidate(); w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k
+                        v.postDelayed({ keepWhole(v) { begin() } }, 34)
+                    } else begin()
+                }
+                v.postDelayed({ begin() }, 1500)
+            } else begin()
+            v.postDelayed({ melt() }, if (t?.painted == true) 3000 else 700)   // never left up, even if the page doesn't answer
         }
-        if (android.os.Build.VERSION.SDK_INT < 26 || width <= 0 || height <= 0) { plain(); return }
-        val at = IntArray(2); getLocationInWindow(at)
+        // tapped again before the page was ready: the picture that is up is still the best there is
+        switchPic?.let { go(it.pic); return }
         try {
-            val pic = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + width, at[1] + height), pic, { res ->
-                if (turn != switchTurn) return@request
-                if (res != android.view.PixelCopy.SUCCESS || pic.width != width || pic.height != height) { plain(); return@request }
-                switchDone()
-                val v = android.widget.ImageView(context)
-                v.setImageBitmap(pic)
-                v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                switchPic = v
-                addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                swap()
-                post { barsFit() }   // straight after the new layout, so the picture can go sooner
-                var going = false
-                fun melt() {
-                    if (going || switchPic !== v) return
-                    going = true
-                    v.animate().alpha(0f).setDuration(130).withEndAction { if (switchPic === v) switchDone() }.start()
-                }
-                // the old width goes on being drawn until the page has been laid out again, so the page is asked when it has the new one
-                val t = current
-                val w = if (t != null && t.painted && t.url.isNotEmpty()) t.web else if (startRoomy()) null else startView?.takeIf { it.visibility == View.VISIBLE }   // a start page that keeps its size has nothing to wait for
-                fun ready() {
-                    if (going || switchPic !== v || w == null) return
-                    w.evaluateJavascript(SEEN_WIDE_JS) { r ->
-                        val wide = r?.toFloatOrNull() ?: 0f
-                        if (going || switchPic !== v) return@evaluateJavascript
-                        if (kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 2f) { v.postDelayed({ ready() }, 16); return@evaluateJavascript }
-                        w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { v.postDelayed({ melt() }, 16) } })
-                    }
-                }
-                if (w == null) v.postDelayed({ melt() }, 90) else post { ready() }
-                v.postDelayed({ melt() }, 700)   // never left up, even if the page doesn't answer
+            val pic = Bitmap.createBitmap(content.width, high, Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + content.width, at[1] + high), pic, { res ->
+                if (turn != switchTurn || t !== current) return@request
+                if (res != android.view.PixelCopy.SUCCESS) { switchDone(); swap() } else go(pic)
             }, android.os.Handler(android.os.Looper.getMainLooper()))
-        } catch (e: Throwable) { plain() }
+        } catch (e: Throwable) { switchDone(); swap() }
+    }
+
+    /** The page redraws a few times on its way to the new width, so what is seen below the picture is made part of it straight away. */
+    private fun keepWhole(v: OldPage, then: () -> Unit) {
+        if (switchPic !== v || !v.shrunk || android.os.Build.VERSION.SDK_INT < 26) { then(); return }
+        val at = IntArray(2); content.getLocationInWindow(at)
+        val own = IntArray(2); getLocationInWindow(own)
+        val high = minOf(content.height, own[1] + height - at[1])
+        if (content.width <= 0 || high <= 0) { then(); return }
+        try {
+            val p = Bitmap.createBitmap(content.width, high, Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + p.width, at[1] + high), p, { res ->
+                if (res == android.view.PixelCopy.SUCCESS && switchPic === v && v.shrunk && p.width == v.width) { v.whole = p; v.invalidate() }
+                then()
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (e: Throwable) { then() }
+    }
+
+    /** Runs once, when the new layout is in place and before it is drawn. */
+    private fun beforeDraw(run: () -> Unit) {
+        viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (isLayoutRequested) return true
+                viewTreeObserver.removeOnPreDrawListener(this)
+                run()
+                return true
+            }
+        })
+        invalidate()
+    }
+
+    /** Gives the pages out of sight their new width, one after another, once the one on screen has had its turn. */
+    private val freeHeld: Runnable = Runnable { freeOne() }
+    private fun freeOne() {
+        if (switchPic != null) { postDelayed(freeHeld, 200L); return }
+        val left = (normalTabs + privateTabs).filter { (it.web as? PullWeb)?.hold == true }
+        left.filter { !it.loaded }.forEach { (it.web as PullWeb).hold = false }
+        val next = left.firstOrNull { it.loaded } ?: return
+        (next.web as PullWeb).hold = false
+        postDelayed(freeHeld, 80L)
     }
 
     /** Puts the tabs and the buttons where the chosen layout wants them: along the top, or in a slim list down the side. */
     private fun applyTabLayout() {
         val side = sideMode()
-        chipShown = null   // a new layout starts with the current tab in view
+        chipShown = null; chipWaits = true   // a new layout starts with the current tab in view
         syncNavBar()
         (row.parent as? ViewGroup)?.removeView(row)
         listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, addBtn).forEach { (it.parent as? ViewGroup)?.removeView(it) }
@@ -2775,6 +2855,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             sizeChip(t, side)
         }
         applyColors()
+        beforeDraw { chipWaits = false; bringChip(false) }
         startFit()
         post { barsFitSoon(60L) }   // one bar on the side, two on top, so they have a different way to go
     }
@@ -3261,6 +3342,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsStay() = address.hasFocus() || findBar.visibility == View.VISIBLE
 
     private fun barsFresh() {
+        if (switchPic != null) switchDone()   // the real page shows as soon as it is touched
         barsFinger = true
         if (barsGoing == null) pinStart()   // bars that are sliding finish first
     }
@@ -5136,6 +5218,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
+            if (t === current && switchPic != null) switchDone()   // the picture is of the page before
             t.painted = true; view.tag = Color.WHITE; view.setBackgroundColor(Color.WHITE)
             if (t === current) shell.invalidate()
             if (adsOn) view.evaluateJavascript(AD_JS, null)
@@ -5146,6 +5229,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (t === current && switchPic != null) switchDone()   // the picture is of the page before
             t.painted = false; view.tag = bgC; view.setBackgroundColor(bgC)
             if (t === current) { hideAf(); closeFind() }
             if (url.startsWith("http")) { t.waiting.clear(); t.boxes = 0; t.hush = false }
@@ -5305,6 +5389,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (t === current && customView != null) leaveFullscreen()
         if (covering === t) covering = null
         val shown = t === current
+        if (shown && switchPic != null) switchDone()
         val seen = dead.visibility
         content.removeView(dead)
         dead.destroy()
