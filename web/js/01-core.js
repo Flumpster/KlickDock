@@ -399,12 +399,21 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) flush
 const byId = id => db.links.find(l => l.id === id);
 const folderById = id => db.folders.find(f => f.id === id);
 const folderName = id => { const f = folderById(id); return f ? f.name : ""; };
-function childrenOf(pid){ const l = db.folders.filter(f => (f.parent || null) === (pid || null)); return db.settings.folderMine ? l : l.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })); }
+function childrenOf(pid){ const l = db.folders.filter(f => (f.parent || null) === (pid || null)); return db.settings.folderMine ? l : l.sort((a, b) => (a.id === PRIV) - (b.id === PRIV) || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true })); }
 function folderTree(){ const out = []; (function walk(pid, depth){ childrenOf(pid).forEach(f => { out.push({ f, depth }); walk(f.id, depth + 1); }); })(null, 0); return out; }
+// how far in a folder starts. Deep ones step in less and less, so their names keep some room
+const folderPad = depth => 10 + Math.min(depth, 3) * 18 + Math.max(0, Math.min(depth, 7) - 3) * 6;
+// another folder with this name in the same place, whichever way it is written
+const folderTwin = (name, parent, own) => db.folders.find(f => f.id !== own && f.id !== PRIV && (f.parent || null) === (parent || null) && fold(f.name) === fold(name));
 function folderIds(id){ const s = new Set([id]); let grew = true; while (grew) { grew = false; db.folders.forEach(f => { if (f.parent && s.has(f.parent) && !s.has(f.id)) { s.add(f.id); grew = true; } }); } return s; }
 function folderPath(id){ const out = []; let f = folderById(id), n = 0; while (f && n++ < 20) { out.unshift(f.name); f = f.parent ? folderById(f.parent) : null; } return out.join(" / "); }
 function allTags(){ const m = new Map(); db.links.forEach(l => isPrivLink(l) || l.tags.forEach(t => { const k = t.toLowerCase(); const e = m.get(k); if (e) e.n++; else m.set(k, { name: t, n: 1 }); })); return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)); }
-function canonTag(t){ t = String(t).trim().replace(/^#+\s*/, ""); const k = t.toLowerCase(); const e = allTags().find(x => x.name.toLowerCase() === k); return e ? e.name : t; }
+// a tag as it is saved: no # in front, no commas, no double spaces. One that is on a link already keeps the way it was first written
+function canonTag(t){
+  t = String(t).replace(/[,\s]+/g, " ").trim().replace(/^[#\s]+/, "");
+  const k = t.toLowerCase(), e = allTags().find(x => x.name.toLowerCase() === k);
+  return e ? e.name : t.slice(0, 60).trim();
+}
 // for searching: lower case with the accents taken off, so "cafe" finds "Café"
 const fold = s => { s = String(s).toLowerCase(); return /[^\x00-\x7f]/.test(s) ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s; };
 const hasTag = (l, t) => l.tags.some(x => x.toLowerCase() === String(t).toLowerCase());

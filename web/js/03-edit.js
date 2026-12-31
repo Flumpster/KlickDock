@@ -420,20 +420,29 @@ function openEditor(link, pre){
 // ---- folder helpers ----
 // Resolves to a folder id, null for "no folder", or undefined when cancelled.
 // A list of folders with tick boxes. A link can be in several at once. The Private folder (when it is open) can't be mixed with the others.
-function fchecksHtml(sel){
-  return '<div class="fchecks">' + folderTree().map(({ f, depth }) => '<button type="button" class="fck' + (sel.has(f.id) ? " on" : "") + '" data-f="' + esc(f.id) + '" role="checkbox" aria-checked="' + sel.has(f.id) + '" style="padding-left:' + (10 + depth * 18) + 'px"><i>' + IC.check + '</i>' + (f.id === PRIV ? IC.lock : IC.folder) + '<span class="nm">' + esc(f.id === PRIV ? "Private folder" : f.name) + '</span></button>').join("") +
-    '<button type="button" class="fck new" data-new="1"><i>+</i><span class="nm">New folder…</span></button></div>' +
-    '<div class="hint">' + (sel.size ? "In " + plural(sel.size, "folder") + ". The first one ticked is its main folder." : "Nothing ticked means no folder.") + '</div>';
-}
-function bindFChecks(root, sel){
-  // redrawn after every tick, so the list is put back where it was scrolled to
-  const draw = () => { const list = root.querySelector(".fchecks"), top = list ? list.scrollTop : 0; root.innerHTML = fchecksHtml(sel); root.querySelector(".fchecks").scrollTop = top; };
-  draw();
+const folderRows = (sel, k) => folderTree().filter(({ f }) => !k || fold(f.id === PRIV ? "Private folder" : folderPath(f.id)).includes(k)).map(({ f, depth }) =>
+  '<button type="button" class="fck' + (sel.has(f.id) ? " on" : "") + '" data-f="' + esc(f.id) + '" role="checkbox" aria-checked="' + sel.has(f.id) + '" style="padding-left:' + (k ? 10 : folderPad(depth)) + 'px"><i>' + IC.check + '</i>' + (f.id === PRIV ? IC.lock : IC.folder) + '<span class="nm">' + esc(f.id === PRIV ? "Private folder" : f.name) + (k && f.parent ? '<small>in ' + esc(folderPath(f.parent)) + '</small>' : "") + '</span>' + (sel.size > 1 && [...sel][0] === f.id ? "<em>Main</em>" : "") + '</button>').join("");
+function bindFChecks(root, sel, made, changed){
+  root.innerHTML = (db.folders.length > 8 ? '<div class="fdx-bar"><input class="field" type="search" placeholder="Search folders" aria-label="Search folders" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div>' : "") +
+    '<div class="fchecks fdx-list"></div><button type="button" class="fck new" data-new="1"><i>+</i><span class="nm">New folder…</span></button>';
+  const list = root.querySelector(".fchecks"), find = root.querySelector("input");
+  const draw = () => {
+    const top = list.scrollTop;
+    list.innerHTML = folderRows(sel, find ? fold(find.value).trim() : "") || '<p class="muted fdx-none">' + (db.folders.length ? "No folders found" : "No folders yet") + '</p>';
+    list.scrollTop = top;
+    if (changed) changed();
+  };
+  draw(); kdsGrip(list);
+  requestAnimationFrame(() => { const on = list.querySelector(".fck.on"); if (on) list.scrollTop = on.offsetTop - list.offsetTop - 52; });   // what is ticked already is in sight
+  if (find) { find.addEventListener("input", () => { draw(); list.scrollTop = 0; }); find.addEventListener("keydown", e => { if (e.key === "Enter") find.blur(); }); requestAnimationFrame(() => { list.style.minHeight = list.offsetHeight + "px"; }); }
   root.addEventListener("click", async e => {
     const b = e.target.closest(".fck"); if (!b) return;
     if (b.dataset.new) {
-      const name = await promptBox("New folder", "Folder name", "", "Create");
-      if (name) { const f = { id: uid(), name: name.slice(0, 80), parent: null }; db.folders.push(f); persist(); sel.delete(PRIV); sel.add(f.id); draw(); }
+      const f = await newFolderFlow(); if (!f) return;
+      made.push(f.id); sel.delete(PRIV); sel.add(f.id);
+      if (find) find.value = "";
+      draw();
+      const row = list.querySelector('[data-f="' + f.id + '"]'); if (row) row.scrollIntoView({ block: "nearest" });
       return;
     }
     const id = b.dataset.f;
@@ -456,36 +465,78 @@ function bindFSummary(root, sel, changed){
     if (out) { sel.clear(); out.forEach(x => sel.add(x)); draw(); }
   });
 }
-function pickFolders(title, current){
+// "moving" is for links being moved: its button says what will happen, as nothing ticked takes them out of every folder
+function pickFolders(title, current, moving){
   return new Promise(res => {
-    const sel = new Set(current || []); let out;
-    const m = modal({ title, body: '<div id="pfChecks"></div>', onClose: () => res(out),
-      over: true, actions: [{ label: "Cancel" }, { label: "Done", cls: "pri", fn: () => { out = [...sel]; } }] });
-    bindFChecks(m.body.querySelector("#pfChecks"), sel);
+    const sel = new Set(current || []), made = []; let out;
+    const label = () => !moving ? "Done" : sel.size > 1 ? "Move to " + sel.size : sel.size ? "Move here" : "No folder";
+    const m = modal({ title, body: '<div id="pfChecks"></div>', onClose: () => {
+      // a folder made here goes again when the window is cancelled, unless something is in it already
+      if (!out) { const n = db.folders.length; db.folders = db.folders.filter(f => !made.includes(f.id) || db.links.some(l => fids(l).includes(f.id)) || db.folders.some(x => x.parent === f.id && !made.includes(x.id))); if (db.folders.length !== n) { persist(); render(); } }
+      res(out);
+    }, over: true, actions: [{ label: "Cancel" }, { id: "pfOk", label: label(), cls: "pri", fn: () => { out = [...sel]; } }] });
+    bindFChecks(m.body.querySelector("#pfChecks"), sel, made, () => { m.foot.querySelector("#pfOk span").textContent = label(); });
+  });
+}
+const folderClash = (name, parent) => "“" + name + "” is already in " + (parent ? "“" + folderName(parent) + "”" : "the top level");
+// One window for a new folder, a new name and a move. It says straight away when that place has a folder with the same name.
+function folderBox(o){
+  return new Promise(res => {
+    let out = null;
+    const own = o.f ? o.f.id : "", bad = own ? folderIds(own) : new Set();
+    const places = o.place ? folderTree().filter(x => x.f.id !== PRIV && !bad.has(x.f.id)) : [], at = o.f ? o.f.parent || null : o.parent || null;
+    const m = modal({ title: o.title, icon: o.icon, sub: o.sub, body:
+      (o.name ? '<div class="fld kw-fld"><label for="pbIn">Folder name</label><input class="field" id="pbIn" maxlength="80" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Untitled folder" value="' + esc(o.f ? o.f.name : "") + '"></div>' : "") +
+      (places.length ? '<div class="fld"><label for="mfSel">Put it inside</label><select class="field" id="mfSel"><option value="">Top level</option>' + places.map(({ f, depth }) => '<option value="' + esc(f.id) + '"' + (f.id === at ? " selected" : "") + '>' + "\u00a0\u00a0\u00a0".repeat(Math.min(depth, 6)) + esc(f.name) + '</option>').join("") + '</select></div>' : "") +
+      '<div class="fdx-line" id="pbLine"></div>',
+      onClose: () => res(out), actions: [{ label: "Cancel" }, { id: "pbOk", label: o.ok, cls: "pri", fn: () => { if (!good()) return false; out = { name: name(), parent: place() }; } }] });
+    const inp = m.body.querySelector("#pbIn"), pick = m.body.querySelector("#mfSel"), ok = m.foot.querySelector("#pbOk");
+    const name = () => inp ? inp.value.replace(/\s+/g, " ").trim() : o.f.name, place = () => pick ? pick.value || null : at;
+    const same = () => !!o.f && name() === o.f.name && place() === at;
+    const twin = () => !!name() && !same() && !!folderTwin(name(), place(), own);
+    const good = () => !!name() && !same() && !twin();
+    const say = () => { const at1 = m.body.querySelector("#pbLine"); at1.classList.toggle("fdx-bad", twin()); at1.textContent = twin() ? folderClash(folderTwin(name(), place(), own).name, place()) : ""; ok.disabled = !good(); };
+    if (inp) { inp.addEventListener("input", say); inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); if (good()) ok.click(); } }); }
+    if (pick) pick.addEventListener("change", say);
+    say();
   });
 }
 async function newFolderFlow(parentId){
-  const name = await promptBox(parentId ? "New subfolder" : "New folder", "Folder name", "", "Create");
-  if (!name) return null;
-  const f = { id: uid(), name: name.slice(0, 80), parent: parentId || null };
-  db.folders.push(f); if (parentId) toggleShut(parentId, true); persist(); render();
+  const r = await folderBox({ title: parentId ? "New subfolder" : "New folder", name: true, place: true, parent: parentId, ok: "Create" });
+  if (!r) return null;
+  const f = { id: uid(), name: r.name.slice(0, 80), parent: r.parent && folderById(r.parent) ? r.parent : null };
+  db.folders.push(f); if (f.parent) toggleShut(f.parent, true); persist(); render();
   return f;
+}
+// Undo for a folder that was moved. An order that only became your own by moving it goes back to A to Z
+function offerFolderBack(before, mine, label){
+  const back = undoer(before), was = JSON.parse(before).folders.map(f => f.id);
+  toast(label, { action: "Undo", fn: () => { back(); if (!mine) { const n = f => (was.indexOf(f.id) + 1) || 1e6; db.folders.sort((x, y) => n(x) - n(y)); db.settings.folderMine = mine; } persist(); render(); } });
 }
 async function folderAct(f, what){
   if (f.id === PRIV) { toast("The private folder can’t be changed"); return; }
   if (what === "sub") { await newFolderFlow(f.id); }
   else if (what === "mov") {
-    const bad = folderIds(f.id);
-    const opts = '<option value="">Top level</option>' + folderTree().filter(x => !bad.has(x.f.id)).map(({ f: g, depth }) => '<option value="' + esc(g.id) + '"' + (g.id === f.parent ? " selected" : "") + '>' + "  ".repeat(depth) + esc(g.name) + '</option>').join("");
-    const to = await new Promise(res => modal({ title: "Move “" + f.name + "”", body: '<div class="fld"><label for="mfSel">Put it inside</label><select class="field" id="mfSel">' + opts + '</select></div>', onClose: () => res(undefined), actions: [{ label: "Cancel" }, { label: "Move", cls: "pri", fn: mm => { res(mm.body.querySelector("#mfSel").value || null); } }] }));
-    if (to !== undefined && to !== (f.parent || null)) { f.parent = to; persist(); render(); }
+    const r = await folderBox({ title: "Move folder", sub: "“" + f.name + "”", f, place: true, ok: "Move" }); if (!r) return;
+    if (r.parent) toggleShut(r.parent, true);
+    withUndo(r.parent ? "Moved into " + folderName(r.parent) : "Moved to the top level", () => { f.parent = r.parent; });
   }
-  else if (what === "ren") { const n = await promptBox("Rename folder", "Folder name", f.name, "Save"); if (n) { f.name = n.slice(0, 80); persist(); render(); } }
+  else if (what === "ren") {
+    const r = await folderBox({ title: "Rename folder", f, name: true, ok: "Save" });
+    if (r) withUndo("Folder renamed", () => { f.name = r.name.slice(0, 80); });
+  }
   else if (what === "del") {
-    const n = db.links.filter(l => fids(l).includes(f.id)).length;
-    const how = await new Promise(res => modal({ title: "Delete folder?", sub: "“" + f.name + "” · " + plural(n, "link"), body: '<p class="muted" style="margin:6px 0 8px">' + esc(n ? "It holds " + plural(n, "link") + ". Keep " + (n === 1 ? "it" : "them") + " in your library, or move " + (n === 1 ? "it" : "them") + " to the trash too? A link that is also in another folder stays. Subfolders move up one level." : "The folder is empty.") + '</p>', onClose: () => res(""),
-      actions: n ? [{ label: "Cancel" }, { label: "Keep links", fn: () => res("keep") }, { label: "Trash links", cls: "danger", fn: () => res("trash") }] : [{ label: "Cancel" }, { label: "Delete folder", cls: "danger", fn: () => res("keep") }] }));
+    const L = db.links.filter(l => fids(l).includes(f.id)), n = L.length, only = L.filter(l => fids(l).length === 1).length;
+    const subs = db.folders.filter(x => x.parent === f.id).length, up = f.parent ? folderById(f.parent) : null, dest = up ? "“" + up.name + "”" : "";
+    const say = [];
+    if (only) say.push("Keep " + (only === 1 ? "its link " : "its " + only + " links ") + (up ? "in " + dest : "without a folder") + ", or move " + (only === 1 ? "it" : "them") + " to Trash?");
+    if (n > only) say.push((only ? (n - only === 1 ? "1 more link is" : n - only + " more links are") : n === 1 ? "Its link is" : "Its " + n + " links are") + " in another folder too and " + (n - only === 1 ? "stays" : "stay") + " there.");
+    if (subs) say.push((subs === 1 ? "Its subfolder moves" : "Its " + subs + " subfolders move") + (up ? " to " + dest : " to the top level") + (subs === 1 ? " with everything in it." : " with everything in them."));
+    if (!say.length) say.push("The folder is empty.");
+    const how = await new Promise(res => modal({ title: "Delete folder?", sub: "“" + f.name + "”", body: '<p class="muted" style="margin:6px 0 8px">' + esc(say.join(" ")) + '</p>', onClose: () => res(""),
+      actions: only ? [{ label: "Cancel" }, { label: only === 1 ? "Keep link" : "Keep links", fn: () => res("keep") }, { label: only === 1 ? "Trash link" : "Trash links", cls: "danger", fn: () => res("trash") }] : [{ label: "Cancel" }, { label: "Delete folder", cls: "danger", fn: () => res("keep") }] }));
     if (!how) return;
+    const from = { ...view }, here = view.t === "folder" && view.id === f.id;
     withUndo("Folder deleted", () => {
       if (how === "trash") {
         const gone = db.links.filter(l => fids(l).length === 1 && l.folder === f.id);
@@ -493,10 +544,11 @@ async function folderAct(f, what){
         const ids = new Set(gone.map(l => l.id)); db.links = db.links.filter(l => !ids.has(l.id));
       }
       db.folders.forEach(x => { if (x.parent === f.id) x.parent = f.parent; });
-      db.links.forEach(l => { if (fids(l).includes(f.id)) setFolders(l, fids(l).map(i => i === f.id ? (how === "trash" ? null : f.parent) : i)); });
+      // a link that is in another folder too just leaves this one, the others go up with it
+      db.links.forEach(l => { const at = fids(l); if (at.includes(f.id)) setFolders(l, at.length > 1 ? at.filter(i => i !== f.id) : [f.parent]); });
       db.folders = db.folders.filter(x => x.id !== f.id);
-      if (view.t === "folder" && view.id === f.id) view = { t: "all", id: "" };
-    });
+      if (here) view = up ? { t: "folder", id: up.id } : { t: "all", id: "" };
+    }, () => { if (here) { view = from; render(); } });
   }
 }
 

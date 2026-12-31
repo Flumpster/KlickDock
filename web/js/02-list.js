@@ -9,6 +9,7 @@ let selecting = false, selManual = false;
 const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Last opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder" };
 const SORTS = { new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Last opened", mine: "My order" };
 let reordering = false, folderReordering = false;
+const SIDE_TAGS = 40;   // the rest are in the Tags window
 const GRIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>';
 const byName = new Intl.Collator(undefined, { sensitivity: "base" });   // one sorter for the lot, far quicker than asking each time
 const sortFns = {
@@ -140,7 +141,7 @@ function renderSide(){
   if (dead) h += sideItem("dead", "", IC.alert, "Dead links", dead, " bad");
   if (moved) h += sideItem("moved", "", IC.link, "Address changed", moved);
   h += sideItem("trash", "", IC.trash, "Trash", (db.trash || []).length);
-  h += '<div class="side-h"><span>Folders</span><span class="side-btns">' + (folderReordering ? "" : '<button class="addbtn" data-act="newFolder" aria-label="New folder">' + IC.folderPlus + '<span>New folder</span></button>') + '<button class="fre' + (folderReordering ? ' on' : '') + '" data-act="reorderFolders" aria-label="' + (folderReordering ? 'Done' : 'Reorder folders') + '">' + GRIP + (folderReordering ? '<span>Done</span>' : '') + '</button></span></div>';
+  h += '<div class="side-h"><span>Folders</span><span class="side-btns">' + (folderReordering ? '<button class="addbtn fdx-az" data-act="foldersAz"' + (db.settings.folderMine ? "" : " disabled") + '>A to Z</button>' : '<button class="addbtn" data-act="newFolder" aria-label="New folder">' + IC.folderPlus + '<span>New folder</span></button>') + (!folderReordering && db.folders.filter(f => f.id !== PRIV).length < 2 ? "" : '<button class="fre' + (folderReordering ? ' on' : '') + '" data-act="reorderFolders" aria-label="' + (folderReordering ? 'Done' : 'Reorder folders') + '">' + GRIP + (folderReordering ? '<span>Done</span>' : '') + '</button>') + '</span></div>';
   const tree = folderTree().filter(x => x.f.id !== PRIV);
   // The private folder is always last in the list and can't be moved.
   const showP = db.settings.showPriv !== false;
@@ -163,13 +164,16 @@ function renderSide(){
     if (f.parent && (hidden.has(f.parent) || shut[f.parent])) { hidden.add(f.id); return; }
     const kids = parents.has(f.id);
     const n = counts.get(f.id) || 0;
-    h += sideItem("folder", f.id, IC.folder, f.name, n).replace('<span class="ct">', (kids ? '<span class="fc-tog' + (shut[f.id] ? ' shut' : '') + '" data-act="foldTog" role="button" aria-expanded="' + !shut[f.id] + '" aria-label="' + (shut[f.id] ? 'Show' : 'Hide') + ' subfolders">' + FC_CHEV + '</span>' : "") + '<span class="ct">').replace('class="side-item', 'data-depth="' + depth + '" data-par="' + esc(f.parent || "") + '" style="padding-left:' + (10 + depth * 18) + 'px" class="side-item').replace(/<\/button>$/, (folderReordering ? '<span class="grip fgrip" aria-label="Drag to move">' + GRIP + '</span>' : "") + '</button>');
+    h += sideItem("folder", f.id, IC.folder, f.name, n).replace('<span class="ct">', (kids ? '<span class="fc-tog' + (shut[f.id] ? ' shut' : '') + '" data-act="foldTog" role="button" aria-expanded="' + !shut[f.id] + '" aria-label="' + (shut[f.id] ? 'Show' : 'Hide') + ' subfolders">' + FC_CHEV + '</span>' : "") + '<span class="ct">').replace('class="side-item', 'data-depth="' + depth + '" data-par="' + esc(f.parent || "") + '" style="padding-left:' + folderPad(depth) + 'px" class="side-item').replace(/<\/button>$/, (folderReordering ? '<span class="grip fgrip" aria-label="Drag to move">' + GRIP + '</span>' : "") + '</button>');
   });
   if (showP) h += privHtml();
   const tags = allTags();
   if (tags.length) {
     h += '<div class="side-h"><span>Tags</span><span class="side-btns"><button class="addbtn" data-act="editTags" aria-label="Edit tags">' + IC.edit + '<span>Edit</span></button></span></div><div class="tagcloud">';
-    tags.slice(0, 40).forEach(t => { h += '<button class="tagpill' + (!query && view.t === "tag" && view.id.toLowerCase() === t.name.toLowerCase() ? " on" : "") + '" data-view="tag" data-id="' + esc(t.name) + '">' + esc(t.name) + ' <i>' + t.n + '</i></button>'; });
+    // the one being looked at is always among them
+    const mine = t => !query && view.t === "tag" && view.id.toLowerCase() === t.name.toLowerCase();
+    tags.filter((t, i) => i < SIDE_TAGS || mine(t)).forEach(t => { h += '<button class="tagpill' + (mine(t) ? " on" : "") + '" data-view="tag" data-id="' + esc(t.name) + '"><span>' + esc(t.name) + '</span> <i>' + t.n + '</i></button>'; });
+    if (tags.length > SIDE_TAGS) h += '<button class="tagpill fdx-all" data-act="editTags">All ' + tags.length + '</button>';
     h += '</div>';
   }
   const sideTop = $("side").scrollTop;
@@ -178,64 +182,114 @@ function renderSide(){
   document.body.classList.toggle("freordering", folderReordering);
 }
 
-// A tag lives on links, so a new one asks which links get it.
-function addTagDialog(done){
-  const links = db.links.filter(l => !isPrivLink(l));
-  if (!links.length) { toast("Save a link first, then tag it"); return; }
-  const m = modal({ title: "Add a tag", icon: IC.tag, body:
-    '<div class="fld"><label for="tgName">Tag name</label><input class="field" id="tgName" autocomplete="off" spellcheck="false"></div>' +
-    '<div class="fld"><label>Put it on</label><div class="imp-list">' +
-    links.map((l, i) => '<label class="imp-row"><input type="checkbox" data-i="' + i + '"><span class="imp-t"><b>' + esc(l.title || domain(l.url)) + '</b><i>' + esc(domain(l.url)) + '</i></span></label>').join("") +
-    '</div></div>',
-    actions: [{ label: "Cancel" }, { label: "Add tag", cls: "pri", fn: () => {
-      const nm = m.body.querySelector("#tgName").value.trim().replace(/^#/, "").replace(/,/g, " ").trim();
-      if (!nm) { toast("Type a name for the tag"); return false; }
-      const picked = [...m.body.querySelectorAll("input[type=checkbox]:checked")].map(c => links[+c.dataset.i]);
-      if (!picked.length) { toast("Tick at least one link"); return false; }
-      const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] }), tag = canonTag(nm);
-      picked.forEach(l => { if (!hasTag(l, tag)) l.tags.push(tag); });
-      const back = undoer(before);
-      persist(); render(); done();
-      toast("Added to " + plural(picked.length, "link"), { action: "Undo", fn: () => { back(); persist(); render(); done(); } });
-    } }] });
-  kdsGrip(m.body.querySelector(".imp-list"));
+// ---- tags ----
+// The private folder's tags are never listed, counted or changed from here, open or not.
+const tagLinks = t => db.links.filter(l => !isPrivLink(l) && hasTag(l, t));
+// Changes tags on links and offers Undo. A page showing a tag that gets another name, or goes, moves along with it.
+function tagChange(label, fn, was, to, after){
+  const from = { ...view }, here = was && view.t === "tag" && view.id.toLowerCase() === was.toLowerCase();
+  withUndo(label, () => { fn(); if (here) view = to ? { t: "tag", id: to } : { t: "all", id: "" }; }, () => { if (here && view.t === (to ? "tag" : "all")) { view = from; render(); } if (after) after(); });
+}
+const swapTag = (l, was, to) => { const out = []; l.tags.forEach(x => { const y = x.toLowerCase() === was.toLowerCase() ? to : x; if (y && !out.some(z => z.toLowerCase() === y.toLowerCase())) out.push(y); }); l.tags = out; };
+async function deleteTag(name, done){
+  const L = tagLinks(name);
+  if (!(await confirmBox("Delete tag?", "It comes off " + plural(L.length, "link") + ". " + (L.length === 1 ? "The link stays." : "The links stay."), "Delete", true, "“" + name + "”"))) return;
+  tagChange("Tag deleted", () => L.forEach(l => swapTag(l, name, "")), name, "", done);
+  if (done) done();
+}
+function tagMenu(name, held){
+  const m = menuSheet("#" + name, [
+    { icon: IC.edit, label: "Edit", fn: () => tagEdit(name) },
+    "-",
+    { icon: IC.trash, label: "Delete", danger: true, fn: () => deleteTag(name) }
+  ]);
+  m.el.querySelector(".kw-tile").innerHTML = IC.tag;
+  litWhile(m, held);
 }
 
-// Every tag, to rename or delete. Renaming one to the name of another merges the two.
+// One window to make a tag and to change one: its name, and the links that have it.
+function tagEdit(name, done){
+  const all = db.links.filter(l => !isPrivLink(l)), had = new Set(name ? tagLinks(name).map(l => l.id) : []), on = new Set(had);
+  if (!all.length) { toast("Save a link first, then tag it"); return; }
+  // the ones that have it come first, and nothing changes place while ticking
+  const list = all.filter(l => had.has(l.id)).concat(all.filter(l => !had.has(l.id)).sort(sortFns.new));
+  let max = 100;
+  const m = modal({ title: name ? "Edit tag" : "New tag", icon: IC.tag, body:
+    '<div class="fld kw-fld"><label for="tgName">Name</label><input class="field" id="tgName" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" value="' + esc(name || "") + '"></div>' +
+    '<div class="fdx-line" id="tgLine"></div>' +
+    '<div class="fdx-bar"><b id="tgCount"></b>' + (all.length > 8 ? '<input class="field" id="tgFind" type="search" placeholder="Search links" aria-label="Search links" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">' : "") + '</div>' +
+    '<div class="fchecks fdx-list" id="tgLinks"></div>',
+    actions: [{ label: "Cancel", fn: () => { m.leave(); return false; } }, { id: "tgOk", label: "Save", cls: "pri", fn: save }] });
+  const q = s => m.body.querySelector(s), box = q("#tgName"), rows = q("#tgLinks"), find = q("#tgFind");
+  const typed = () => String(box.value).replace(/[,\s]+/g, " ").trim().replace(/^[#\s]+/, "");
+  const other = () => { const k = typed().toLowerCase(); return k && k !== (name || "").toLowerCase() ? allTags().find(x => x.name.toLowerCase() === k) : null; };
+  const changed = () => on.size !== had.size || [...on].some(i => !had.has(i));
+  m.dirty = () => typed() !== (name || "") || changed();
+  function draw(){
+    const terms = fold(find ? find.value : "").split(/\s+/).filter(Boolean);
+    const L = terms.length ? list.filter(l => { const h = fold(l.title + " " + l.url); return terms.every(t => h.includes(t)); }) : list;
+    rows.innerHTML = L.slice(0, max).map(l => '<button type="button" class="fck' + (on.has(l.id) ? " on" : "") + '" data-l="' + esc(l.id) + '" role="checkbox" aria-checked="' + on.has(l.id) + '"><i>' + IC.check + '</i><span class="nm">' + esc(l.title || domain(l.url)) + '<small>' + esc(domain(l.url)) + '</small></span></button>').join("") +
+      (L.length > max ? '<button type="button" class="btn ckd-more" data-more>Show ' + Math.min(100, L.length - max) + ' more</button>' : L.length ? "" : '<p class="muted fdx-none">No links found</p>');
+  }
+  function say(){
+    const t = other();
+    q("#tgLine").textContent = t ? "On " + plural(t.n, "link") + " already. " + (name ? "The two become one." : "These are added to it.") : "";
+    q("#tgCount").textContent = on.size ? plural(on.size, "link") : "No links";
+    m.foot.querySelector("#tgOk").disabled = !typed() || !on.size || !!name && !m.dirty();
+  }
+  function save(){
+    const to = other() ? other().name : name && typed().toLowerCase() === name.toLowerCase() ? typed() : canonTag(typed()), merge = name && other();
+    if (!to || !on.size) return false;
+    tagChange(merge ? "Merged into " + to : name ? "Tag saved" : "Tagged " + plural(on.size, "link"), () => all.forEach(l => {
+      if (!byId(l.id)) return;
+      if (name && had.has(l.id)) swapTag(l, name, on.has(l.id) ? to : "");
+      if (on.has(l.id) && !hasTag(l, to)) l.tags.push(to);
+    }), name, to, done);
+    if (done) done();
+  }
+  rows.addEventListener("click", e => {
+    if (e.target.closest("[data-more]")) { max += 100; draw(); return; }
+    const b = e.target.closest("[data-l]"); if (!b) return;
+    const id = b.dataset.l, now1 = !on.has(id);
+    if (now1) on.add(id); else on.delete(id);
+    b.classList.toggle("on", now1); b.setAttribute("aria-checked", now1);
+    say();
+  });
+  box.addEventListener("input", say);
+  box.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); box.blur(); } });   // the links still have to be picked
+  if (find) { find.addEventListener("input", () => { max = 100; draw(); rows.scrollTop = 0; }); find.addEventListener("keydown", e => { if (e.key === "Enter") find.blur(); }); }
+  draw(); say(); kdsGrip(rows);
+  requestAnimationFrame(() => { rows.style.minHeight = Math.min(rows.offsetHeight, innerHeight * .46) + "px"; });
+}
+
+// Every tag, to open, change or delete.
 function tagsDialog(){
-  const m = modal({ title: "Tags", icon: IC.tag, body: '<div class="tg-list"></div>', actions: [{ label: "Add tag", cls: "pri", keep: true, fn: () => addTagDialog(() => { if (!m.closed) draw(); }) }] });
-  const box = m.body.querySelector(".tg-list");
-  let tags = [];
+  const m = modal({ title: "Tags", icon: IC.tag, sub: " ", body: '<div class="fdx-bar"><div class="seg txt" id="tgSort"><button type="button" data-s="n">Most used</button><button type="button" data-s="az">A to Z</button></div><input class="field" id="tgFind" type="search" placeholder="Search tags" aria-label="Search tags" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div><div class="tg-list"></div>',
+    actions: [{ label: "New tag", icon: IC.plus, cls: "pri", keep: true, fn: () => tagEdit("", again) }] });
+  const box = m.body.querySelector(".tg-list"), find = m.body.querySelector("#tgFind"), sort = m.body.querySelector("#tgSort");
+  let az = lsGet("kd.tagsAz", "") === "1";   // on this device only, like the other sort orders
+  function again(){ if (!m.closed) draw(); }
   const draw = () => {
-    tags = allTags();
-    box.innerHTML = tags.map((t, i) => '<div class="tg-row"><span class="tg-nm">' + esc(t.name) + '</span><i>' + t.n + '</i><button type="button" class="icon-btn" data-tg="ren" data-i="' + i + '" aria-label="Rename ' + esc(t.name) + '">' + IC.edit + '</button><button type="button" class="icon-btn" data-tg="del" data-i="' + i + '" aria-label="Delete ' + esc(t.name) + '">' + IC.trash + '</button></div>').join("") || '<p class="muted">No tags yet</p>';
+    const all = allTags(), k = fold(find.value.replace(/^\s*#/, "")).trim();
+    const tags = all.filter(t => !k || fold(t.name).includes(k));
+    if (az) tags.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+    m.el.querySelector(".kw-sub").textContent = plural(all.length, "tag") + " on " + plural(db.links.filter(l => !isPrivLink(l) && l.tags.length).length, "link");
+    sort.querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.s === "az") === az));
+    find.hidden = all.length < 9 && !find.value; sort.hidden = all.length < 2;
+    const top = m.body.scrollTop;
+    box.innerHTML = tags.map(t => '<div class="tg-row" data-t="' + esc(t.name) + '"><button type="button" class="tg-nm" data-tg="open"><span>' + esc(t.name) + '</span><i>' + t.n + '</i></button><button type="button" class="icon-btn" data-tg="ren" aria-label="Edit ' + esc(t.name) + '">' + IC.edit + '</button><button type="button" class="icon-btn" data-tg="del" aria-label="Delete ' + esc(t.name) + '">' + IC.trash + '</button></div>').join("") ||
+      '<p class="muted fdx-none">' + (all.length ? "No tags found" : "No tags yet") + '</p>';
+    holdSize(m); m.body.scrollTop = top;
   };
-  // "to" empty takes the tag off altogether
-  const retag = (from, to, label) => {
-    const k = from.toLowerCase(), before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] });
-    db.links.forEach(l => {
-      if (!hasTag(l, from)) return;
-      const out = [];
-      l.tags.forEach(x => { const y = x.toLowerCase() === k ? to : x; if (y && !out.some(z => z.toLowerCase() === y.toLowerCase())) out.push(y); });
-      l.tags = out;
-    });
-    const back = undoer(before);
-    if (view.t === "tag" && view.id.toLowerCase() === k) view = to ? { t: "tag", id: to } : { t: "all", id: "" };
-    persist(); render(); draw();
-    toast(label, { action: "Undo", fn: () => { back(); persist(); render(); if (!m.closed) draw(); } });
-  };
-  box.addEventListener("click", async e => {
+  sort.addEventListener("click", e => { const b = e.target.closest("[data-s]"); if (!b) return; az = b.dataset.s === "az"; lsSet("kd.tagsAz", az ? "1" : ""); draw(); });
+  find.addEventListener("input", draw);
+  find.addEventListener("keydown", e => { if (e.key === "Enter") find.blur(); });
+  box.addEventListener("click", e => {
     const b = e.target.closest("[data-tg]"); if (!b) return;
-    const t = tags[+b.dataset.i]; if (!t) return;
-    if (b.dataset.tg === "del") {
-      if (await confirmBox("Delete the tag " + t.name + "?", "It comes off " + plural(t.n, "link") + ". The links stay.", "Delete", true)) retag(t.name, "", "Tag deleted");
-      return;
-    }
-    const v = await promptBox("Rename tag", "Name", t.name, "Rename");
-    const nm = (v || "").trim().replace(/^#/, "").replace(/,/g, " ").trim();
-    if (!nm || nm === t.name) return;
-    const other = allTags().find(x => x.name.toLowerCase() === nm.toLowerCase() && x.name.toLowerCase() !== t.name.toLowerCase());
-    retag(t.name, other ? other.name : nm, other ? "Merged into " + other.name : "Tag renamed");
+    const t = b.closest("[data-t]").dataset.t;
+    if (b.dataset.tg === "open") { m.close(); query = ""; $("q").value = ""; setView("tag", t); }
+    else if (b.dataset.tg === "del") deleteTag(t, again);
+    else tagEdit(t, again);
   });
   draw();
 }
@@ -390,7 +444,10 @@ function renderMain(){
   const list = visibleLinks();
   const total = db.links.filter(l => !isPrivLink(l)).length;
   const mode = layoutMode();
-  let h = '<div class="head"><div><h1>' + esc(viewTitle()) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query) + '”' : plural(list.length, "link")) + '</div></div><div class="grow"></div>';
+  // a folder deleted on another device takes its page with it
+  if (view.t === "folder" && view.id !== PRIV && !folderById(view.id)) { view = { t: "all", id: "" }; render(); return; }
+  const own = !query && (view.t === "tag" || view.t === "folder" && view.id !== PRIV), up = own && view.t === "folder" ? folderById(folderById(view.id).parent) : null;
+  let h = '<div class="head"><div' + (own ? ' class="fdx-own"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query) + '”' : plural(list.length, "link") + (up ? " · in " + esc(up.name) : "")) + '</div></div><div class="grow"></div>';
   if (query || view.t === "recent" || list.length < 2) reordering = false;
   if (list.length > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder">' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
   if (list.length) h += '<button class="btn openall" data-act="select"' + (reordering ? ' disabled' : '') + '>' + IC.select + 'Select</button>';
@@ -404,7 +461,7 @@ function renderMain(){
     h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button>' + (SHOW_NAT && window.syncDialog && !syOn() ? '<button class="btn" data-act="gsRestore">' + IC.refresh + 'Restore from Google Drive</button>' : '') + '</div></div>';
   } else if (!list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : view.t === "dead" ? "No dead links" : view.t === "moved" ? "No changed addresses" : "Nothing here yet") + '</h2><p>' +
-      (query ? "Try a different word, or search by tag, folder or domain." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? "Add links to your reading list from the ⋯ menu on any link." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : "Links you add or move here will show up in this list.") + '</p></div>';
+      (query ? "Try a different word, or search by tag, folder or domain." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? "Add links to your reading list from the ⋯ menu on any link." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : view.t === "tag" ? "No link has this tag now." : "Links you add or move here will show up in this list.") + '</p></div>';
   } else {
     const canPin = !query && (view.t === "all" || view.t === "folder" || view.t === "inbox");
     const pinned = canPin ? list.filter(l => l.pin) : [];
@@ -506,7 +563,7 @@ async function selAction(a){
     await openMany(L);
     clearSel(); render();
   } else if (a === "move") {
-    const ids = await pickFolders("Move " + plural(L.length, "link"), []);
+    const ids = await pickFolders("Move " + plural(L.length, "link"), fids(L[0]).filter(i => L.every(l => fids(l).includes(i))), true);
     if (ids === undefined) return;
     withUndo("Moved " + plural(L.length, "link"), () => L.forEach(l => { setFolders(l, ids); })); clearSel(); render();
   } else if (a === "tag") {
@@ -522,17 +579,56 @@ async function selAction(a){
   }
 }
 
-// Add a tag to the chosen links, or take one off that some of them have
+// The tags of the chosen links in one list: a tick for all of them, a line for some of them. New ones are typed at the top.
 function selTags(L){
-  const add = async () => {
-    const t = await promptBox("Add a tag", "Tag for " + plural(L.length, "link"), "", "Add");
-    if (t) { const tag = canonTag(t); L.forEach(l => { if (!hasTag(l, tag)) l.tags.push(tag); }); persist(); clearSel(); render(); toast("Tagged " + plural(L.length, "link")); }
-  };
-  const have = new Map(); L.forEach(l => l.tags.forEach(t => have.set(t.toLowerCase(), t)));
-  if (!have.size) { add(); return; }
-  menuSheet("Tags for " + plural(L.length, "link"), [{ icon: IC.plus, label: "Add a tag", fn: add }, "-"].concat([...have.values()].sort((a, b) => a.localeCompare(b)).map(t => ({
-    icon: IC.x, label: "Remove #" + t, fn: () => { const has = L.filter(l => hasTag(l, t)); withUndo("Tag taken off " + plural(has.length, "link"), () => has.forEach(l => { l.tags = l.tags.filter(x => x.toLowerCase() !== t.toLowerCase()); })); clearSel(); render(); }
-  }))));
+  const low = t => t.toLowerCase(), names = new Map(), start = new Map();
+  allTags().forEach(t => names.set(low(t.name), t.name));
+  L.forEach(l => l.tags.forEach(t => { const k = low(t); if (!names.has(k)) names.set(k, t); start.set(k, (start.get(k) || 0) + 1); }));
+  const now1 = new Map([...names.keys()].map(k => [k, start.get(k) === L.length ? "all" : start.get(k) ? "some" : ""])), was = new Map(now1);
+  // the ones they have come first, and nothing changes place while ticking
+  const order = [...names.keys()].sort((a, b) => !!start.get(b) - !!start.get(a));
+  const m = modal({ title: "Tags", icon: IC.tag, sub: L.length === 1 ? L[0].title || domain(L[0].url) : plural(L.length, "link"), body:
+    '<div class="fdx-bar"><input class="field" id="stNew" maxlength="200" placeholder="' + (names.size ? "Find or add a tag" : "Add a tag") + '" aria-label="Find or add a tag" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div><div class="fchecks fdx-list"></div>',
+    actions: [{ label: "Cancel", fn: () => { m.leave(); return false; } }, { id: "stOk", label: "Save", cls: "pri", fn: save }] });
+  if (L.some(isPrivLink)) m.shows = () => true;
+  const box = m.body.querySelector("#stNew"), rows = m.body.querySelector(".fdx-list");
+  const fresh = () => [...new Map(box.value.split(",").map(canonTag).filter(Boolean).map(t => [low(t), t])).values()].filter(t => !names.has(low(t)));
+  const diff = () => [...now1].filter(([k, v]) => v !== (was.get(k) || ""));
+  m.dirty = () => diff().length > 0 || !!fresh().length;
+  function draw(){
+    const k = fold(box.value.split(",").pop().replace(/^\s*#/, "")).trim(), add = fresh();
+    const list = order.filter(x => !k || fold(names.get(x)).includes(k));
+    rows.innerHTML = (add.length ? '<button type="button" class="fck new" data-new><i>+</i><span class="nm">Add ' + esc(add.map(t => "“" + t + "”").join(", ")) + '</span></button>' : "") +
+      list.map(x => { const v = now1.get(x), n = start.get(x) || 0; return '<button type="button" class="fck' + (v ? " on" : "") + (v === "some" ? " fdx-some" : "") + '" data-k="' + esc(x) + '" role="checkbox" aria-checked="' + (v === "all" ? "true" : v ? "mixed" : "false") + '"><i>' + (v === "some" ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 12h12"/></svg>' : IC.check) + '</i><span class="nm">' + esc(names.get(x)) + '</span>' + (v === "some" ? '<em>' + n + " of " + L.length + '</em>' : "") + '</button>'; }).join("") ||
+      '<p class="muted fdx-none">No tags yet</p>';
+    m.foot.querySelector("#stOk").disabled = !m.dirty();
+  }
+  function take(){
+    fresh().forEach(t => { const k = low(t); names.set(k, t); order.unshift(k); now1.set(k, "all"); });
+    // a tag typed in full that is there already is ticked
+    box.value.split(",").map(canonTag).filter(Boolean).forEach(t => { if (now1.has(low(t))) now1.set(low(t), "all"); });
+    box.value = ""; draw(); rows.scrollTop = 0;
+  }
+  function save(){
+    if (fresh().length) take();
+    const ch = diff(); if (!ch.length) return false;
+    withUndo(L.length === 1 ? "Tags saved" : "Tags saved on " + plural(L.length, "link"), () => L.forEach(l => ch.forEach(([k, v]) => {
+      if (!v) l.tags = l.tags.filter(x => low(x) !== k); else if (!hasTag(l, k)) l.tags.push(names.get(k));
+    })));
+    if (selecting) { clearSel(); render(); }
+  }
+  rows.addEventListener("click", e => {
+    if (e.target.closest("[data-new]")) { take(); return; }
+    const b = e.target.closest("[data-k]"); if (!b) return;
+    const k = b.dataset.k, v = now1.get(k);
+    // some, then all, then none, and back to how it was
+    now1.set(k, v === "some" ? "all" : v === "all" ? "" : was.get(k) === "some" ? "some" : "all");
+    draw();
+  });
+  box.addEventListener("input", draw);
+  box.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); if (box.value.trim()) take(); else box.blur(); } });
+  draw(); kdsGrip(rows);
+  requestAnimationFrame(() => { rows.style.minHeight = Math.max(100, rows.offsetHeight) + "px"; });
 }
 function selReading(L){
   L = L.filter(l => !isPrivLink(l));
@@ -595,6 +691,7 @@ function linkMenu(l, btn){
     isPrivLink(l) ? null : { icon: IC.later, label: l.later ? "Remove from reading list" : "Add to reading list", fn: () => { l.later = !l.later; if (l.later) l.read = false; persist(); render(); toast(l.later ? "Added to the reading list" : "Removed from the reading list"); } },
     l.later ? { icon: IC.check, label: l.read ? "Mark as unread" : "Mark as read", fn: () => { l.read = !l.read; persist(); render(); } } : null,
     { icon: IC.folder, label: "Folders", small: l.folder ? folderName(l.folder) + ((l.xf || []).length ? " +" + l.xf.length : "") : "", fn: async () => { const ids = await pickFolders("Folders", fids(l)); if (ids !== undefined) { setFolders(l, ids); persist(); render(); toast("Saved"); } } },
+    { icon: IC.tag, label: "Tags", small: l.tags.length ? l.tags[0].slice(0, 20) + (l.tags.length > 1 ? " +" + (l.tags.length - 1) : "") : "", fn: () => selTags([l]) },
     "-",
     { icon: IC.copy, label: "Copy link", fn: () => copyText(l.url, "Link copied") },
     { icon: IC.share, label: "Share", fn: () => shareLink(l) },
@@ -618,7 +715,10 @@ function folderMenu(f, held){
     "-",
     { icon: IC.trash, label: "Delete", danger: true, fn: () => folderAct(f, "del") }
   ]);
-  // the held folder stays lit while its menu is up, so it is clear which one is being changed
+  litWhile(m, held);
+}
+// what was held stays lit while its menu is up, so it is clear which one is being changed
+function litWhile(m, held){
   if (held) { held.classList.add("kf-held"); const shut = m.close; m.close = v => { held.classList.remove("kf-held"); shut(v); }; }
 }
 
@@ -682,13 +782,19 @@ function bindList(){
   { let fT = 0, fId = "", fX = 0, fY = 0, fDone = false; const side = $("side");
     const fCancel = () => { clearTimeout(fT); fId = ""; };
     side.addEventListener("pointerdown", e => {
-      const it = e.target.closest('[data-view="folder"]'); if (!it || e.button > 0 || folderReordering || e.target.closest(".fc-tog")) return;
+      const it = e.target.closest('[data-view="folder"], [data-view="tag"]'); if (!it || e.button > 0 || folderReordering || e.target.closest(".fc-tog")) return;
       fId = it.dataset.id; fX = e.clientX; fY = e.clientY; fDone = false; clearTimeout(fT);
-      fT = setTimeout(() => { const f = folderById(fId); fId = ""; if (f) { fDone = true; folderMenu(f, it); } }, 480);
+      fT = setTimeout(() => { fId = ""; fDone = sideMenu(it); }, 480);
     });
     side.addEventListener("pointermove", e => { if (fId && (Math.abs(e.clientX - fX) > 8 || Math.abs(e.clientY - fY) > 8)) fCancel(); });
     side.addEventListener("pointerup", fCancel); side.addEventListener("pointercancel", fCancel); side.addEventListener("scroll", fCancel, { passive: true });
-    side.addEventListener("contextmenu", e => { if (e.target.closest('[data-view="folder"]')) e.preventDefault(); });
+    const sideMenu = it => {
+      if (it.dataset.view === "tag") { tagMenu(it.dataset.id, it); return true; }
+      const f = folderById(it.dataset.id); if (f && f.id !== PRIV) folderMenu(f, it);
+      return !!f;
+    };
+    // a finger held down is dealt with above, this is the right button of a mouse
+    side.addEventListener("contextmenu", e => { const it = e.target.closest('[data-view="folder"], [data-view="tag"]'); if (!it) return; e.preventDefault(); if (e.pointerType === "mouse" && !folderReordering) sideMenu(it); });
     side.addEventListener("click", e => { if (fDone) { fDone = false; e.stopPropagation(); e.preventDefault(); } }, true);
   }
   $("side").addEventListener("click", e => {
@@ -732,11 +838,20 @@ function toggleReorder(){
   } else reordering = false;
   render();
 }
+// Going in to move folders changes nothing by itself. The order only becomes your own once one has been moved.
 function toggleFolderReorder(){
   if (dragEnd) dragEnd();
-  if (!folderReordering && !db.settings.folderMine) { db.folders = folderTree().map(x => x.f); db.settings.folderMine = true; persist(); }
   folderReordering = !folderReordering;
   renderSide();
+}
+function ownFolderOrder(){ if (!db.settings.folderMine) { db.folders = folderTree().map(x => x.f); db.settings.folderMine = true; } }
+function foldersAz(){
+  const order = db.folders.map(f => f.id);
+  db.settings.folderMine = false; folderReordering = false; persist(); render();
+  toast("Folders sorted A to Z", { action: "Undo", fn: () => {
+    db.folders = order.map(folderById).filter(Boolean).concat(db.folders.filter(f => !order.includes(f.id)));
+    db.settings.folderMine = true; persist(); render();
+  } });
 }
 function applyFolderOrder(parent, ids){
   const set = new Set(ids), slots = [], byId = new Map(db.folders.map(f => [f.id, f]));
@@ -769,8 +884,8 @@ function initFolderReorder(){
     // it takes the level of the folder it is moved next to
     const relevel = (np, nd) => {
       const shift = nd - dep;
-      par = np; dep = nd; el.dataset.par = np; el.dataset.depth = nd; el.style.paddingLeft = (10 + nd * 18) + "px";
-      carried.forEach(k => { k.dataset.depth = depthOf(k) + shift; k.style.paddingLeft = (10 + depthOf(k) * 18) + "px"; });
+      par = np; dep = nd; el.dataset.par = np; el.dataset.depth = nd; el.style.paddingLeft = folderPad(nd) + "px";
+      carried.forEach(k => { k.dataset.depth = depthOf(k) + shift; k.style.paddingLeft = folderPad(depthOf(k)) + "px"; });
     };
     const reorder = (target, after) => {
       const kids = items().filter(k => k !== el && !carried.includes(k));
@@ -850,14 +965,6 @@ function initFolderReorder(){
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
       cancelAnimationFrame(raf); box.style.scrollBehavior = "";
       el.style.transition = "transform .16s ease"; el.style.transform = "none";
-      if (into) {
-        const f = db.folders.find(q => q.id === el.dataset.id);
-        if (f) { f.parent = into.dataset.id; toggleShut(into.dataset.id, true); }
-        into.classList.remove("dropin");
-        setTimeout(() => renderSide(), 170);
-        return;
-      }
-      const ids = items().filter(k => k.dataset.par === par && depthOf(k) === dep).map(k => k.dataset.id);
       if (denyEl) {
         // refused: nothing changes, the folder goes back to where it was picked up
         const d = denyEl; d.classList.remove("nodrop");
@@ -865,9 +972,20 @@ function initFolderReorder(){
         renderSide();
         return;
       }
-      if (moved) { const f = db.folders.find(q => q.id === el.dataset.id); if (f) f.parent = par || null; }
-      applyFolderOrder(par, ids.filter(i => i !== PRIV)); persist();
-      setTimeout(() => renderSide(), 170);
+      const f = folderById(el.dataset.id), to = into ? into.dataset.id : par || null;
+      if (into) into.classList.remove("dropin");
+      if (!f || !into && !moved) { renderSide(); return; }
+      const from = f.parent || null, away = to !== from;
+      if (away && folderTwin(f.name, to, f.id)) { toast(folderClash(f.name, to)); renderSide(); return; }
+      const before = JSON.stringify({ links: db.links, folders: db.folders }), mine = db.settings.folderMine;
+      ownFolderOrder();
+      f.parent = to;
+      if (into) toggleShut(to, true);
+      else applyFolderOrder(par, items().filter(k => k.dataset.par === par && depthOf(k) === dep).map(k => k.dataset.id).filter(i => i !== PRIV));
+      persist();
+      // the lists are drawn again once the folder has settled
+      setTimeout(render, 170);
+      if (away) offerFolderBack(before, mine, to ? "Moved into " + folderName(to) : "Moved to the top level");
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", done); window.addEventListener("pointercancel", done);
     dragEnd = done;
@@ -1276,7 +1394,8 @@ function initReorder(){
         setTimeout(() => chip.remove(), 230);
         el.classList.remove("slot");
         // a link that is in no folder yet is simply filed. One that is already in folders asks whether to move it or add the folder.
-        if (!fid || !l0.folder || fid === PRIV || isPrivLink(l0)) withUndo(fid ? "Moved to " + folderName(fid) : "Moved to No folder", () => { setFolders(l0, [fid]); });
+        if (fid && fid !== PRIV && fids(l0).join() === fid) toast("Already in " + folderName(fid));
+        else if (!fid || !l0.folder || fid === PRIV || isPrivLink(l0)) withUndo(fid ? "Moved to " + folderName(fid) : "Moved to No folder", () => { setFolders(l0, [fid]); });
         else dropChoice(l0, fid);
         return;
       }
@@ -1302,6 +1421,8 @@ function listAct(a){
   else if (a === "newFolder") newFolderFlow();
   else if (a === "clearRecent") withUndo("Last opened cleared", () => db.links.forEach(l => { if (l.opened) l.opened = 0; }));
   else if (a === "editTags") tagsDialog();
+  else if (a === "viewMenu") { if (view.t === "tag") tagMenu(view.id); else { const f = folderById(view.id); if (f) folderMenu(f); } }
+  else if (a === "foldersAz") foldersAz();
   else if (a === "updateAll") updateAllMoved(visibleLinks().filter(isMoved));
   else if (a === "reorder") toggleReorder();
   else if (a === "reorderFolders") toggleFolderReorder();

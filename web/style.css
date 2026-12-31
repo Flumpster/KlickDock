@@ -2183,3 +2183,38 @@ html[data-fd] :is(.sheet :is(.sw .st span, .ksd-row i, .kset-item i, .bk-t i, .i
   #layer .modal.upb-win .sh-foot { padding-bottom: 20px; }
   #layer .modal.upb-win .sh-foot .btn { flex: 1 1 0; }
 }
+
+/* ---------- folders and tags (fdx-) ---------- */
+/* the line that says a name is taken is always there, so nothing moves when it fills */
+.fdx-line { height: 20px; margin: 0 2px 6px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--tdc, var(--tx-descr)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fdx-bar { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; }
+.fdx-bar > b { flex: none; min-width: 72px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fdx-bar .field { flex: 1; min-width: 0; min-height: 42px; padding: 8px 14px; }
+.fdx-bar .seg { flex: none; }
+.fdx-bar [hidden] { display: none; }
+.fdx-bar:not(:has(> :not([hidden]))) { display: none; }
+.fdx-list.kds-on { scrollbar-width: none; }
+.fdx-list.kds-on::-webkit-scrollbar { display: none; }
+.fdx-list > .fck { flex: none; }
+.fck .nm small { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.fck:has(small) { padding-top: 7px; padding-bottom: 7px; }
+.fck em { flex: none; font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fck.fdx-some i { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.kds-box + .fck.new { margin-top: 4px; }
+.fdx-none { margin: 14px 2px; }
+button.tg-nm { align-self: stretch; min-height: 44px; display: flex; align-items: center; gap: 10px; text-align: left; color: var(--ink); }
+.tg-nm > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tagpill { max-width: 100%; }
+.tagpill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tagpill > i { flex: none; }
+html #side .tagpill.fdx-all:not(.on):not(.on):not(.on) { color: var(--accent); border-style: dashed; border-color: var(--accent); background: none; font-weight: 600; }
+#side .tagpill.kf-held { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); border-color: var(--accent); }
+body.freordering .side-h .addbtn.fdx-az { width: auto; padding: 0 10px; opacity: 1; pointer-events: auto; }
+body.freordering .side-h .addbtn.fdx-az:disabled { opacity: .45; pointer-events: none; }
+/* the menu beside a folder's or tag's title takes no height of its own */
+.fdx-own { min-width: 0; max-width: 100%; }
+.fdx-own h1 { display: flex; align-items: center; gap: 2px; }
+.fdx-own h1 > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fdx-more { flex: none; width: 36px; height: 36px; margin: -8px 0; color: var(--muted); }
+.fdx-more svg { width: 20px; height: 20px; }
+.fdx-line.fdx-bad { color: var(--bad); }
