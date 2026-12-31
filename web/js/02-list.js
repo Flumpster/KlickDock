@@ -520,11 +520,11 @@ function tileHtml(l){
     (l.ico ? '<img class="fb" decoding="sync" src="' + esc(l.ico) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : (l.pic || l.img) ? '<img class="fb" decoding="sync" src="' + esc(l.pic || l.img) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:var(--surface);width:100%;height:100%;padding:11px">' : "") + '</div><span class="nm">' + mark(l.title || d) + '</span><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
 
-function dayLabel(t){ try { return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }); } catch (e) { return ""; } }
+function dayLabel(t){ try { const d = new Date(t), now = new Date(); return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" }); } catch (e) { return ""; } }
 function renderTrash(){
   const T = trashFound();
   if (query) visibleLinks();   // for the number beside Everywhere
-  let h = '<div class="head thead"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length, "result") + ' for “' + esc(query.trim()) + '”' : T.length ? plural(T.length, "link") + ', the last 1,000 deleted links are kept' : "Nothing deleted") + '</div></div><div class="grow"></div>';
+  let h = '<div class="head thead"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length, "result") + ' for “' + esc(query.trim()) + '”' : T.length ? plural(T.length, "link") + (T.length >= 1000 ? ', full: the oldest drop off as new links are deleted' : ', the last 1,000 deleted links are kept') : "Nothing deleted") + '</div></div><div class="grow"></div>';
   if (T.length && !query) h += '<button class="btn openall" data-tact="restoreAll">' + IC.refresh + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Delete all</button>';
   h += '</div>' + (query ? searchBar() : "") + '<div id="clipHost"></div>';
   if (!T.length && query) h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing matches</h2><p>No deleted link fits this search.</p>' + noneActs() + '</div>';
@@ -537,11 +537,20 @@ async function trashAct(a, id){
   const T = db.trash || [];
   if (a === "restore") {
     const i = T.findIndex(x => x.l.id === id); if (i < 0) return;
-    const l = T[i].l; setFolders(l, fids(l).filter(folderById));
-    db.links.push(l); T.splice(i, 1); toast("Restored");
+    const l = T[i].l;
+    if (findByUrl(l.url) && !(await confirmBox("Already in your library", "A link to this address is already saved. Restore this one as well?", "Restore", false))) return;
+    withUndo("Restored", () => {
+      const j = (db.trash || []).findIndex(x => x.l.id === id); if (j < 0) return;
+      setFolders(l, fids(l).filter(folderById));
+      db.links.push(l); db.trash.splice(j, 1);
+    });
   } else if (a === "restoreAll") {
-    T.forEach(x => { setFolders(x.l, fids(x.l).filter(folderById)); db.links.push(x.l); });
-    toast("Restored " + plural(T.length, "link")); db.trash = [];
+    const all = T.slice(), dup = all.filter(x => findByUrl(x.l.url)).length;
+    if (!(await confirmBox("Restore " + plural(all.length, "link") + "?", dup ? dup + " of them " + (dup === 1 ? "has" : "have") + " an address already in your library. Those come back as copies." : "They go back to your library.", "Restore all", false))) return;
+    withUndo("Restored " + plural(all.length, "link"), () => {
+      all.forEach(x => { setFolders(x.l, fids(x.l).filter(folderById)); db.links.push(x.l); });
+      db.trash = [];
+    });
   } else if (a === "del") {
     if (!(await confirmBox("Delete this link for good?", "It can’t be restored after this.", "Delete", true))) return;
     db.trash = T.filter(x => x.l.id !== id);
