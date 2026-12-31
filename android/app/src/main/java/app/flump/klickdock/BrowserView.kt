@@ -2628,13 +2628,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val plain = Paint()
         var shrunk = false   // the page behind is drawn smaller too, and falls a little short of the bottom edge
+        var behind = 0       // how tall that page is
         var whole: Bitmap? = null   // the picture with the rest of the page below it, as it is in the new place
         override fun onDraw(c: Canvas) {
             whole?.let { c.drawBitmap(it, 0f, 0f, null); return }
             val k = width / pic.width.toFloat()
             if (shrunk && k < 1f) {
-                plain.color = pic.getPixel(pic.width - 1, pic.height - 1)
-                c.drawRect(0f, height * k - 1f, width.toFloat(), height.toFloat(), plain)
+                plain.color = pic.getPixel(pic.width * 3 / 4, pic.height - 1)
+                c.drawRect(0f, behind * k - 1f, width.toFloat(), height.toFloat(), plain)
             }
             c.scale(k, k)
             c.drawBitmap(pic, 0f, 0f, paint)
@@ -2722,13 +2723,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 beforeDraw {
                     val k = content.width / pic.width.toFloat()
                     if (switchWeb === w && k < 1f) {
-                        v.shrunk = true; v.invalidate(); w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k
+                        v.shrunk = true; v.behind = w.height; v.invalidate(); w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k
                         v.postDelayed({ keepWhole(v) { begin() } }, 34)
                     } else begin()
                 }
-                v.postDelayed({ begin() }, 500)
+                v.postDelayed({ begin() }, 1500)
             } else begin()
-            v.postDelayed({ melt() }, if (t?.painted == true) 2500 else 700)   // never left up, even if the page doesn't answer
+            v.postDelayed({ melt() }, if (t?.painted == true) 3000 else 700)   // never left up, even if the page doesn't answer
         }
         // tapped again before the page was ready: the picture that is up is still the best there is
         switchPic?.let { go(it.pic); return }
