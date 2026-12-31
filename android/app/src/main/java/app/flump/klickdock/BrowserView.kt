@@ -629,14 +629,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         translateBtn.visibility = View.GONE
         closeBtn.setPadding(dp(7), dp(7), dp(7), dp(7))
         layoutBtn = icon(R.drawable.ic_layout_top, "Tabs on top") {
-            sideTabs = !sideTabs
-            prefs.edit().putBoolean("side", sideTabs).apply()
-            // the page is resized and re-laid out a few times while the bars move, so it is hidden until it has settled
-            content.animate().cancel()
-            content.animate().alpha(0f).setDuration(80).withEndAction {
-                applyTabLayout()
-                content.postDelayed({ content.animate().alpha(1f).setDuration(160).start() }, 140)
-            }.start()
+            switchLayout()
         }
 
         maskBtn = icon(R.drawable.ic_mask, "Private mode") { togglePrivate() }
@@ -1018,6 +1011,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     fun hide() {
+        switchDone()
         closeFind()
         hideAf()
         hideSuggest()
@@ -2552,22 +2546,22 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val pic = chosen ?: own
             val spin = pic == null && t.iconWait
             val idle = pic == null && !t.loaded && t.url.startsWith("http")   // not opened yet, so no letter
-            val text = if (pic != null || spin || idle) "" else hostOf(t.url).ifEmpty { "+" }.take(1).uppercase()
+            val text = if (pic != null || spin || idle) "" else hostOf(t.url).take(1).uppercase()   // a new tab has the logo
             if (label.text?.toString() != text) label.text = text
-            label.background = if (spin) t.spinner ?: spinRing(dp(22)).also { t.spinner = it } else if (idle) spinRing(dp(22), false) else pic?.let { sideMark(backed(it)) }
+            label.background = if (spin) t.spinner ?: spinRing(dp(22)).also { t.spinner = it } else if (idle) spinRing(dp(22), false) else if (pic != null) sideMark(backed(pic)) else if (text.isEmpty()) logoMark(dp(48)) else null
             return
         }
         label.background = null
         val host = hostOf(t.url)
         val icon = chosen ?: iconOf(t, host)
-        val letter = host.ifEmpty { "+" }.take(1).uppercase()
+        val letter = host.take(1).uppercase()
         val tint = tabColor(t)
         val spin = icon == null && t.iconWait
         val idle = icon == null && !t.loaded && t.url.startsWith("http")
         val key = "${icon?.generationId} $letter $tint $spin $idle ${light && !priv}"
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
-        val d: android.graphics.drawable.Drawable = if (spin || idle) spinRing(dp(18), spin) else if (chosen != null) roundMark(backed(chosen)) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, softIcon(backed(icon))) else object : android.graphics.drawable.Drawable() {
+        val d: android.graphics.drawable.Drawable = if (spin || idle) spinRing(dp(18), spin) else if (chosen != null) roundMark(backed(chosen)) else if (icon != null) android.graphics.drawable.BitmapDrawable(resources, softIcon(backed(icon))) else if (letter.isEmpty()) logoMark(dp(36)) else object : android.graphics.drawable.Drawable() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = tint; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD; textSize = dp(17).toFloat() }
             override fun draw(c: Canvas) { c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint) }
             override fun setAlpha(a: Int) { paint.alpha = a }
@@ -2580,12 +2574,79 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         label.setCompoundDrawables(d, null, null, null)
     }
 
+    /** The app's own logo, for a new tab. The picture has a wide margin, so it is drawn larger than it looks and can run past its space. */
+    private fun logoMark(size: Int): android.graphics.drawable.Drawable = object : android.graphics.drawable.Drawable() {
+        private val logo = act.getDrawable(brandRes)!!.mutate()
+        override fun draw(c: Canvas) {
+            val x = bounds.centerX() - size / 2; val y = bounds.centerY() - size / 2
+            logo.setBounds(x, y, x + size, y + size)
+            logo.draw(c)
+        }
+        override fun setAlpha(a: Int) { logo.alpha = a }
+        override fun setColorFilter(f: android.graphics.ColorFilter?) { logo.colorFilter = f }
+        @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
     private fun ringBg(): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.OVAL
         d.setColor(0)
         d.setStroke(dp(2), inkC)
         return d
+    }
+
+    private var switchPic: android.widget.ImageView? = null   // the old layout, fading away over the new one
+    private var switchTurn = 0
+    private fun switchDone() { switchTurn++; switchPic?.let { it.animate().cancel(); removeView(it) }; switchPic = null }
+
+    /**
+     * Tabs on top or down the side. The page is resized and laid out a few times while the bars move, so a picture of how it all
+     * looked stays up until the new layout has settled under it, and then melts into it. Taps go through the picture.
+     */
+    private fun switchLayout() {
+        val turn = ++switchTurn
+        fun swap() {
+            sideTabs = !sideTabs
+            prefs.edit().putBoolean("side", sideTabs).apply()
+            applyTabLayout()
+        }
+        // with no picture to be had, the page is hidden while it settles
+        fun plain() {
+            switchDone()
+            content.animate().cancel()
+            content.animate().alpha(0f).setDuration(80).withEndAction {
+                swap()
+                content.postDelayed({ content.animate().alpha(1f).setDuration(160).start() }, 140)
+            }.start()
+        }
+        if (android.os.Build.VERSION.SDK_INT < 26 || width <= 0 || height <= 0) { plain(); return }
+        val at = IntArray(2); getLocationInWindow(at)
+        try {
+            val pic = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + width, at[1] + height), pic, { res ->
+                if (turn != switchTurn) return@request
+                if (res != android.view.PixelCopy.SUCCESS || pic.width != width || pic.height != height) { plain(); return@request }
+                switchDone()
+                val v = android.widget.ImageView(context)
+                v.setImageBitmap(pic)
+                v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                switchPic = v
+                addView(v, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                swap()
+                var going = false
+                fun melt() {
+                    if (going || switchPic !== v) return
+                    going = true
+                    v.animate().alpha(0f).setDuration(220).withEndAction { if (switchPic === v) switchDone() }.start()
+                }
+                v.postDelayed({
+                    val t = current
+                    if (t == null || !t.painted) melt()
+                    else t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { melt() } })
+                }, 120)
+                v.postDelayed({ melt() }, 450)   // never left up, even if the page doesn't answer
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (e: Throwable) { plain() }
     }
 
     /** Puts the tabs and the buttons where the chosen layout wants them: along the top, or in a slim list down the side. */
@@ -3030,7 +3091,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 }
                 @android.webkit.JavascriptInterface fun shield() { post { current?.let { showShield(it) } } }
             }, "KDStart")
-            content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).also { it.bottomMargin = barsExtra() + barsOdd })
             startViews[if (priv) 1 else 0] = v
         }
         var logo = ""; val tiles = StringBuilder()
@@ -3315,6 +3376,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 lp.bottomMargin = -(want + odd)
                 barsOdd = odd
                 column.layoutParams = lp
+                // the start page has no bars to hide, so it is kept to the height of the screen, or it jumps as the tab is picked
+                startViews.filterNotNull().forEach { v -> (v.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = want + odd; v.layoutParams = it } }
                 tabs.forEach { (it.web as? PullWeb)?.below = want + odd }
                 barsPut(if (barsAt() > 0f) want.toFloat() else 0f)
             }
@@ -3406,6 +3469,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        switchDone()
         barsAway(false, false)
         railTall = 0
         applyTabLayout()
