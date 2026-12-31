@@ -21,6 +21,8 @@ go(){ n=$1
  for p in POST_NOTIFICATIONS CAMERA; do adb shell pm grant $P android.permission.$p || true; done
  open "$U/wide.html?a" 25; adb exec-out screencap -p > out/$n-first.png
  cp u.xml out/$n-u.xml 2>/dev/null
+ i=0; for u in $U/wide.html?b https://www.bbc.co.uk/ https://github.com/Flumpster/KlickDock https://en.wikipedia.org/wiki/Moon https://www.theverge.com/ "$U/wide.html?busy" https://www.engadget.com/ https://developer.mozilla.org/ https://techcrunch.com/ https://github.com/torvalds/linux https://en.wikipedia.org/wiki/Sun https://www.nasa.gov/news/ https://www.theguardian.com/uk $U/wide.html?c https://github.com/android https://en.wikipedia.org/wiki/Mars https://stackoverflow.com/ https://www.python.org/ https://arstechnica.com/ https://github.com/chromium/chromium https://en.wikipedia.org/wiki/Venus https://www.bbc.co.uk/news https://www.bbc.co.uk/sport $U/wide.html?d https://www.kernel.org/ https://en.wikipedia.org/wiki/Pluto $U/wide.html?e; do open "$u" 3; done; sleep 8
+ adb exec-out screencap -p > out/$n-many.png; adb shell dumpsys meminfo $P | grep -E "TOTAL|WebViews" > out/$n-mem.txt
  T="$(find 'Tabs ')"; tap "$T"; sleep 3; S="$(find 'Tabs ')"; adb exec-out screencap -p > out/$n-side.png; tap "$S"; sleep 3; echo "$n top=$T side=$S" >> out/spots.txt; cp u.xml out/$n-u.xml
  rec $n-still 16; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-still
  rec $n-load 24; open "$U/wide.html?load" 2; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; tap "$T"; fin $n-load; tap "$S"; sleep 2
