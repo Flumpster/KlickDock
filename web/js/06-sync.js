@@ -123,9 +123,10 @@ function syDedupe(folders, links, base, mine, theirs, lossless){
     const i = all.findIndex(l => l.title === c.title), l = all.splice(i < 0 ? 0 : i, 1)[0];
     // the newer edit counts when both have something, and a gap never replaces anything
     const wins = syWhen(l) >= syWhen(c);
-    // the Private folder has no Trash to hold the other copy, so two that say different things both stay
-    if (lossless && ["title", "note"].some(k => l[k] && c[k] && l[k] !== c[k])) return;
+    // the Private folder has no Trash to hold the other copy, so two different notes are joined and nothing written is lost
+    const notes = lossless && l.note && c.note && !l.note.includes(c.note) && !c.note.includes(l.note) ? c.note + "\n\n" + l.note : lossless && (l.note || "").length > (c.note || "").length ? l.note : lossless ? c.note : null;
     syCarry(c, l, wins);
+    if (notes !== null) c.note = notes || "";
     if (wins) { c.folder = l.folder; c.xf = (l.xf || []).slice(); }
     gone.add(l.id);
     // nothing of this copy is missing from the one that stays, so it doesn't need keeping in Trash

@@ -224,19 +224,73 @@ async function vaultBackupEnv(){
   const c = Object.assign({}, e); delete c.quick;   // the quick-unlock key belongs to this phone only
   return c;
 }
-async function vaultRestore(env){
-  if (!env || env.v !== 1 || !env.wrap || !env.data) return "bad";
-  if (vaultExists()) {
-    const r = await new Promise(res => modal({ title: "Passwords in this backup", body: '<p class="muted" style="margin:6px 0">This backup has a password vault and you already have one on this phone. Replace yours with the one in the backup, or keep yours?</p>',
-      actions: [{ label: "Keep mine", value: "keep" }, { label: "Replace mine", value: "replace", cls: "danger" }], cancelValue: "keep", onClose: res }));
-    if (r !== "replace") return "kept";
-  }
+// Works out what a backup's passwords need, and asks for any password, before anything is changed.
+async function vaultPlan(env, replace){
+  if (!env || env.v !== 1 || !env.wrap || !env.data) return { how: "bad" };
   try { await VAULT.busy; } catch (e) {}
-  VAULT.open = false; VAULT.key = null; VAULT.raw = null; VAULT.data = null;
-  nat("vaultQuickClear"); nat("vaultClear");
-  vaultWrite(env);
+  const mine = vaultEnvRead();
+  if (!mine || mine.empty) return { how: "put", env, first: true };
+  const read = async key => { const d = JSON.parse(await vDec(key, env.data)); if (!d || !Array.isArray(d.items)) throw new Error("bad"); return d; };
+  if (replace) {
+    // when it is an earlier copy of this same vault, today's KlickDock password and recovery code go on opening it
+    if (VAULT.open) try { await read(VAULT.key); return { how: "put", env: Object.assign({}, mine, { data: env.data, empty: !!env.empty }) }; } catch (e) {}
+    return { how: "put", env: Object.assign({}, env, { quick: env.salt === mine.salt ? mine.quick : null }), other: env.salt !== mine.salt };
+  }
+  const shut = !VAULT.open;
+  if (shut && !(mine.quick && NATIVE && await vaultUnlockQuick()) &&
+    !(await vPwDialog("Unlock your passwords", "The ones in the backup are added to them.", ["KlickDock password"], "Unlock", async v => (await vaultUnlockPw(v[0])) ? "" : "That isn’t the KlickDock password."))) return { how: "shut" };
+  let data = null;
+  try { data = await read(VAULT.key); } catch (e) {
+    await vPwDialog("Open the backup’s passwords", "Type the KlickDock password you had when this backup was made.", ["KlickDock password then"], "Open", async v => {
+      try { data = await read(await vImport(await vDec(await vMaster(v[0], unb64(env.salt), env.iter || V_ITER), env.wrap, true))); return ""; } catch (e) { return "That password didn’t open them."; }
+    });
+  }
+  if (!data) { if (shut) vaultLock(); return { how: "shut" }; }
+  return { how: "join", data, shut };
+}
+// Two entries that say exactly the same are one, whatever their name for a login.
+const vSame = i => i.type === 1 && i.login ? "1|" + vHost((i.login.uris || [])[0] || "") + "|" + i.login.username + "|" + i.login.password : JSON.stringify([i.type, i.name, i.notes, i.card || null, i.identity || null]);
+// Adds the folders and entries that aren't here yet. One of yours is known by its id, so it isn't added again after a change.
+function vaultJoin(data){
+  const D = VAULT.data, map = {};
+  (data.folders || []).forEach(f => {
+    const id = safeId(f.id), ex = D.folders.find(x => x.id === id) || D.folders.find(x => x.name.toLowerCase() === String(f.name).toLowerCase());
+    if (!ex) D.folders.push(Object.assign({}, f, { id, name: String(f.name) }));
+    map[f.id] = ex ? ex.id : id;
+  });
+  const ids = new Set(D.items.map(i => i.id)), same = new Set(D.items.map(vSame));
+  let added = 0, skipped = 0;
+  data.items.forEach(i => {
+    if (!i || !i.id || (i.type === 1 && !i.login)) return;
+    i.id = safeId(i.id); i.folder = i.folder ? map[i.folder] || "" : "";
+    if (ids.has(i.id) || same.has(vSame(i))) { skipped++; return; }
+    ids.add(i.id); same.add(vSame(i)); D.items.push(i); added++;
+  });
+  vDropOld(D.items);
+  return { added, skipped };
+}
+async function vaultApply(p){
+  if (p.how === "bad") return { said: "the passwords couldn’t be read" };
+  if (p.how === "shut" || (p.how === "join" && !VAULT.open)) return { said: "passwords not unlocked, so left out" };
+  const old = vaultEnvRead();
+  // the way back: the locked vault exactly as it was
+  const undo = async () => {
+    try { await VAULT.busy; } catch (e) {}
+    vaultLock();
+    if (old) vaultWrite(old); else vaultDelete();
+    render();
+  };
+  if (p.how === "join") {
+    const r = vaultJoin(p.data);
+    if (r.added) await vaultSave();
+    if (p.shut) vaultLock(); else if (window.vaultDraw) vaultDraw();
+    return { said: r.added ? plural(r.added, "password") + " added" : "no new passwords", undo: r.added ? undo : null };
+  }
+  vaultLock();
+  nat("vaultClear");
+  vaultWrite(p.env);
   render();
-  return "restored";
+  return { said: "passwords restored" + (p.other || (p.first && old) ? ". They open with the KlickDock password from the backup" : ""), undo };
 }
 // ---- filter chips: one row only, the ones that don't fit fold into a +N chip that opens a small list ----
 function vFitChips(){
@@ -478,11 +532,11 @@ async function vaultImportText(text, askPw){
   D.folders.forEach(f => { fid[f.name.toLowerCase()] = f.id; });
   const remap = {};
   parsed.folders.forEach(f => { const k = f.name.toLowerCase(); if (fid[k]) remap[f.id] = fid[k]; else { D.folders.push(f); fid[k] = f.id; } });
-  const same = new Set(D.items.filter(i => i.type === 1).map(i => vHost((i.login.uris[0] || "")) + "|" + i.login.username + "|" + i.login.password));
+  const same = new Set(D.items.map(vSame));
   let added = 0, skipped = 0;
   parsed.items.forEach(i => {
     if (remap[i.folder]) i.folder = remap[i.folder];
-    if (i.type === 1) { const k = vHost(i.login.uris[0] || "") + "|" + i.login.username + "|" + i.login.password; if (same.has(k)) { skipped++; return; } same.add(k); }
+    const k = vSame(i); if (same.has(k)) { skipped++; return; } same.add(k);
     D.items.push(i); added++;
   });
   await vaultSave();

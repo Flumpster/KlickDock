@@ -153,7 +153,7 @@ function parseAnyImport(text, name){
     const j = JSON.parse(t);
     if (Array.isArray(j)) return { folders: [], links: j.map(x => typeof x === "string" ? { url: x } : { url: x.url || x.href || x.link, title: x.title || x.name, tags: x.tags, note: x.note, added: x.added || x.created || x.date }) };
     if (j.root === "placesRoot" || String(j.type || "").startsWith("text/x-moz-place")) return parseFirefox(j);
-    if (Array.isArray(j.links)) return { folders: Array.isArray(j.folders) ? j.folders : [], links: j.links, settings: j.settings, priv: Array.isArray(j.priv) ? j.priv : [], own: j.app === "KlickDock" || j.app === "KlickDepot", vault: j.vault || null, shield: j.shield || null };
+    if (Array.isArray(j.links)) return { folders: Array.isArray(j.folders) ? j.folders : [], links: j.links, settings: j.settings, priv: Array.isArray(j.priv) ? j.priv : [], own: j.app === "KlickDock" || j.app === "KlickDepot", vault: j.vault || null, shield: j.shield || null, byHand: j.byHand };
     if (Array.isArray(j.bookmarks)) return { folders: [], links: j.bookmarks.map(x => ({ url: x.url || x.href, title: x.title || x.name })) };
     throw new Error("unknown json");
   }
@@ -162,67 +162,137 @@ function parseAnyImport(text, name){
   if (urls.length) return { folders: [], links: urls.map(u => ({ url: u })) };
   throw new Error("nothing found");
 }
-// Adds what isn't there yet. Folders with the same name in the same place are reused.
-function mergeImport(data, replace){
+// ---- putting a file into the library ----
+// Two ways, the same for every part of a backup. Adding never changes what is here, it brings in what is missing.
+// Replacing makes the ticked parts the same as the backup.
+
+// Finds the copy already here. A link from your own backup is known by its id, so one that has had its name, folder or address
+// changed since is still the same link. Anything else goes by the address.
+function linkFinder(own){
+  const ids = new Map(db.links.map(l => [l.id, l])), urls = new Map();
+  // the same answer whether the Private folder is open or locked
+  if (own && !privOpen) loadPriv().forEach(l => { if (!ids.has(l.id)) ids.set(l.id, l); });
+  db.links.forEach(l => { const k = normKey(l.url); if (!isPrivLink(l) && !urls.has(k)) urls.set(k, l); });
+  return l => (own && l.id && ids.get(safeId(l.id))) || urls.get(normKey(l.url || "")) || null;
+}
+// Pictures, icons and details a saved link has none of come from the backup's copy. What it has stays, and a picture taken off on purpose stays off.
+function fillGaps(l, from){
+  let n = 0;
+  (l.noimg ? ["ico", "icon", "title", "desc", "note"] : ["pic", "img", "ico", "icon", "title", "desc", "note"]).forEach(k => { if (!l[k] && from[k]) { l[k] = from[k]; n++; } });
+  if (!l.tags.length && from.tags.length) { l.tags = from.tags.slice(); n++; }
+  if (!l.cv && from.cv) l.cv = from.cv;
+  if (l.hue == null && from.hue != null) l.hue = from.hue;
+  return n > 0;
+}
+// data.priv is only looked at when the Private folder has been opened for it (withPriv).
+function mergeImport(data, replace, withPriv){
   // the file is read and its folder loops opened before anything here is touched, so a broken file can't leave an empty library
   data = { ...data, folders: (Array.isArray(data.folders) ? data.folders : []).filter(f => f && f.id && f.name) };
-  const clean = fixData({ folders: data.folders, links: data.links });
+  const own = !!data.own, clean = fixData({ folders: data.folders, links: data.links });
   const up = new Map(clean.folders.map(f => [f.id, f.parent]));
   // the file's folder ids are cleaned the same way as the links' so they still match
   data.folders = data.folders.map(f => { const id = safeId(f.id); return { ...f, id, parent: up.get(id) || null }; });
-  const before = JSON.stringify({ links: db.links, folders: db.folders });
-  const order = db.folders.map(f => f.id);
-  if (replace) { db.links = db.links.filter(isPrivLink); db.folders = db.folders.filter(f => f.id === PRIV); }
-  // a backup with its own folder order keeps it
-  if (!replace && data.own && data.settings && data.settings.folderMine && !db.settings.folderMine) { db.folders = folderTree().map(x => x.f); db.settings.folderMine = true; }
-  const fmap = new Map();
-  const srcFolders = (Array.isArray(data.folders) ? data.folders : []).filter(f => f && f.id && f.name);
-  const srcById = new Map(srcFolders.map(f => [String(f.id), f]));
+  const priv = withPriv ? fixData({ folders: [{ id: PRIV, name: "Private" }], links: (data.priv || []).map(l => l && { ...l, folder: PRIV, xf: [] }) }).links : [];
+  const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] });
+  const order = db.folders.map(f => f.id), linkOrder = db.links.map(l => l.id), byHand = !!db.settings.folderMine;
+  const hidden = new Set(privOpen ? [] : loadPriv().map(l => l.id));
+  const find = linkFinder(own), was = db.links.filter(l => !isPrivLink(l)), libToo = !data.noLib;
+  if (replace && withPriv) db.links = was.slice();
+  const wasPriv = db.links.filter(isPrivLink);
+  if (replace && libToo) { db.links = wasPriv; db.folders = db.folders.filter(f => f.id === PRIV); }
+  // folders come with the order they were put in by hand
+  const fileHand = data.byHand !== undefined ? !!data.byHand : data.settings ? !!data.settings.folderMine : undefined;
+  if (replace && libToo && fileHand !== undefined) db.settings.folderMine = fileHand;
+  if (!replace && own && libToo && fileHand && !byHand) { db.folders = folderTree().map(x => x.f); db.settings.folderMine = true; }
+  const fmap = new Map(), srcFolders = data.folders, srcById = new Map(srcFolders.map(f => [f.id, f]));
+  const hadFolders = new Set(db.folders.map(f => f.id));
   function mapFolder(id){
     if (!id) return null; id = String(id);
     if (fmap.has(id)) return fmap.get(id);
     const f = srcById.get(id); if (!f) return null;
-    const parent = mapFolder(f.parent);
-    let ex = db.folders.find(x => (x.parent || null) === (parent || null) && x.name.toLowerCase() === String(f.name).toLowerCase());
-    if (!ex) { ex = { id: replace && data.own && !db.folders.some(x => x.id === String(f.id)) ? String(f.id) : uid(), name: String(f.name).slice(0, 80), parent }; db.folders.push(ex); }
+    // your own folder is known by its id too, so one renamed or moved since isn't made again
+    let ex = own && id !== PRIV ? folderById(id) : null;
+    if (!ex) {
+      const parent = mapFolder(f.parent);
+      ex = db.folders.find(x => x.id !== PRIV && (x.parent || null) === (parent || null) && x.name.toLowerCase() === String(f.name).toLowerCase());
+      if (!ex) { ex = { id: own && id !== PRIV ? id : uid(), name: String(f.name).slice(0, 80), parent }; db.folders.push(ex); }
+    }
     fmap.set(id, ex.id); return ex.id;
   }
-  const hadFolders = new Set(db.folders.map(f => f.id));
-  // folders are made in the order the file lists them, not the order the links happen to use them
-  const want = new Set();
-  clean.links.forEach(l => fids(l).forEach(i => { let f = srcById.get(String(i)); while (f && !want.has(String(f.id))) { want.add(String(f.id)); f = srcById.get(String(f.parent)); } }));
-  srcFolders.forEach(f => { if (String(f.id) !== PRIV && ((replace && data.own) || want.has(String(f.id)))) mapFolder(f.id); });
+  let added = 0, skipped = 0, filled = 0, privN = 0;
+  // links from your own backup stay the same links, so sync doesn't see them as removed and added again
+  const taken = new Set(db.links.map(l => l.id).concat([...hidden]));
+  const fresh = [], late = [], seen = new Set();
+  clean.links.forEach(l => {
+    if (replace) {
+      if (taken.has(l.id)) {
+        // it has been moved to the Private folder since. It stays there, unless that is being put back as well
+        if (!withPriv && (hidden.has(l.id) || wasPriv.some(x => x.id === l.id))) { skipped++; return; }
+        l.id = uid();
+      }
+      taken.add(l.id); fresh.push(l); return;
+    }
+    const ex = find(l), k = normKey(l.url);
+    if (ex) {
+      skipped++;
+      // a private link says nothing here, so what is in that folder is never given away
+      if (!own || isPrivLink(ex)) return;
+      if (fillGaps(ex, l)) filled++;
+      if (!ex.folder && l.folder && ex.id !== l.id) late.push([ex, l]);
+      return;
+    }
+    if (seen.has(k)) { skipped++; return; }
+    seen.add(k);
+    if (!own || taken.has(l.id)) l.id = uid();
+    taken.add(l.id); fresh.push(l);
+  });
+  // folders are made in the order the file lists them, not the order the links happen to use them. Empty ones only come from your own backup
+  const want = new Set(), full = new Set(), mark = (set, id) => { let f = srcById.get(String(id)); while (f && !set.has(f.id)) { set.add(f.id); f = srcById.get(f.parent); } };
+  fresh.concat(late.map(x => x[1])).forEach(l => fids(l).forEach(i => mark(want, i)));
+  (data.allLinks || clean.links).forEach(l => fids(l).forEach(i => mark(full, safeId(i))));
+  srcFolders.forEach(f => { if (f.id !== PRIV && (want.has(f.id) || (own && libToo && (replace || !full.has(f.id))))) mapFolder(f.id); });
+  const newFolders = db.folders.filter(f => !hadFolders.has(f.id)).length;
   // parents had to be made before their subfolders, so the new ones are now put back in the file's order
   const rank = new Map();
-  srcFolders.forEach((f, i) => { const id = fmap.get(String(f.id)); if (id && !hadFolders.has(id) && !rank.has(id)) rank.set(id, i); });
-  const slots = [], fresh = [];
-  db.folders.forEach((f, i) => { if (rank.has(f.id)) { slots.push(i); fresh.push(f); } });
-  fresh.sort((a, b) => rank.get(a.id) - rank.get(b.id)).forEach((f, k) => { db.folders[slots[k]] = f; });
-  let added = 0, skipped = 0;
-  const seen = new Set(db.links.map(l => normKey(l.url)));
-  // links from your own backup stay the same links, so sync doesn't see them as removed and added again
-  const taken = new Set(db.links.map(l => l.id).concat((db.trash || []).map(x => x.l.id)));
-  clean.links.forEach(l => {
-    const k = normKey(l.url);
-    // putting your own backup back exactly keeps the second copies you saved on purpose
-    if (seen.has(k) && !(replace && data.own)) { skipped++; return; }
-    seen.add(k);
-    if (!data.own || taken.has(l.id)) l.id = uid();
-    taken.add(l.id);
-    setFolders(l, fids(l).map(mapFolder));
-    db.links.push(l); added++;
-  });
-  // how this device is unlocked stays as it is, a backup file doesn't get to change it
-  if (replace && data.own && data.settings) db.settings = { ...DEFAULTS, ...data.settings, vaultPhoneOff: !!db.settings.vaultPhoneOff };
+  srcFolders.forEach((f, i) => { const id = fmap.get(f.id); if (id && !hadFolders.has(id) && !rank.has(id)) rank.set(id, i); });
+  const slots = [], made = [];
+  db.folders.forEach((f, i) => { if (rank.has(f.id)) { slots.push(i); made.push(f); } });
+  made.sort((a, b) => rank.get(a.id) - rank.get(b.id)).forEach((f, k) => { db.folders[slots[k]] = f; });
+  late.forEach(([ex, l]) => setFolders(ex, fids(l).map(mapFolder)));
+  fresh.forEach(l => { setFolders(l, fids(l).map(mapFolder)); db.links.push(l); added++; });
+  if (withPriv) {
+    const ids = new Map(db.links.map(l => [l.id, l])), urls = new Map();
+    db.links.forEach(l => { if (isPrivLink(l)) urls.set(normKey(l.url), l); });
+    priv.forEach(l => {
+      const same = ids.get(l.id), k = normKey(l.url), ex = replace ? null : same || urls.get(k);
+      if (ex) { if (isPrivLink(ex)) fillGaps(ex, l); return; }
+      if (same) l.id = uid();
+      setFolders(l, [PRIV]); ids.set(l.id, l); urls.set(k, l); db.links.push(l); privN++;
+    });
+  }
+  // what a backup takes the place of goes to Trash, and what it brought back leaves it
+  const here = new Set(db.links.map(l => l.id));
+  db.trash = (db.trash || []).filter(x => !here.has(x.l.id));
+  if (replace && libToo) {
+    const at = new Set(fresh.map(l => normKey(l.url)));
+    trashLinks(was.filter(l => !here.has(l.id) && (!at.has(normKey(l.url)) || l.note || l.pic)));
+  }
   persist(); render();
   const back = undoer(before);
-  // a Replace can list the same folders in another order, so Undo puts yours back as well
+  // a Replace can list the same things in another order, so Undo puts yours back as well
+  const sortBack = (list, ids) => { const at = new Map(ids.map((id, i) => [id, i])), place = x => at.has(x.id) ? at.get(x.id) : ids.length; list.sort((a, b) => place(a) - place(b)); };
   const undo = () => {
-    if (back() === false || !replace) return;
-    const at = new Map(order.map((id, i) => [id, i])), place = f => at.has(f.id) ? at.get(f.id) : order.length;
-    db.folders.sort((a, b) => place(a) - place(b));
+    if (back() === false) return false;
+    db.settings.folderMine = byHand;
+    if (replace) { sortBack(db.folders, order); sortBack(db.links, linkOrder); }
   };
-  return { added, skipped, undo };
+  return { added, skipped, filled, privN, folders: newFolders, undo };
+}
+// Settings from a backup, with everything that belongs to this one device left as it is (full screen, how it is unlocked, whether the tour was seen).
+function takeSettings(from){
+  const out = { ...DEFAULTS, ...from };
+  SY_LOCAL.concat("tryFull", "folderMine").forEach(k => { if (db.settings[k] === undefined) delete out[k]; else out[k] = db.settings[k]; });
+  db.settings = out;
 }
 function importDialog(){
   const m = modal({ title: "Import or restore a file", body:
@@ -244,9 +314,9 @@ function importDialog(){
   };
 }
 // The links to choose from, shown in the file's own folders. A folder's box ticks everything inside it, and tapping its name opens or closes it.
-function pickLinks(links, folders){
+function pickLinks(links, folders, own){
   return new Promise(res => {
-    const have = new Set(db.links.map(l => normKey(l.url)));
+    const find = linkFinder(own);
     const byId = new Map((Array.isArray(folders) ? folders : []).filter(f => f && f.id && f.name && String(f.id) !== PRIV).map(f => [String(f.id), f]));
     const node = () => ({ subs: [], links: [] }), root = node(), nodes = new Map([...byId.keys()].map(id => [id, node()]));
     // a broken file can have folders inside each other, those go to the top level
@@ -254,7 +324,7 @@ function pickLinks(links, folders){
     byId.forEach((f, id) => (nodes.get(parentOf(id)) || root).subs.push(id));
     let dups = 0;
     links.forEach((l, i) => {
-      const home = fids(l).map(String).find(x => byId.has(x)), dup = have.has(normKey(l.url));
+      const home = fids(l).map(String).find(x => byId.has(x)), dup = !!find(l);
       if (dup) dups++;
       (home ? nodes.get(home) : root).links.push({ l, i, dup });
     });
@@ -297,54 +367,40 @@ function pickLinks(links, folders){
   });
 }
 // What to take from a KlickDock backup, and whether it is added to what is here or takes its place.
-function restoreChoice(data, emptyLib){
+// bare is a device with nothing on it yet, where there is only one way to do it.
+function restoreChoice(data, bare){
   return new Promise(res => {
-    const rows = [], row = (k, t, sub) => rows.push('<label class="imp-row"><input type="checkbox" data-k="' + k + '" checked><span class="imp-t"><b>' + t + '</b><i>' + sub + '</i></span></label>');
-    if (data.links.length || (data.folders || []).length) row("links", "Links and folders", plural(data.links.length, "link") + ", " + plural((data.folders || []).length, "folder"));
-    if (data.settings) row("settings", "Settings", "Colours, layout and your other choices");
-    if (data.shield && (NATIVE || window.__DEMO)) row("shield", "Shield", "Your rules, filter lists and protection switches");
-    if ((data.priv || []).length) row("priv", "Private folder", plural(data.priv.length, "private link"));
-    if (data.vault) row("vault", "Passwords", "The password vault in this backup");
-    let out = null;
-    const inc = () => Object.fromEntries([...m.body.querySelectorAll("[data-k]")].map(c => [c.dataset.k, c.checked]));
-    const done = replace => () => { const i = inc(); if (!Object.values(i).some(Boolean)) { toast("Nothing ticked"); return false; } out = { inc: i, replace: replace && !m.foot.querySelector("#rsRep").hidden }; };
-    const m = modal({ title: "Restore this backup", body: '<p class="muted" style="margin:6px 0 10px">Tick what to restore.</p><div class="imp-list bk-what">' + rows.join("") + '</div>', cancelValue: null, onClose: () => res(out),
-      actions: [{ id: "rsRep", label: "Replace", cls: "danger", fn: done(true) }, { id: "rsAdd", label: "Add to mine", cls: "pri", fn: done(false) }] });
-    // with nothing here that could be replaced there is only one way to do it
-    const upd = () => {
-      const i = inc(), two = !emptyLib && !!(i.links || i.priv || i.shield);
-      m.foot.querySelector("#rsRep").hidden = !two;
-      m.foot.querySelector("#rsAdd span").textContent = two ? "Add to mine" : "Restore";
-      m.foot.querySelector("#rsAdd").disabled = !Object.values(i).some(Boolean);
+    const rows = [], row = (k, t, sub, add, rep) => rows.push({ k, t, sub, add, rep });
+    if (data.links.length || (data.folders || []).length) row("links", "Links and folders", plural(data.links.length, "link") + ", " + plural((data.folders || []).filter(f => f && f.id !== PRIV).length, "folder"), "", "");
+    if (data.settings) row("settings", "Settings", "Colours, layout and your other choices", null, "");
+    if (data.shield && (NATIVE || window.__DEMO)) row("shield", "Shield", "Your rules, filter lists and protection switches", "Adds rules and lists, your switches stay", "");
+    if ((data.priv || []).length) row("priv", "Private folder", plural(data.priv.length, "private link"), "", plural(data.priv.length, "private link") + ". Others are removed");
+    if (data.vault) row("vault", "Passwords", "The passwords in this backup", "Adds the ones you don’t have", "Any not in the backup are removed");
+    const both = !bare && rows.some(r => r.add !== null), inc = Object.fromEntries(rows.map(r => [r.k, true]));
+    let rep = !both, out = null;
+    const m = modal({ title: "Restore this backup", body: (both ? '<div class="seg full txt" id="rsSeg"><button type="button" data-r="0">Add what’s missing</button><button type="button" data-r="1">Replace mine</button></div>' : "") +
+      '<p class="muted" id="rsNote" style="margin:10px 0"></p><div class="imp-list bk-what" id="rsWhat"></div>', cancelValue: null, onClose: () => res(out),
+      actions: [{ label: "Cancel", value: null }, { id: "rsGo", label: "Restore", cls: "pri", fn: () => { out = { inc: live(), replace: rep }; } }] });
+    const can = r => rep || r.add !== null, live = () => Object.fromEntries(rows.map(r => [r.k, can(r) && inc[r.k]]));
+    const upd = () => { m.foot.querySelector("#rsGo").disabled = !Object.values(live()).some(Boolean); };
+    const draw = () => {
+      m.body.querySelector("#rsNote").textContent = !both ? "Tick what to restore." : rep
+        ? "What you tick becomes the same as the backup. Your links that aren’t in it go to Trash."
+        : "Nothing you have is changed or saved twice. Pictures and details your links have lost are filled in.";
+      m.body.querySelector("#rsWhat").innerHTML = rows.map(r => '<label class="imp-row' + (can(r) ? "" : " dup") + '"><input type="checkbox" data-k="' + r.k + '"' + (can(r) ? inc[r.k] ? " checked" : "" : " disabled") + '><span class="imp-t"><b>' + r.t + '</b><i>' +
+        (!can(r) ? "Yours stay. Choose Replace mine to use the backup’s" : (both && (rep ? r.rep : r.add)) || r.sub) + '</i></span></label>').join("");
+      m.body.querySelectorAll("#rsSeg button").forEach(b => b.classList.toggle("on", (b.dataset.r === "1") === rep));
+      upd();
     };
-    m.body.addEventListener("change", upd);
-    upd();
+    m.body.addEventListener("click", e => { const b = e.target.closest("[data-r]"); if (b) { rep = b.dataset.r === "1"; draw(); } });
+    m.body.addEventListener("change", e => { const c = e.target.closest("[data-k]"); if (c) { inc[c.dataset.k] = c.checked; upd(); } });
+    draw();
   });
-}
-// Puts the backup's private links back into the private folder (after the lock), and says how many went in.
-async function restorePrivate(list, replace){
-  const incoming = list.map(fixLink).filter(Boolean);
-  if (!incoming.length && !replace) return 0;
-  const r = await ask("unlock", [], () => ({ ok: true }), 300000);
-  if (!r || !r.ok) { toast("Not unlocked, so the private links weren’t restored"); return 0; }
-  const was = privOpen;
-  unlockPriv();
-  if (privBad && window.syForgetPriv) syForgetPriv();
-  privBad = false;   // restoring from a backup replaces whatever this phone couldn't read
-  if (replace) db.links = db.links.filter(l => !isPrivLink(l));
-  const seen = new Set(db.links.filter(isPrivLink).map(l => normKey(l.url)));
-  let n = 0;
-  incoming.forEach(l => { const k = normKey(l.url); if (seen.has(k)) return; seen.add(k); l.id = uid(); l.folder = PRIV; db.links.push(l); n++; });
-  persist(); flush();
-  const kept = loadPriv().length, want = db.links.filter(isPrivLink).length;
-  if (kept < want) toast("This device couldn’t save the private links. Keep your backup file", { ms: 6000 });
-  if (!was) lockPriv();
-  return n;
 }
 // Restored settings take effect at once.
 // the lock timing as the app takes it, a custom one carries its minutes
 function lockSpec(){ const s = db.settings, p = s.lockWhen || "away"; return p === "custom" ? "custom:" + (s.lockCustom || 10) : p; }
-function applySettings(){ applyTheme(); pushEngine(); nat("setLock", lockSpec()); nat("setPhoneUnlock", !db.settings.vaultPhoneOff); nat("setAdblock", db.settings.adblock !== false); render(); }
+function applySettings(){ applyTheme(); pushEngine(); nat("setLock", lockSpec()); nat("setPhoneUnlock", !db.settings.vaultPhoneOff); nat("setAdblock", db.settings.adblock !== false); if (!db.settings.privPins) nat("setStartPriv", ""); vaultOpts(); render(); }
 function shieldNow(){ try { return JSON.parse(nat("shieldExport") || "null") || undefined; } catch (e) { return undefined; } }
 function restoreShield(sh, replace){ if (!NATIVE || !sh || typeof sh !== "object") return false; nat("shieldImport", JSON.stringify(sh), !!replace); return true; }
 async function runImport(text, name, m){
@@ -365,54 +421,71 @@ async function runImport(text, name, m){
     data = parseAnyImport(text, name);
   } catch (e) { toast("No links found in that file"); return; }
   if (!data.links.length && !(data.own && (data.vault || data.shield || data.settings || (data.priv || []).length || (data.folders || []).length))) { toast("No links found in that file"); return; }
-  // an empty library takes the whole backup, settings and folder order included
-  const emptyLib = !db.links.length && !db.folders.length;
-  let replace = false, hasLib = true;
+  const hasLib0 = db.links.some(l => !isPrivLink(l)) || db.folders.some(f => f.id !== PRIV), env0 = vaultEnvRead();
+  let replace = false, inc = { links: true };
   if (data.own) {
-    const c = await restoreChoice(data, emptyLib);
+    const c = await restoreChoice(data, !hasLib0 && !KD.privateCount() && (!env0 || env0.empty));
     if (!c) return;
-    const i = c.inc;
-    hasLib = !!i.links;
-    replace = emptyLib || c.replace;
-    data = { ...data, links: i.links ? data.links : [], folders: i.links ? data.folders : [], settings: i.settings ? data.settings : undefined, shield: i.shield ? data.shield : null, priv: i.priv ? data.priv : [], vault: i.vault ? data.vault : null };
+    inc = c.inc; replace = c.replace;
   }
-  if (hasLib && !replace && data.links.length) {
+  const lib = !!inc.links;
+  let links = lib ? data.links : [];
+  if (lib && !replace && links.length) {
     if (m && !m.closed) m.close();
-    // when every link is already saved there is nothing to tick, but the other parts still need restoring
-    const have = new Set(db.links.map(l => normKey(l.url)));
-    const pick = data.own && data.links.every(l => have.has(normKey(l.url || ""))) ? data.links : await pickLinks(data.links, data.folders);
-    if (!pick) return;
-    data = { ...data, links: pick };
+    // your own links that are here already aren't in the list to tick, but still get back what they have lost
+    const find = linkFinder(data.own), dups = data.own ? links.filter(l => find(l)) : [];
+    if (dups.length < links.length) {
+      const pick = await pickLinks(links, data.folders, data.own);
+      if (!pick) return;
+      links = pick.concat(dups);
+    }
   }
-  const oldSettings = data.own && data.settings ? JSON.stringify(db.settings) : "", oldShield = replace && data.own && data.shield ? shieldNow() : null;
-  const oldPriv = replace && !emptyLib && data.own && (data.priv || []).length ? JSON.parse(JSON.stringify(privateLinksNow())) : null;
-  // the library is only touched when it was asked for, so restoring other parts can never empty it
-  const res = hasLib ? mergeImport(data, replace) : { added: 0, skipped: 0, undo: () => {} };
-  if (oldSettings) {
-    // a whole replace has put the settings in already. Otherwise your folders stay in the order they are in
-    if (!(hasLib && replace)) { db.settings = { ...DEFAULTS, ...data.settings, vaultPhoneOff: !!db.settings.vaultPhoneOff, folderMine: db.settings.folderMine }; persist(); }
-    applySettings();
+  // everything that has to be asked comes first, so nothing is left half done
+  const said = [], wantPriv = !!(inc.priv && data.priv.length);
+  let withPriv = false, vault = null;
+  if (wantPriv) {
+    const r = await ask("unlock", [], () => ({ ok: true }), 300000);
+    withPriv = !!(r && r.ok);
   }
-  const shieldIn = data.own && data.shield ? restoreShield(data.shield, replace) : false;
+  if (inc.vault && data.vault) vault = await vaultPlan(data.vault, replace);
   if (m && !m.closed) m.close();
-  const privN = data.own && (data.priv || []).length ? await restorePrivate(data.priv, replace && !emptyLib) : 0;
-  const v = data.own && data.vault ? await vaultRestore(data.vault) : "";
-  const said = [];
-  if (hasLib) said.push(plural(res.added, "link") + " added");
-  if (privN) said.push(plural(privN, "private link") + " restored");
-  if (v === "restored") said.push("passwords restored"); else if (v === "kept") said.push("kept your passwords"); else if (v === "bad") said.push("the passwords couldn’t be read");
-  if (!hasLib && oldSettings) said.push("settings restored");
-  if (!hasLib && shieldIn) said.push("Shield restored");
-  if (res.skipped) said.push(res.skipped + " already saved");
+  const setts = inc.settings && data.settings ? data.settings : null, oldSettings = setts ? JSON.stringify(db.settings) : "";
+  const oldShield = inc.shield && data.shield ? shieldNow() : null;
+  const shut = withPriv && !privOpen;
+  if (withPriv) {
+    unlockPriv();
+    if (privBad && window.syForgetPriv) syForgetPriv();
+    privBad = false;   // restoring from a backup replaces whatever this phone couldn't read
+  }
+  // the library is only touched when it was asked for, so restoring other parts can never empty it
+  const res = lib || withPriv ? mergeImport({ ...data, links, allLinks: data.links, folders: lib ? data.folders : [], noLib: !lib }, replace, withPriv) : null;
+  if (setts) { takeSettings(setts); persist(); applySettings(); }
+  let privLost = false;
+  if (withPriv) {
+    flush();
+    privLost = loadPriv().length < db.links.filter(isPrivLink).length;
+    if (shut) lockPriv();
+  }
+  if (inc.shield && data.shield) restoreShield(data.shield, replace);
+  const v = vault ? await vaultApply(vault) : null;
+  if (res && lib) {
+    said.push(plural(res.added, "link") + (replace ? " restored" : " added"));
+    if (res.filled) said.push(plural(res.filled, "link") + " got details back");
+    if (res.skipped && !replace) said.push(res.skipped + " already saved");
+  }
+  if (wantPriv) said.push(!withPriv ? "private links not unlocked, so left out" : privLost ? "this device couldn’t save the private links, so keep your backup file" : plural(res.privN, "private link") + (replace ? " restored" : " added"));
+  if (v) said.push(v.said);
+  if (setts) said.push("settings restored");
+  if (inc.shield && data.shield) said.push("Shield restored");
   const summary = said.join(", ") || "Nothing new to restore";
-  const canUndo = hasLib || oldSettings || oldShield || (oldPriv && privN);
-  toast(summary[0].toUpperCase() + summary.slice(1), canUndo ? { action: "Undo", fn: async () => {
-    res.undo();
-    if (oldSettings) { db.settings = JSON.parse(oldSettings); applySettings(); }
+  toast(summary[0].toUpperCase() + summary.slice(1), { ms: 9000, ...(res || setts || oldShield || (v && v.undo) ? { action: "Undo", fn: async () => {
+    if (oldSettings) db.settings = JSON.parse(oldSettings);
+    if (res) res.undo();
+    if (oldSettings) applySettings();
     persist(); render();
     if (oldShield) restoreShield(oldShield, true);
-    if (oldPriv && privN) await restorePrivate(oldPriv, true);
-  } } : {});
+    if (v && v.undo) await v.undo();
+  } } : {}) });
   // fetch titles and icons for the new ones, a few at a time. They are saved and shown in batches, so a big import doesn't keep redrawing the list
   if (NATIVE) { const todo = db.links.filter(l => !l.title || !l.icon); (async () => { let i = 0, n = 0; const show = () => { persist(); render(); }; await Promise.all([0, 1, 2].map(async () => { while (i < todo.length) { await enrich(todo[i++], false, false, true); if (++n % 12 === 0) show(); } })); show(); })(); }
 }
@@ -443,9 +516,9 @@ function backupChoice(send){
           const r = await ask("unlock", [], () => ({ ok: true }), 300000);
           if (!r || !r.ok) return false;
         }
-        const text = JSON.stringify({ app: "KlickDock", v: 2, saved: now(), folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], priv: want.priv ? privateLinksNow() : [], vault: want.vault ? (await vaultBackupEnv() || undefined) : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined });
+        const text = JSON.stringify({ app: "KlickDock", v: 2, saved: now(), folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], priv: want.priv ? privateLinksNow() : [], vault: want.vault ? (await vaultBackupEnv() || undefined) : undefined, byHand: want.links ? !!db.settings.folderMine : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined });
         try { out = await encryptText(text, a); } catch (e) { er.textContent = "Couldn’t encrypt the backup."; er.hidden = false; return false; }
-      } else out = JSON.stringify({ app: "KlickDock", v: 1, saved: now(), folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined }, null, 1);
+      } else out = JSON.stringify({ app: "KlickDock", v: 1, saved: now(), byHand: want.links ? !!db.settings.folderMine : undefined, folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined }, null, 1);
       const name = send ? await shareTextFile(fname, "application/octet-stream", out) : await saveTextFile(fname, "application/octet-stream", out);
       if (!name) return false;
       db.settings.lastBackup = now(); persist(); if (!send) toast(enc ? "Encrypted backup saved" : "Backup saved");
