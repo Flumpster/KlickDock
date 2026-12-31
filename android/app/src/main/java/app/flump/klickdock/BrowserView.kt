@@ -258,40 +258,49 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
         private var touched = false
         private var caught = false   // stopped by a finger while it was still moving
-        private var glide: android.animation.ValueAnimator? = null
+        private var glide: Glide? = null
+        private var movedAt = 0L   // when the finger last moved the list
         private fun end() = ((getChildAt(0)?.height ?: 0) - height).coerceAtLeast(0)
 
-        /** One movement to a place of rest, starting at the speed the finger left it with (pixels a second) and slowing down all the way. */
+        /**
+         * One movement to a place of rest. It leaves at the speed the finger had (pixels a second), slows down evenly and stops, without creeping
+         * the last few pixels. It counts from the moment the finger last moved, so the list doesn't stand still for a frame or two as it is let go.
+         */
+        private inner class Glide(private val to: Int, speed: Float, since: Long) : android.view.Choreographer.FrameCallback {
+            private val from = scrollY
+            private val way = (to - from).toFloat()
+            private val far = Math.abs(way)
+            private val fast = if (speed * way > 0) Math.abs(speed) else 0f
+            private val most = (0.24f + 0.09f * far / pitch).coerceAtMost(1.1f)
+            private val time = if (fast > 0f) (2f * far / fast).coerceIn(0.14f, most) else 0.22f
+            private val push = (fast * time / far).coerceAtMost(3f)   // over 3 it would run past the end and come back
+            private val start = since
+            fun go() { android.view.Choreographer.getInstance().postFrameCallback(this) }
+            fun stop() { android.view.Choreographer.getInstance().removeFrameCallback(this) }
+            override fun doFrame(now: Long) {
+                if (glide !== this) return
+                val t = ((now - start) / 1e9f / time).coerceIn(0f, 1f)
+                val part = push * t * (1f - t) * (1f - t) + t * t * (3f - 2f * t)
+                if (t >= 1f) glide = null else go()
+                scrollTo(0, if (t >= 1f) to else from + Math.round(way * part))
+            }
+        }
+        private fun halt() { glide?.stop(); glide = null }
         private fun glideTo(to: Int, speed: Float) {
             removeCallbacks(settle)
-            glide?.cancel()
-            val from = scrollY
-            val way = to - from
-            if (way == 0) return
-            val far = Math.abs(way).toFloat()
-            val fast = if (speed * way > 0) Math.abs(speed) else 0f
-            val time = if (fast > 0f) (3000f * far / fast).coerceIn(240f, 900f) else 300f
-            val bend = if (fast > 0f) (fast * time / 1000f / far).coerceIn(2f, 5f) else 0f
-            glide = android.animation.ValueAnimator.ofFloat(0f, 1f).also { a ->
-                a.duration = time.toLong()
-                a.interpolator = if (fast > 0f) android.view.animation.LinearInterpolator() else android.view.animation.AccelerateDecelerateInterpolator()
-                a.addUpdateListener {
-                    val t = it.animatedValue as Float
-                    val part = if (fast > 0f) 1f - Math.pow((1f - t).toDouble(), bend.toDouble()).toFloat() else t
-                    scrollTo(0, from + Math.round(way * part))
-                }
-                a.addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(x: android.animation.Animator) { if (glide === x) glide = null }
-                })
-                a.start()
-            }
+            halt()
+            if (to == scrollY) return
+            val now = System.nanoTime()
+            val since = if (speed != 0f) Math.max(movedAt * 1000000L, now - 25000000L).coerceAtMost(now) else now
+            glide = Glide(to, speed, since).also { it.go() }
         }
 
         // where a flick would have run out is known straight away, so it heads for the tab nearest to that
         override fun fling(velocityY: Int) {
             val s = android.widget.OverScroller(context)
             s.fling(0, scrollY, 0, velocityY, 0, 0, -1000000, 1000000)
-            var to = rest(s.finalY)
+            val most = Math.abs(velocityY) * 0.55f   // the longest way that can be covered in 1.1 seconds while only ever slowing down
+            var to = rest(scrollY + (s.finalY - scrollY).toFloat().coerceIn(-most, most).toInt())
             if (velocityY > 0 && to <= scrollY) to += pitch else if (velocityY < 0 && to >= scrollY) to -= pitch
             glideTo(to.coerceIn(0, end()), velocityY.toFloat())
         }
@@ -299,9 +308,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         // let go without a flick, or moved some other way
         private val settle: Runnable = Runnable { if (!touched && isShown && glide == null) glideTo(rest(scrollY).coerceIn(0, end()), 0f) }
         override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) { touched = true; removeCallbacks(settle); caught = glide != null; glide?.cancel(); glide = null }
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) { touched = true; removeCallbacks(settle); caught = glide != null; halt() }
+            if (e.actionMasked == MotionEvent.ACTION_MOVE || e.actionMasked == MotionEvent.ACTION_DOWN) movedAt = e.eventTime
             val used = super.dispatchTouchEvent(e)
-            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { touched = false; caught = false; if (glide == null) postDelayed(settle, 30L) }
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { touched = false; caught = false; removeCallbacks(settle); if (glide == null) settle.run() }
             return used
         }
         // a finger that stops the list doesn't also open the tab under it

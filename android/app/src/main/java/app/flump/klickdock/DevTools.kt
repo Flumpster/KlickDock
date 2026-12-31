@@ -80,6 +80,14 @@ object DevTools {
     // ---------- device details ----------
     private fun version(c: Context): String = try { "KlickDock " + c.packageManager.getPackageInfo(c.packageName, 0).versionName } catch (e: Throwable) { "KlickDock" }
 
+    /** The rate the app gets now, the one it asked for and all that the screen offers it. */
+    private fun rates(act: Activity): String = try {
+        @Suppress("DEPRECATION") val d = act.windowManager.defaultDisplay
+        fun hz(f: Float) = Math.round(f).toString()
+        hz(d.refreshRate) + " now, asked for " + hz(act.window.attributes.preferredRefreshRate) + ", screen offers " +
+            d.supportedModes.map { Math.round(it.refreshRate) }.distinct().sorted().joinToString(", ")
+    } catch (e: Exception) { "unknown" }
+
     fun device(act: Activity): String {
         val real = Resources.getSystem().displayMetrics
         val conf = act.resources.configuration
@@ -91,6 +99,7 @@ object DevTools {
             "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")",
             "WebView: " + web,
             "Screen: " + real.widthPixels + " x " + real.heightPixels + " px, density " + real.density,
+            "Refresh rate: " + rates(act),
             "App sees: " + conf.screenWidthDp + " x " + conf.screenHeightDp + " dp, smallest " + conf.smallestScreenWidthDp + " dp",
             "Layout: " + (if (conf.smallestScreenWidthDp >= 600) "tablet" else "phone") + (if (forced.isEmpty()) "" else " (forced" + (if (onTablet()) ", " + model(act, forced).name else "") + ")"),
             "Text size: " + conf.fontScale + "x",
