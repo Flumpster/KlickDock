@@ -28,6 +28,10 @@ go(){ n=$1
  rec $n-load 24; open "$U/wide.html?load" 2; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; tap "$T"; fin $n-load; tap "$S"; sleep 2
  rec $n-busy 22; open "$U/wide.html?load,busy" 3; for i in 1 2; do tap "$T"; sleep 3; tap "$S"; sleep 3; done; fin $n-busy
  rec $n-nasa 30; open "https://www.nasa.gov/" 5; for i in 1 2 3; do tap "$T"; sleep 3; tap "$S"; sleep 3; done; fin $n-nasa
+ adb shell am force-stop $P; sleep 2
+ rec $n-cold 45; adb shell am start -a android.intent.action.VIEW -d "https://www.nasa.gov/" -p $P; sleep 6; for i in 1 2 3 4 5; do tap "$T"; sleep 1.6; tap "$S"; sleep 1.6; done; adb shell input tap 700 40; sleep 2; for i in 1 2 3; do tap "$T"; sleep 1.6; tap "$S"; sleep 1.6; done; fin $n-cold
+ adb shell am force-stop $P; sleep 2
+ rec $n-coldload 40; adb shell am start -a android.intent.action.VIEW -d "$U/wide.html?load" -p $P; sleep 6; for i in 1 2 3 4 5 6; do tap "$T"; sleep 1.6; tap "$S"; sleep 1.6; done; tap "$T"; fin $n-coldload; tap "$S"; sleep 2
  N="$(find 'New tab')"; echo "$n new=$N" >> out/spots.txt
  rec $n-start 18; tap "$N"; sleep 3; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-start; }
 adb logcat -c
