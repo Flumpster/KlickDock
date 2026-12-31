@@ -15,6 +15,8 @@ android {
         applicationId = "app.flump.klickdock"
         minSdk = 24
         targetSdk = 34
+        // the app is in English only, so the other languages of the libraries are left out
+        resourceConfigurations += "en"
         // A release tag such as v0.2.0 sets both numbers. Test builds are named like 0.2.0-test.5 (latest release plus a test number).
         // The code is release * 1000 + test number, so 0.2.0-test.5 sits above 0.2.0 and below 0.2.1 and installs over the release.
         val tagVersion = System.getenv("APP_VERSION")

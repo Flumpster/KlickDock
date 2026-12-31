@@ -31,7 +31,9 @@ jobs:
             const refs = [...html.matchAll(/<(?:script|link)[^>]*(?:src|href)="([^"]+)"/g)].map(m => m[1]).filter(r => !/^https?:/.test(r));
             const missing = refs.filter(r => !fs.existsSync("web/" + r));
             if (missing.length) { console.error("index.html points at missing files: " + missing.join(", ")); process.exit(1); }
-            const listed = new Set(refs), unused = fs.readdirSync("web/js").filter(f => !listed.has("js/" + f));
+            // a script can also be fetched by another one when it is needed
+            const all = fs.readdirSync("web/js").map(f => fs.readFileSync("web/js/" + f, "utf8")).join("\n");
+            const listed = new Set(refs), unused = fs.readdirSync("web/js").filter(f => !listed.has("js/" + f) && !all.includes("\"js/" + f + "\""));
             if (unused.length) { console.error("Not loaded by index.html: " + unused.join(", ")); process.exit(1); }
           '
   android:

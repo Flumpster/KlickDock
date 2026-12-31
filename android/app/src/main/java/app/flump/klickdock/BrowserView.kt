@@ -257,17 +257,59 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         fun rest(y: Int): Int = Math.round(y / pitch.toFloat()) * pitch
 
         private var touched = false
-        private val settle = Runnable { val to = rest(scrollY); if (!touched && isShown && to != scrollY) smoothScrollTo(0, to) }
+        private var caught = false   // stopped by a finger while it was still moving
+        private var glide: android.animation.ValueAnimator? = null
+        private fun end() = ((getChildAt(0)?.height ?: 0) - height).coerceAtLeast(0)
+
+        /** One movement to a place of rest, starting at the speed the finger left it with (pixels a second) and slowing down all the way. */
+        private fun glideTo(to: Int, speed: Float) {
+            removeCallbacks(settle)
+            glide?.cancel()
+            val from = scrollY
+            val way = to - from
+            if (way == 0) return
+            val far = Math.abs(way).toFloat()
+            val fast = if (speed * way > 0) Math.abs(speed) else 0f
+            val time = if (fast > 0f) (3000f * far / fast).coerceIn(240f, 900f) else 300f
+            val bend = if (fast > 0f) (fast * time / 1000f / far).coerceIn(2f, 5f) else 0f
+            glide = android.animation.ValueAnimator.ofFloat(0f, 1f).also { a ->
+                a.duration = time.toLong()
+                a.interpolator = if (fast > 0f) android.view.animation.LinearInterpolator() else android.view.animation.AccelerateDecelerateInterpolator()
+                a.addUpdateListener {
+                    val t = it.animatedValue as Float
+                    val part = if (fast > 0f) 1f - Math.pow((1f - t).toDouble(), bend.toDouble()).toFloat() else t
+                    scrollTo(0, from + Math.round(way * part))
+                }
+                a.addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(x: android.animation.Animator) { if (glide === x) glide = null }
+                })
+                a.start()
+            }
+        }
+
+        // where a flick would have run out is known straight away, so it heads for the tab nearest to that
+        override fun fling(velocityY: Int) {
+            val s = android.widget.OverScroller(context)
+            s.fling(0, scrollY, 0, velocityY, 0, 0, -1000000, 1000000)
+            var to = rest(s.finalY)
+            if (velocityY > 0 && to <= scrollY) to += pitch else if (velocityY < 0 && to >= scrollY) to -= pitch
+            glideTo(to.coerceIn(0, end()), velocityY.toFloat())
+        }
+
+        // let go without a flick, or moved some other way
+        private val settle: Runnable = Runnable { if (!touched && isShown && glide == null) glideTo(rest(scrollY).coerceIn(0, end()), 0f) }
         override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) { touched = true; removeCallbacks(settle) }
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) { touched = true; removeCallbacks(settle); caught = glide != null; glide?.cancel(); glide = null }
             val used = super.dispatchTouchEvent(e)
-            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { touched = false; postDelayed(settle, 70L) }
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { touched = false; caught = false; if (glide == null) postDelayed(settle, 30L) }
             return used
         }
+        // a finger that stops the list doesn't also open the tab under it
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean { val own = super.onInterceptTouchEvent(e); return own || (caught && e.actionMasked == MotionEvent.ACTION_DOWN) }
         override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
             super.onScrollChanged(l, t, oldl, oldt)
             removeCallbacks(settle)   // once it has stopped moving
-            if (!touched) postDelayed(settle, 70L)
+            if (!touched && glide == null) postDelayed(settle, 70L)
         }
 
         // tabs on their way under the house or the new tab button fade out just before it, so the button always stands clear
@@ -2642,7 +2684,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private var switchTurn = 0
     private var switchWeb: WebView? = null   // the page behind it, still drawn for the old width
     private fun switchFits() { switchWeb?.let { it.scaleX = 1f; it.scaleY = 1f; (it as? PullWeb)?.still = false }; switchWeb = null; switchPic?.let { if (it.shrunk) { it.shrunk = false; it.invalidate() } } }
-    private fun switchDone() { switchTurn++; switchFits(); switchPic?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }; switchPic = null }
+    private var switchReady = false     // the page has its new width
+    private var switchTouched = false   // and was touched before it had
+    private fun switchDone() { switchTurn++; switchReady = false; switchTouched = false; switchFits(); switchPic?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }; switchPic = null }
 
     /**
      * Tabs on top or down the side. The bars move at once. A page takes a while to be laid out for its new width, longer still while it
@@ -2702,6 +2746,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     val wide = r?.toFloatOrNull() ?: 0f
                     if (going || switchPic !== v) return@evaluateJavascript
                     if (kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 2f) { v.postDelayed({ ready() }, 16); return@evaluateJavascript }
+                    switchReady = true
+                    if (switchTouched) v.postDelayed({ if (switchPic === v) switchDone() }, 48)
                     w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { v.postDelayed({ melt() }, 32) } })
                 }
             }
@@ -3333,7 +3379,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsStay() = address.hasFocus() || findBar.visibility == View.VISIBLE
 
     private fun barsFresh() {
-        if (switchPic != null) switchDone()   // the real page shows as soon as it is touched
+        // the real page shows as soon as it is touched, or as soon as it fits when it is touched before that
+        if (switchPic != null) { if (switchReady) switchDone() else switchTouched = true }
         barsFinger = true
         if (barsGoing == null) pinStart()   // bars that are sliding finish first
     }

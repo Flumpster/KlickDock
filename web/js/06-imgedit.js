@@ -90,6 +90,16 @@ function strokeInk(x, k, w, h, scale){
   x.restore();
 }
 
+// The sticker packs are the largest part of the page and only the picture editor shows them, so they are fetched when it opens.
+let packsWait = null;
+function needPacks(){
+  if (typeof PACKS !== "undefined") return null;
+  return packsWait || (packsWait = new Promise(done => {
+    const s = document.createElement("script"); s.src = "js/06-stickers.js";
+    s.onload = done; s.onerror = () => { window.PACKS = []; done(); };
+    document.head.appendChild(s);
+  }));
+}
 // a sticker as one picture: a white copy behind for the cut edge, then the sticker itself
 const CUTS = ["#1f6feb", "#e5383b", "#7c4dff", "#ffb224", "#e0447c", "#0e9aa7", "#ff6b35", "#1fa35b"];
 const stickerSeen = new Map();
@@ -643,6 +653,7 @@ function openImageEditor(o){
     // every finished change is one step for undo
     const state = () => JSON.stringify({ ...S, sel: 0 });
     const hist = [state()]; let at = 0, adv = null;
+    needPacks();   // on their way before they are asked for
     function commit(){
       const now = state();
       if (now !== hist[at]) { hist.length = at + 1; hist.push(now); if (hist.length > 60) hist.shift(); at = hist.length - 1; }
@@ -656,7 +667,10 @@ function openImageEditor(o){
     m.body.addEventListener("change", commit);
     m.body.addEventListener("click", commit);
 
+    let advAsked = false;
     function openAdvanced(){
+      const wait = needPacks();
+      if (wait) { if (!advAsked) { advAsked = true; wait.then(() => { advAsked = false; if (!m.closed) openAdvanced(); }); } return; }
       const view = q(".ied-view"), done = () => { saved = true; const empty = o.blank && o.clear && S.bg === -1 && !S.items.length && !S.strokes.length && S.fade === "none"; out = empty ? null : render(); adv.close(); m.close(!empty); };
       // the built-in fonts load on first use, so fetch them now and redraw once they are in
       if (document.fonts) Promise.all(["500 20px v-round", "800 20px v-round", "20px v-script", "20px v-poster"].map(f => document.fonts.load(f))).then(() => draw()).catch(() => {});

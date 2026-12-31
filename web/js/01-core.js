@@ -625,7 +625,8 @@ function tuckUnder(m, under){
 // Only a window that slides out from underneath and the picture editor's windows leave the one before where it is.
 // There is one shade, held by the bottom window. Says whether a window has just been sent down.
 function sfStack(){
-  const L = modals.filter(x => !x.el.classList.contains("km-wrap")).map(x => x.el), own = e => !e || e.classList.contains("sf-own");
+  // the launch animation, the welcome and the tour stand in the list without a window of their own
+  const L = modals.filter(x => x.el && !x.el.classList.contains("km-wrap")).map(x => x.el), own = e => !e || e.classList.contains("sf-own");
   let taken = false, sent = false;
   for (let i = L.length - 1; i >= 0; i--) {
     const el = L[i], c = el.classList;
@@ -652,6 +653,7 @@ function kbStay(){
   const tall = kbTall[innerWidth] || 0, idle = !kbUnder && !(document.activeElement && document.activeElement.matches(KB_BOX));
   if (innerHeight > tall || (idle && tall - innerHeight <= 150)) kbTall[innerWidth] = innerHeight;
   modals.forEach(m => {
+    if (!m.el) return;
     const wrap = m.el, sheet = wrap.querySelector(".sheet"), body = m.body, at = document.activeElement;
     if (["km-wrap", "sf-own", "iex-wrap", "m-tuck"].some(c => wrap.classList.contains(c))) return;
     const typing = !!(at && wrap.contains(at) && at.matches(KB_BOX));
@@ -743,13 +745,13 @@ function modal(o){
   wrap.addEventListener("click", e => { if (e.target === wrap && m._down && !o.sticky) m.close(o.cancelValue); });
   // the picture editor's windows look after themselves: the one underneath is hidden while they are up
   if (o.ownSlide) wrap.classList.add("sf-own");
-  if (o.over && o.ownSlide && modals.length) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }
+  if (o.over && o.ownSlide && modals.length && modals[modals.length - 1].el) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }
   try { const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur(); } catch (e) {}
   if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
   if (o.drop) wrap.classList.add("km-wrap");   // set before the shading is worked out, a drop-down shades nothing
   $("layer").appendChild(wrap);
   modals.push(m);
-  if (o.tuck && modals.length > 1) tuckUnder(m, modals[modals.length - 2].el);
+  if (o.tuck && modals.length > 1 && modals[modals.length - 2].el) tuckUnder(m, modals[modals.length - 2].el);
   // it waits for the one before to get out of the way
   if ((sfStack() || wrap.classList.contains("sf-swap")) && !wrap.classList.contains("sf-own")) { wrap.classList.add("sf-after"); wrap._in = Date.now(); }
   sfFade(body);

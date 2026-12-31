@@ -834,8 +834,26 @@ class MainActivity : Activity() {
         if (DevTools.slow(this)) js(DevTools.slowJs(true))
     }
 
+    /**
+     * Some devices keep an app that doesn't ask at 60 frames a second on a screen that can do far more, which makes scrolling look rougher
+     * than in Chrome. So the fastest rate the screen has at its present size is asked for. Battery saver still has the last word.
+     */
+    private fun fullSpeed() {
+        try {
+            @Suppress("DEPRECATION") val d = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
+            val now = d.mode
+            val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate } ?: return
+            val lp = window.attributes
+            if (lp.preferredDisplayModeId == best.modeId) return
+            lp.preferredDisplayModeId = best.modeId
+            lp.preferredRefreshRate = best.refreshRate
+            window.attributes = lp
+        } catch (e: Exception) { }   // the device's own choice stands
+    }
+
     override fun onResume() {
         super.onResume()
+        fullSpeed()
         if (browser.devMode && DevTools.slow(this)) DevTools.applySlow(this, true)
         inFront = true
         web.onResume()
