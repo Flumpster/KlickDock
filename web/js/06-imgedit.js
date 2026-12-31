@@ -65,15 +65,24 @@ function strokeInk(x, k, w, h, scale){
     }
   } else if (P.length > 1 && k.how === "box") paths = [[a, [b[0], a[1]], b, [a[0], b[1]], a, [b[0], a[1]]]];
   else if (P.length > 1 && k.how === "oval") paths = [Array.from({ length: 74 }, (_, i) => { const t = i / 72 * Math.PI * 2; return [(a[0] + b[0]) / 2 + Math.abs(b[0] - a[0]) / 2 * Math.cos(t), (a[1] + b[1]) / 2 + Math.abs(b[1] - a[1]) / 2 * Math.sin(t)]; })];
-  const trace = pts => { x.beginPath(); pts.forEach((p, i) => x[i ? "lineTo" : "moveTo"](p[0], p[1])); x.stroke(); };
+  const curved = (!k.how || k.how === "free") && P.length > 2;
+  const trace = pts => {
+    x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
+    // a finger gives points, so the line bends from middle to middle or a quick scribble has corners
+    if (curved) { for (let i = 1; i < pts.length - 1; i++) x.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2); x.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); }
+    else pts.slice(1).forEach(p => x.lineTo(p[0], p[1]));
+    x.stroke();
+  };
   x.save();
   x.lineCap = x.lineJoin = "round"; x.strokeStyle = x.fillStyle = k.c; x.lineWidth = lw;
   if (k.tool === "spray") {
     // the same scatter every time it is redrawn
     let n = 0;
     const rnd = () => { const v = Math.sin(++n * 12.9898) * 43758.5453; return v - Math.floor(v); };
-    const puff = (px, py) => { for (let i = 0; i < 9; i++) { const d = rnd() * lw * 1.8, t = rnd() * Math.PI * 2; x.beginPath(); x.arc(px + d * Math.cos(t), py + d * Math.sin(t), Math.max(0.7, lw * 0.11), 0, Math.PI * 2); x.fill(); } };
+    const puff = (px, py) => { for (let i = 0; i < 9; i++) { const d = rnd() * lw * 1.8, t = rnd() * Math.PI * 2, r = Math.max(0.7, lw * 0.11), ax = px + d * Math.cos(t), ay = py + d * Math.sin(t); x.moveTo(ax + r, ay); x.arc(ax, ay, r, 0, Math.PI * 2); } };
+    x.beginPath();
     paths.forEach(pts => pts.slice(1).forEach((q, i) => { const p = pts[i], steps = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / Math.max(3, lw * 0.5))); for (let j = 0; j < steps; j++) puff(p[0] + (q[0] - p[0]) * j / steps, p[1] + (q[1] - p[1]) * j / steps); }));
+    x.fill();
   } else if (k.tool === "calli") {
     // a flat nib held at a slant
     x.lineWidth = Math.max(1, lw * 0.35);
@@ -126,6 +135,8 @@ const IEX_ICONS = Object.fromEntries(Object.entries({
   Stickers: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6-5.3-3-5.3 3 1.2-6L3.4 9.3l6-.7z"/>',
   Adjust: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'
 }).map(([k, d]) => [k, '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>"]));
+// undo and redo, drawn, as the text arrows come out very thin on Android
+const pceTurn = flip => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g' + (flip ? ' transform="matrix(-1 0 0 1 24 0)"' : "") + '><path d="M20 17a8 8 0 0 0-16 0"/><path d="M2.5 11.5L4 17.5l6-1.5"/></g></svg>';
 // faint grain laid over the gradient behind the picture, so it doesn't break into bands
 let iexNoise = "";
 function iexGrain(){
@@ -226,23 +237,24 @@ function openImageEditor(o){
     const html =
       '<div class="ied"><div class="ied-view"><canvas id="iedC" style="--ar:' + (PW / PH) + '" width="' + PW + '" height="' + PH + '"></canvas></div>' +
       '<div class="ied-row ied-turn"><button class="btn sm" type="button" data-i="rl">↺ Left</button><button class="btn sm" type="button" data-i="rr">↻ Right</button><button class="btn sm" type="button" data-i="fl">⇋ Flip</button><button class="btn sm" type="button" data-i="rs">Reset</button></div>' + bar("ied-picked") +
-      '<label class="ied-sl"><span>Zoom</span><input type="range" id="iedZ" min="100" max="600" value="100"></label>' +
-      '<label class="ied-sl"><span>Brightness</span><input type="range" id="iedB" min="40" max="180" value="100"></label>' +
-      '<label class="ied-sl"><span>Contrast</span><input type="range" id="iedK" min="40" max="180" value="100"></label>' +
-      '<label class="ied-sl"><span>Colour</span><input type="range" id="iedS" min="0" max="200" value="100"></label>' +
-      '<div class="ied-row"><button class="btn sm" type="button" data-i="addt">+ Add text</button><button class="btn sm iex-go" type="button" data-i="adv">Advanced</button></div>' +
+      '<label class="ied-sl"><span>Zoom</span><input type="range" id="iedZ" min="100" max="600" value="100"><output data-u="%"></output></label>' +
+      '<label class="ied-sl"><span>Brightness</span><input type="range" id="iedB" min="40" max="180" value="100"><output data-u="%"></output></label>' +
+      '<label class="ied-sl"><span>Contrast</span><input type="range" id="iedK" min="40" max="180" value="100"><output data-u="%"></output></label>' +
+      '<label class="ied-sl"><span>Colour</span><input type="range" id="iedS" min="0" max="200" value="100"><output data-u="%"></output></label>' +
+      '<div class="ied-row"><button class="btn sm" type="button" data-i="addt">+ Add text</button><span class="pce-steps"><button class="btn sm" type="button" data-i="undo" aria-label="Undo" title="Undo">' + pceTurn() + '</button><button class="btn sm" type="button" data-i="redo" aria-label="Redo" title="Redo">' + pceTurn(true) + '</button></span><button class="btn sm iex-go" type="button" data-i="adv">Advanced</button></div>' +
       '<div class="ied-text" id="iedT" hidden><textarea class="field iex-ta" id="iedTx" rows="2" autocomplete="off" placeholder="Your text"></textarea>' +
-      '<label class="ied-sl"><span>Size</span><input type="range" id="iedTs" min="8" max="' + Math.round(H0 * 0.7) + '" value="40"></label>' +
+      '<label class="ied-sl"><span>Size</span><input type="range" id="iedTs" min="8" max="' + Math.round(H0 * 0.7) + '" value="40"><output></output></label>' +
       '<div class="ied-cols" id="iedCols">' + COLS.map(c => '<button type="button" class="ied-c" data-c="' + c + '" style="background:' + c + '" aria-label="Text colour ' + c + '"></button>').join("") + '<button type="button" class="ied-c cw-add" aria-label="Any text colour"><i>+</i></button></div>' +
       '<div class="ied-row"><button class="btn sm" type="button" data-i="tb">Bold</button><button class="btn sm" type="button" data-i="to">Outline</button><button class="btn sm ied-back" type="button" data-i="tx">Back to picture</button></div>' + bar("") + '</div>' +
-      '<div class="muted" style="font-size:13px">Drag the picture to move it. Pinch or use Zoom to resize. Drag text to place it.</div></div>';
+      '<div class="muted pce-hint"></div></div>';
     let out = null;
     const m = modal({ title: o.title || "Edit picture", body: html, sticky: true, over: true, ownSlide: true, onClose: v => res(v ? out : null),
-      actions: [{ label: "Cancel", value: false }, { label: "Done", cls: "pri", value: true, fn: () => { out = render(); } }] });
+      actions: [{ label: "Cancel", value: false, fn: () => { m.leave(); return false; } }, { label: "Done", cls: "pri", value: true, fn: () => { out = render(); } }] });
     if (o.fade && !o.blank) {   // straight from the photo picker: slides up, and away again when it closes
       m.el.classList.add("ep-in");
       slideShut(m);
     }
+    let at = 0, adv = null, drag = null; const hist = [];
     const q = s => m.body.querySelector(s), cv = q("#iedC"), g = cv.getContext("2d");
     const dims = () => S.rot % 2 ? [im.naturalHeight, im.naturalWidth] : [im.naturalWidth, im.naturalHeight];
     const kk = () => { const [w, h] = dims(); return (S.fit === "fill" ? Math.max : Math.min)(W0 / w, H0 / h) * S.zoom; };
@@ -260,7 +272,7 @@ function openImageEditor(o){
       S.zoom = z; clamp();
     }
     const centre = { x: W0 / 2, y: H0 / 2 };
-    const pinch = () => { const a = [...ptr.values()]; return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), mid: { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 } }; };
+    const pinch = () => { const a = [...ptr.values()]; return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), a: Math.atan2(a[1].y - a[0].y, a[1].x - a[0].x) * 180 / Math.PI, mid: { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 } }; };
     const FONTS = { def: "system-ui, sans-serif", serif: "serif", mono: "monospace", cond: "sans-serif-condensed, sans-serif", casual: "casual, cursive",
       round: "v-round, sans-serif", script: "v-script, cursive", poster: "v-poster, sans-serif-condensed, sans-serif" };
     const BGS = [["#111318"], ["#f2efe8"], ["#ffb224", "#ff5a5f"], ["#4cc9f0", "#4a3fbf"], ["#7bd88f", "#0a5c38"], ["#ffffff"], ["#000000"], ["#e5383b"], ["#1f6feb"], ["#1fa35b"], ["#7c4dff"],
@@ -270,14 +282,23 @@ function openImageEditor(o){
     const fontOf = t => (t.b ? "800 " : "500 ") + t.size + "px " + FONTS[t.font || "def"];
     const light = c => { const n = parseInt(c.slice(1), 16); return (n >> 16) * 0.3 + (n >> 8 & 255) * 0.59 + (n & 255) * 0.11 > 140; };
     const lines = s => String(s).split("\n");
+    // a text still waiting for its words shows faintly while it is picked, and is never kept or saved
+    const empty = t => t.type === "text" && !String(t.s).trim(), wordsOf = t => empty(t) ? "Your text" : t.s;
     const widest = (ctx, s) => Math.max(...lines(s).map(l => ctx.measureText(l).width));
     // text, one line under another, centred on y
     const writeAt = (ctx, s, size, y, how) => lines(s).forEach((l, i, a) => ctx[how](l, 0, y + (i - (a.length - 1) / 2) * size * 1.2));
     // the unturned box round an item, in frame units
     function sizeOf(t){
-      if (t.type === "text") { g.save(); g.font = fontOf(t); const w = widest(g, t.s); g.restore(); return [w + (t.box ? t.size * 0.8 : 8), t.size * ((t.box ? 1.5 : 1.25) + (lines(t.s).length - 1) * 1.2)]; }
+      if (t.type === "text") { g.save(); g.font = fontOf(t); const w = widest(g, wordsOf(t)); g.restore(); return [w + (t.box ? t.size * 0.8 : 8), t.size * ((t.box ? 1.5 : 1.25) + (lines(wordsOf(t)).length - 1) * 1.2)]; }
       if (t.type === "line" || t.type === "arrow") return [t.w, Math.max(t.th * 3, 20)];
       return [t.w, t.h];
+    }
+    // words shrink as they are typed so they stay in the frame, until a size is chosen by hand
+    function fitText(t){
+      if (t.own || empty(t)) return;
+      t.base = t.base || t.size; t.size = t.base;
+      const [w, h] = sizeOf(t);
+      t.size = Math.max(10, Math.floor(t.base * Math.min(1, W0 * 0.95 / w, H0 * 0.95 / h)));
     }
     // a blur hides a part of the photo, so it moves, turns and grows with the photo
     const turnBy = (x, y, n) => [[x, y], [-y, x], [-x, -y], [y, -x]][((n % 4) + 4) % 4];
@@ -312,8 +333,40 @@ function openImageEditor(o){
       S.vy = to.y - H0 / 2 - (at.y - H0 / 2 - S.vy) * f;
       S.vz = z; viewClamp();
     }
+    // a quarter turn and a flip go about the middle of the frame, so what was in view stays in view
+    function turnPic(n){
+      if (o.blank) { S.vr = (S.vr + n + 4) % 4; [S.vx, S.vy] = turnBy(S.vx, S.vy, n); viewClamp(); return; }
+      const was = kk(); S.rot = (S.rot + n + 4) % 4;
+      const f = kk() / was; [S.ox, S.oy] = turnBy(S.ox * f, S.oy * f, n); clamp();
+    }
+    // always left to right as seen, also when it stands on its side
+    function flipPic(){
+      if (o.blank) { S.vf = !S.vf; S.vr = (4 - S.vr) % 4; S.vx = -S.vx; }
+      else { S.flip = !S.flip; S.rot = (4 - S.rot) % 4; S.ox = -S.ox; }
+    }
+    const PIC0 = { rot: 0, flip: false, zoom: 1, ox: 0, oy: 0, bri: 100, con: 100, sat: 100, fit: "fill", filter: "none", fade: "none", fadeStr: 85, fadeLen: 65, fadec: "#000000", bg: -1 };
+    const ALL0 = { abri: 100, acon: 100, asat: 100, afilter: "none" }, VIEW0 = { vz: 1, vx: 0, vy: 0, vr: 0, vf: false, bri: 100, con: 100, sat: 100, filter: "none" };
+    const isAt = z => Object.keys(z).every(k => typeof z[k] === "number" ? Math.abs(S[k] - z[k]) < 0.001 : S[k] === z[k]);
+    // a background lies over the photo, so the photo's own controls have nothing to work on
+    const covered = () => !o.blank && S.bg !== -1;
+    const softCv = document.createElement("canvas"), layer = document.createElement("canvas");
+    // draws a frame-sized picture with a filter. Blurring would fade its edges to black, so they are carried on outwards first
+    function filtered(ctx, src, scale, f, soft){
+      const p = soft ? Math.ceil(6 * scale) : 0, W = src.width, H = src.height;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      try { ctx.filter = f.trim(); } catch (e) {}
+      if (!p) ctx.drawImage(src, 0, 0);
+      else {
+        softCv.width = W + p * 2; softCv.height = H + p * 2;
+        const x = softCv.getContext("2d"), cuts = [[0, 1, 0, p], [0, W, p, W], [W - 1, 1, W + p, p]], downs = [[0, 1, 0, p], [0, H, p, H], [H - 1, 1, H + p, p]];
+        cuts.forEach(a => downs.forEach(b => x.drawImage(src, a[0], b[0], a[1], b[1], a[2], b[2], a[3], b[3])));
+        ctx.drawImage(softCv, -p, -p);
+      }
+      ctx.restore();
+    }
     const toned = (scale, bri = S.bri, con = S.con, sat = S.sat, fil = S.filter) => "brightness(" + bri + "%) contrast(" + con + "%) saturate(" + sat + "%) " + (fil === "soft" ? "blur(" + (1.6 * scale) + "px)" : FILTERS[fil]);
     function drawPicture(ctx, scale){
+      const c0 = ctx;
       if (S.bg !== -1) {
         // -2 is a custom colour, -3 a custom gradient
         const c = S.bg === -2 ? [S.bgc] : S.bg === -3 ? [S.bgg[0], S.bgg[1]] : BGS[S.bg], d = S.bg === -3 ? S.bgg[2] : 0;
@@ -321,29 +374,42 @@ function openImageEditor(o){
         ctx.fillRect(0, 0, W0, H0); return;
       }
       const f = toned(scale);
-      const put = (k, x, y) => { ctx.save(); ctx.translate(W0 / 2 + x, H0 / 2 + y); ctx.rotate(S.rot * Math.PI / 2); if (S.flip) ctx.scale(-1, 1); ctx.scale(k, k); ctx.drawImage(im, -im.naturalWidth / 2, -im.naturalHeight / 2); ctx.restore(); };
+      const put = (k, x, y, on) => { const ctx = on || c0; ctx.save(); ctx.translate(W0 / 2 + x, H0 / 2 + y); ctx.rotate(S.rot * Math.PI / 2); if (S.flip) ctx.scale(-1, 1); ctx.scale(k, k); ctx.drawImage(im, -im.naturalWidth / 2, -im.naturalHeight / 2); ctx.restore(); };
       if (S.fit === "colour") { ctx.fillStyle = S.fitc; ctx.fillRect(0, 0, W0, H0); }
       if (S.fit === "blur") { const [w, h] = dims(); ctx.save(); try { ctx.filter = "blur(" + (10 * scale) + "px) brightness(65%)"; } catch (e) {} put(Math.max(W0 / w, H0 / h) * 1.15, 0, 0); ctx.restore(); }
+      if (S.filter === "soft" && S.fit === "fill") {
+        layer.width = ctx.canvas.width; layer.height = ctx.canvas.height;
+        const x = layer.getContext("2d"); x.scale(scale, scale); put(kk(), S.ox, S.oy, x); filtered(ctx, layer, scale, f, true); return;
+      }
       ctx.save(); try { ctx.filter = f.trim(); } catch (e) {} put(kk(), S.ox, S.oy); ctx.restore();
     }
+    function inkOn(x, k, scale){
+      const alpha = (k.tool === "marker" ? 0.4 : 1) * (k.op || 100) / 100;
+      x.save();
+      x.globalCompositeOperation = k.tool === "eraser" ? "destination-out" : "source-over";
+      if (alpha >= 1) strokeInk(x, k, W0, H0, scale);
+      else {
+        // a faded stroke is drawn whole first, so it doesn't darken where it crosses itself
+        wet.width = x.canvas.width; wet.height = x.canvas.height;
+        const y = wet.getContext("2d"); y.setTransform(x.getTransform()); strokeInk(y, k, W0, H0, scale);
+        x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = alpha; x.drawImage(wet, 0, 0);
+      }
+      x.restore();
+    }
+    // finished strokes stay on a picture of their own, only the one being drawn is done again each time
+    const dry = { cv: document.createElement("canvas"), key: "", had: [] };
     function drawInk(ctx, scale){
       if (!S.strokes.length) return;
-      ink.width = Math.round(W0 * scale); ink.height = Math.round(H0 * scale);
-      const x = ink.getContext("2d"); x.scale(scale, scale); viewOn(x);
-      S.strokes.forEach(k => {
-        const alpha = (k.tool === "marker" ? 0.4 : 1) * (k.op || 100) / 100;
-        x.save();
-        x.globalCompositeOperation = k.tool === "eraser" ? "destination-out" : "source-over";
-        if (alpha >= 1) strokeInk(x, k, W0, H0, scale);
-        else {
-          // a faded stroke is drawn whole first, so it doesn't darken where it crosses itself
-          wet.width = ink.width; wet.height = ink.height;
-          const y = wet.getContext("2d"); y.setTransform(x.getTransform()); strokeInk(y, k, W0, H0, scale);
-          x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = alpha; x.drawImage(wet, 0, 0);
-        }
-        x.restore();
-      });
-      ctx.drawImage(ink, 0, 0, W0, H0);
+      const sheet = c => { c.width = Math.round(W0 * scale); c.height = Math.round(H0 * scale); const x = c.getContext("2d"); x.scale(scale, scale); viewOn(x); return x; };
+      const live = drag && drag.type === "d" ? drag.k : null, done = live ? S.strokes.filter(k => k !== live) : S.strokes;
+      const key = [scale, S.vx, S.vy, S.vz, S.vr, S.vf].join();
+      let x = dry.cv.getContext("2d");
+      if (dry.key !== key || dry.had.length > done.length || dry.had.some((k, i) => k !== done[i])) { x = sheet(dry.cv); dry.had = []; dry.key = key; }
+      done.slice(dry.had.length).forEach(k => inkOn(x, k, scale));
+      dry.had = done.slice();
+      if (!live) { ctx.drawImage(dry.cv, 0, 0, W0, H0); return; }
+      const y = sheet(ink); y.save(); y.setTransform(1, 0, 0, 1, 0, 0); y.drawImage(dry.cv, 0, 0); y.restore();
+      inkOn(y, live, scale); ctx.drawImage(ink, 0, 0, W0, H0);
     }
     function round(ctx, x, y, w, h, rad){ ctx.beginPath(); ctx.moveTo(x + rad, y); ctx.arcTo(x + w, y, x + w, y + h, rad); ctx.arcTo(x + w, y + h, x, y + h, rad); ctx.arcTo(x, y + h, x, y, rad); ctx.arcTo(x, y, x + w, y, rad); ctx.closePath(); }
     // hides what is under it: big blocks, a frosted blur or a solid cover. Even the weakest is too coarse to read back
@@ -413,15 +479,17 @@ function openImageEditor(o){
       ctx.fillStyle = t.tc || (look === "line" ? t.c : pale ? "#111318" : "#ffffff");
       ctx.textAlign = "center"; ctx.textBaseline = "middle"; writeAt(ctx, t.s, z, at + z * 0.04, "fillText");
     }
-    function drawItem(ctx, scale, t){
+    function drawItem(ctx, scale, t, ghost){
       if (t.type === "blur") { drawBlur(ctx, scale, t); return; }
+      if (empty(t) && !ghost) return;
       const [w, h] = sizeOf(t);
       ctx.save(); ctx.translate(t.x * W0, t.y * H0); ctx.rotate((t.rot || 0) * Math.PI / 180);
       if (t.type === "text") {
         ctx.font = fontOf(t);
+        const say = wordsOf(t); if (empty(t)) ctx.globalAlpha = 0.5;
         if (t.box) { ctx.fillStyle = light(t.c) ? "rgba(0,0,0,.7)" : "rgba(255,255,255,.85)"; round(ctx, -w / 2, -h / 2, w, h, t.size * 0.25); ctx.fill(); }
-        if (t.o && !t.box) { ctx.lineWidth = Math.max(2, t.size / 6); ctx.strokeStyle = light(t.c) ? "#000" : "#fff"; writeAt(ctx, t.s, t.size, 0, "strokeText"); }
-        ctx.fillStyle = t.c; writeAt(ctx, t.s, t.size, 0, "fillText");
+        if (t.o && !t.box) { ctx.lineWidth = Math.max(2, t.size / 6); ctx.strokeStyle = light(t.c) ? "#000" : "#fff"; writeAt(ctx, say, t.size, 0, "strokeText"); }
+        ctx.fillStyle = t.c; writeAt(ctx, say, t.size, 0, "fillText");
       } else if (t.type === "image") { const p = imgs.get(t.id); if (p) ctx.drawImage(p, -w / 2, -h / 2, w, h); }
       else if (t.type === "shape") drawShape(ctx, scale, t);
       else if (t.type === "sticker") {
@@ -439,7 +507,8 @@ function openImageEditor(o){
       ctx.restore();
     }
     // the corner that resizes the picked item, and the knob off its edge that turns it
-    const grip = () => o.blank ? 1 / S.vz : 1;   // handles keep their size on screen when zoomed
+    let small = 1;   // over 1 when the picture is shown so small that its handles would be hard to hit
+    const grip = () => small / (o.blank ? S.vz : 1);   // handles keep their size on screen when zoomed
     const inFrame = p => ({ x: Math.min(W0 - 8, Math.max(8, p.x)), y: Math.min(H0 - 8, Math.max(8, p.y)) });
     const spot = (t, x, y) => { const a = (t.type === "blur" ? 0 : t.rot || 0) * Math.PI / 180; return { x: t.x * W0 + x * Math.cos(a) - y * Math.sin(a), y: t.y * H0 + x * Math.sin(a) + y * Math.cos(a) }; };
     const isLine = t => t.type === "line" || t.type === "arrow";
@@ -466,15 +535,14 @@ function openImageEditor(o){
       drawInk(ctx, scale);
       ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
       ctx.save(); viewOn(ctx);
-      S.items.forEach(t => drawItem(ctx, scale, t));
+      S.items.forEach((t, i) => drawItem(ctx, scale, t, guides && i === S.sel));
       ctx.restore();
       // the Adjust sliders and filters change the finished picture, background, words and all. A photo has its own besides
       const all = o.blank ? [S.bri, S.con, S.sat, S.filter] : [S.abri, S.acon, S.asat, S.afilter];
       if (all[0] !== 100 || all[1] !== 100 || all[2] !== 100 || all[3] !== "none") {
         whole.width = ctx.canvas.width; whole.height = ctx.canvas.height; whole.getContext("2d").drawImage(ctx.canvas, 0, 0);
-        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, whole.width, whole.height);
-        try { ctx.filter = toned(scale, ...all).trim(); } catch (e) {}
-        ctx.drawImage(whole, 0, 0); ctx.restore();
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, whole.width, whole.height); ctx.restore();
+        filtered(ctx, whole, scale, toned(scale, ...all), all[3] === "soft");
       }
       viewOn(ctx);
       const t = S.items[S.sel];
@@ -519,7 +587,7 @@ function openImageEditor(o){
       if (was !== !!t) m.body.scrollTop = 0;
       if (!t) return;
       if (document.activeElement !== q("#iedTx")) q("#iedTx").value = t.s;
-      q("#iedTs").value = t.size;
+      q("#iedTs").value = t.size; showVals(m.body);
       q("#iedCols").querySelectorAll("button[data-c]").forEach(b => b.classList.toggle("on", b.dataset.c === t.c));
       const own = !COLS.includes(t.c), any = q("#iedCols .cw-add");
       any.classList.toggle("on", own); any.firstChild.style.background = own ? t.c : ""; any.firstChild.textContent = own ? "" : "+";
@@ -529,6 +597,14 @@ function openImageEditor(o){
       const i = S.sel, has = !!S.items[i];
       el.querySelectorAll("[data-o]").forEach(b => { const a = b.dataset.o; b.disabled = !has || (a === "up" && i === S.items.length - 1) || (a === "dn" && !i); });
     }
+    // the first place with nothing on it yet, so a new item never lands on top of the last one
+    function freeSpot(up){
+      const side = [[0, 0], [.25, 0], [-.25, 0]], down = [[0, 0], [0, .28], [0, -.28]], rest = [[.25, .28], [-.25, .28], [.25, -.28], [-.25, -.28]];
+      const all = (up ? down.concat(side.slice(1)) : side.concat(down.slice(1))).concat(rest);
+      const at = all.find(p => !S.items.some(t => { if (empty(t)) return false; const [w, h] = sizeOf(t); return Math.abs(t.x - 0.5 - p[0]) < Math.max(0.1, w / W0 / 2) && Math.abs(t.y - 0.5 - p[1]) < Math.max(0.1, h / H0 / 2); }));
+      const n = S.items.length % 6 * 0.03;
+      return at ? { x: 0.5 + at[0], y: 0.5 + at[1] } : { x: 0.5 + n, y: 0.5 + n };
+    }
     // copy, reorder or remove the picked item
     function act(a){
       const t = S.items[S.sel]; if (!t) return;
@@ -537,13 +613,23 @@ function openImageEditor(o){
       if (a === "up") S.sel = S.items.push(t) - 1; else if (a === "dn") { S.items.unshift(t); S.sel = 0; } else S.sel = -1;
     }
     const sel = () => S.items[S.sel], selText = () => sel() && sel().type === "text" ? sel() : null;
-    const syncSl = () => { q("#iedZ").value = Math.round(S.zoom * 100); q("#iedB").value = S.bri; q("#iedK").value = S.con; q("#iedS").value = S.sat; };
+    // the number at the end of each slider
+    const showVals = root => root.querySelectorAll(".ied-sl").forEach(l => { const i = l.querySelector("input"), n = l.querySelector("output"), v = i.value + (n.dataset.u || ""); if (n.textContent !== v) n.textContent = v; });
+    const syncSl = () => {
+      q("#iedZ").value = Math.round(S.zoom * 100); q("#iedB").value = S.bri; q("#iedK").value = S.con; q("#iedS").value = S.sat; showVals(m.body);
+      const off = covered();
+      ["#iedZ", "#iedB", "#iedK", "#iedS", '[data-i="rl"]', '[data-i="rr"]', '[data-i="fl"]'].forEach(x => { q(x).disabled = off; });
+      q('[data-i="rs"]').disabled = isAt(PIC0) && isAt(ALL0);
+      q('[data-i="undo"]').disabled = !at; q('[data-i="redo"]').disabled = at >= hist.length - 1;
+      q(".pce-hint").textContent = off ? "Your photo is covered by a background. Reset takes it away." : "Drag the picture to move it. Pinch or use Zoom to resize. Drag text to place it.";
+    };
+    m.body.addEventListener("input", () => showVals(m.body));
     q("#iedZ").oninput = e => { zoomAt(e.target.value / 100, centre); draw(); };
     q("#iedB").oninput = e => { S.bri = +e.target.value; draw(); };
     q("#iedK").oninput = e => { S.con = +e.target.value; draw(); };
     q("#iedS").oninput = e => { S.sat = +e.target.value; draw(); };
-    q("#iedTx").oninput = e => { const t = selText(); if (t) { t.s = e.target.value || " "; draw(); } };
-    q("#iedTs").oninput = e => { const t = selText(); if (t) { t.size = +e.target.value; draw(); } };
+    q("#iedTx").oninput = e => { const t = selText(); if (t) { t.s = e.target.value; fitText(t); q("#iedTs").value = t.size; draw(); } };
+    q("#iedTs").oninput = e => { const t = selText(); if (t) { t.size = +e.target.value; t.own = 1; draw(); } };
     q("#iedCols").onclick = e => {
       const b = e.target.closest("button"), t = selText(); if (!b || !t) return;
       if (b.dataset.c) { t.c = b.dataset.c; syncText(); draw(); return; }
@@ -554,11 +640,12 @@ function openImageEditor(o){
       const o2 = e.target.closest(".ied-picked [data-o], .ied-text [data-o]"); if (o2) { act(o2.dataset.o); syncText(); draw(); return; }
       const b = e.target.closest("[data-i]"); if (!b) return;
       const a = b.dataset.i, t = selText();
-      if (a === "rl") S.rot = (S.rot + 3) % 4;
-      else if (a === "rr") S.rot = (S.rot + 1) % 4;
-      else if (a === "fl") S.flip = !S.flip;
-      else if (a === "rs") { Object.assign(S, { rot: 0, flip: false, zoom: 1, ox: 0, oy: 0, bri: 100, con: 100, sat: 100, fit: "fill", filter: "none", fade: "none", fadeStr: 85, fadeLen: 65, fadec: "#000000", bg: -1, abri: 100, acon: 100, asat: 100, afilter: "none" }); syncSl(); }
-      else if (a === "addt") { addText(); q("#iedTx").value = "Text"; }
+      if (a === "rl") turnPic(-1);
+      else if (a === "rr") turnPic(1);
+      else if (a === "fl") flipPic();
+      else if (a === "undo" || a === "redo") { step(a === "undo" ? -1 : 1); return; }
+      else if (a === "rs") Object.assign(S, PIC0, ALL0);
+      else if (a === "addt") { addText(); q("#iedTx").value = ""; }
       else if (a === "adv") { openAdvanced(); return; }
       else if (a === "tb" && t) t.b = !t.b;
       else if (a === "to" && t) t.o = !t.o;
@@ -566,11 +653,11 @@ function openImageEditor(o){
       syncText(); draw();
     });
     // moving the picture or a text, pinching to zoom
-    const ptr = new Map(); let drag = null;
+    const ptr = new Map();
     const at0 = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W0, y: (e.clientY - r.top) / r.height * H0 }; };
     const pos = e => unview(at0(e));
-    const addItem = t => { S.items.push(Object.assign({ x: 0.5, y: 0.5, rot: 0 }, t)); S.sel = S.items.length - 1; };
-    const addText = extra => { addItem(Object.assign({ type: "text", s: "Text", size: Math.round(H0 * 0.22), c: "#ffffff", b: true, o: true, font: "def" }, extra)); syncText(); };
+    const addItem = t => { S.items.push(Object.assign(freeSpot(t.type === "text"), { rot: 0 }, t)); S.sel = S.items.length - 1; };
+    const addText = extra => { addItem(Object.assign({ type: "text", s: "", size: Math.round(H0 * 0.22), c: "#ffffff", b: true, o: true, font: "def" }, extra)); syncText(); };
     function hit(p){
       for (let i = S.items.length - 1; i >= 0; i--) {
         const t = S.items[i], [w, h] = sizeOf(t), a = -(t.type === "blur" ? 0 : t.rot || 0) * Math.PI / 180;
@@ -579,17 +666,18 @@ function openImageEditor(o){
       }
       return -1;
     }
-    // drag the corner: p is the finger, from is the item as it was
+    // the finger as the item sees it: from its middle, along its own sides
+    const within = (t, p) => { const a = -(t.type === "blur" ? 0 : t.rot || 0) * Math.PI / 180, dx = p.x - t.x * W0, dy = p.y - t.y * H0; return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)]; };
+    const asIs = (t, p) => { const [x, y] = within(t, p); return { x, y, d: Math.hypot(x, y), a: Math.atan2(p.y - t.y * H0, p.x - t.x * W0), rot: t.rot || 0, size: t.size, w: t.w, h: t.h }; };
+    // drag the corner: from is the item and the finger as they were, so nothing changes until the finger moves
     function resize(t, p, from){
-      const dx = p.x - t.x * W0, dy = p.y - t.y * H0, d = Math.hypot(dx, dy), k = d / Math.max(1, from.d);
-      if (t.type === "line" || t.type === "arrow") { t.w = Math.max(20, d * 2 - 8); t.rot = Math.round(Math.atan2(dy, dx) * 180 / Math.PI); }
-      else if (t.type === "shape" || t.type === "blur") {
-        const a = -(t.type === "blur" ? 0 : t.rot || 0) * Math.PI / 180;
-        t.w = Math.max(16, Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) * 2 - 8); t.h = Math.max(16, Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) * 2 - 8);
-      } else grow(t, k, from);
+      const dx = p.x - t.x * W0, dy = p.y - t.y * H0, d = Math.hypot(dx, dy);
+      if (isLine(t)) { t.w = Math.max(20, from.w + (d - from.d) * 2); t.rot = ((Math.round(from.rot + (Math.atan2(dy, dx) - from.a) * 180 / Math.PI) % 360) + 540) % 360 - 180; }
+      else if (t.type === "shape" || t.type === "blur") { const [x, y] = within(t, p); t.w = Math.max(16, from.w + (x - from.x) * 2); t.h = Math.max(16, from.h + (y - from.y) * 2); }
+      else grow(t, d / Math.max(8, from.d), from);
     }
     function grow(t, k, from){
-      if (t.type === "text") t.size = Math.round(Math.min(H0 * 0.7, Math.max(8, from.size * k)));
+      if (t.type === "text") t.own = 1, t.size = Math.round(Math.min(H0 * 0.7, Math.max(8, from.size * k)));
       else { t.w = Math.max(16, from.w * k); t.h = t.type === "line" || t.type === "arrow" ? 0 : Math.max(16, from.h * k); }
     }
     let penOn = () => false, pen = { tool: "pen", c: "#ff5a5f", w: 5, op: 100, how: "free" };
@@ -600,14 +688,14 @@ function openImageEditor(o){
         if (penOn()) { S.sel = -1; const k = { tool: pen.tool, c: pen.c, w: pen.w, op: pen.op, how: pen.how, pts: [[p.x / W0, p.y / H0]] }; S.strokes.push(k); drag = { type: "d", k }; draw(); return; }
         const t = sel(), c = t && handleOf(t);
         const k = t && knobOf(t), turned = q2 => Math.atan2(q2.y - t.y * H0, q2.x - t.x * W0) * 180 / Math.PI;
-        if (k && Math.hypot(p.x - k.at.x, p.y - k.at.y) <= 16 * grip()) drag = { type: "o", off: (t.rot || 0) - turned(p), turned };
-        else if (t && Math.hypot(p.x - c.x, p.y - c.y) <= 16 * grip()) drag = { type: "r", from: { d: Math.hypot(c.x - t.x * W0, c.y - t.y * H0), size: t.size, w: t.w, h: t.h } };
+        if (k && Math.hypot(p.x - k.at.x, p.y - k.at.y) <= 18 * grip()) drag = { type: "o", off: (t.rot || 0) - turned(p), turned };
+        else if (t && Math.hypot(p.x - c.x, p.y - c.y) <= Math.min(18 * grip(), Math.hypot(p.x - t.x * W0, p.y - t.y * H0))) drag = { type: "r", from: asIs(t, p) };
         // the layout only changes on lift (up), or the picture would move from under the finger
         else { const i = hit(p); if (i >= 0) { S.sel = i; drag = { type: "t", x: S.items[i].x, y: S.items[i].y, at: p }; } else drag = { type: "i", tap: p }; }
         draw();
       } else {
         if (drag && drag.type === "d") S.strokes.splice(S.strokes.indexOf(drag.k), 1);
-        const t = sel(); drag = { type: "z", ...pinch(), from: t && { size: t.size, w: t.w, h: t.h }, d0: pinch().d };
+        const t = sel(), n = pinch(); drag = { type: "z", ...n, from: t && { size: t.size, w: t.w, h: t.h, rot: t.rot || 0 }, d0: n.d, a0: n.a };
       }
     });
     cv.addEventListener("pointermove", e => {
@@ -616,15 +704,24 @@ function openImageEditor(o){
       if (ptr.size > 1 && drag && drag.type === "z") {
         const n = pinch();
         // a pinch resizes the picked item, or else the picture
-        if (sel() && drag.from) { if (drag.d0 > 0) grow(sel(), n.d / drag.d0, drag.from); }
-        else if (drag.d > 0) { if (o.blank) viewZoom(S.vz * n.d / drag.d, drag.mid, n.mid); else zoomAt(S.zoom * n.d / drag.d, drag.mid, n.mid); }
-        drag.d = n.d; drag.mid = n.mid; syncSl(); draw(); return;
+        if (sel() && drag.from) {
+          const t = sel(); if (drag.d0 > 0) grow(t, n.d / drag.d0, drag.from);
+          // twisting turns it, once the twist is clearly meant
+          const by = (n.a - drag.a0 + 540) % 360 - 180;
+          if (t.type !== "blur" && (drag.twist || Math.abs(by) > 12)) { drag.twist = true; let a = ((drag.from.rot + by) % 360 + 540) % 360 - 180; const near = Math.round(a / 90) * 90; if (Math.abs(a - near) < 5) a = near; t.rot = Math.round(a); }
+        }
+        else if (drag.d > 0) { if (o.blank) viewZoom(S.vz * n.d / drag.d, drag.mid, n.mid); else if (!covered()) zoomAt(S.zoom * n.d / drag.d, drag.mid, n.mid); }
+        drag.d = n.d; drag.mid = n.mid; syncSl(); draw(); if (adv) adv.live(); return;
       }
       if (!drag) return;
       const t = sel();
       if (drag.type === "d") {
-        const at = [p.x / W0, p.y / H0];
-        if (drag.k.how === "free") drag.k.pts.push(at); else drag.k.pts = [drag.k.pts[0], at];
+        const spotAt = q2 => [q2.x / W0, q2.y / H0].map(v => Math.round(v * 1e4) / 1e4), pts = drag.k.pts;
+        if (drag.k.how === "free") {
+          // every place the finger was since the last frame, or a quick curve loses its shape
+          const all = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+          (all.length ? all : [e]).forEach(c => { const n = spotAt(pos(c)), l = pts[pts.length - 1]; if (Math.hypot((n[0] - l[0]) * W0, (n[1] - l[1]) * H0) > 0.6) pts.push(n); });
+        } else drag.k.pts = [pts[0], spotAt(p)];
       }
       else if (drag.type === "t") {
         // nothing moves until the finger clearly does, then the middle lines catch it
@@ -644,24 +741,32 @@ function openImageEditor(o){
           t.rot = Math.round(a);
         }
       }
-      else if (drag.type === "i") { if (drag.tap && Math.hypot(p.x - drag.tap.x, p.y - drag.tap.y) > 6) drag.tap = null; if (o.blank) { S.vx += here.x - was.x; S.vy += here.y - was.y; viewClamp(); } else { S.ox += p.x - old.x; S.oy += p.y - old.y; } }
+      else if (drag.type === "i") { if (drag.tap && Math.hypot(p.x - drag.tap.x, p.y - drag.tap.y) > 6) drag.tap = null; if (o.blank) { S.vx += here.x - was.x; S.vy += here.y - was.y; viewClamp(); } else if (!covered()) { S.ox += p.x - old.x; S.oy += p.y - old.y; } }
       draw();
     });
-    const up = e => { ptr.delete(e.pointerId); if (!ptr.size) { if (drag && drag.tap && e.type === "pointerup") S.sel = -1; snap.x = snap.y = false; drag = null; syncText(); draw(); commit(); } else if (ptr.size === 1) drag = { type: "i" }; };
+    const up = e => { ptr.delete(e.pointerId); if (!ptr.size) { if (drag && drag.tap && e.type === "pointerup") S.sel = -1; snap.x = snap.y = false; drag = null; syncText(); draw(); commit(); } else if (ptr.size === 1) drag = drag && drag.type === "z" && drag.from ? null : { type: "i" }; };   // the finger left after resizing an item doesn't drag the photo off
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-    cv.addEventListener("wheel", e => { e.preventDefault(); const f = Math.exp(-e.deltaY * 0.0015); if (o.blank) viewZoom(S.vz * f, at0(e)); else zoomAt(S.zoom * f, at0(e)); syncSl(); draw(); if (adv) adv.sync(); }, { passive: false });
+    cv.addEventListener("wheel", e => { e.preventDefault(); const f = Math.exp(-e.deltaY * 0.0015); if (o.blank) viewZoom(S.vz * f, at0(e)); else if (!covered()) zoomAt(S.zoom * f, at0(e)); syncSl(); draw(); if (adv) adv.sync(); clearTimeout(wheelT); wheelT = setTimeout(commit, 300); }, { passive: false });
+    let wheelT = 0;
     // every finished change is one step for undo
-    const state = () => JSON.stringify({ ...S, sel: 0 });
-    const hist = [state()]; let at = 0, adv = null;
+    const state = () => JSON.stringify({ ...S, items: S.items.filter(t => !empty(t)), sel: 0 });
     setTimeout(needPacks, 500);   // on their way before they are asked for, but not while the window is still sliding
     function commit(){
+      if (m.closed) return;
+      const keep = sel(); S.items = S.items.filter(t => t === keep || !empty(t)); S.sel = S.items.indexOf(keep);
       const now = state();
       if (now !== hist[at]) { hist.length = at + 1; hist.push(now); if (hist.length > 60) hist.shift(); at = hist.length - 1; }
-      if (adv) adv.sync();
+      syncSl(); if (adv) adv.sync();
     }
     function step(d){
-      if (!hist[at + d]) return;
-      at += d; Object.assign(S, JSON.parse(hist[at]), { sel: -1 });
+      const was = S.sel, t = sel();
+      // a text with no words yet is not a step, so Undo only takes that away
+      if (d < 0 && t && empty(t)) { S.items.splice(was, 1); S.sel = -1; }
+      else {
+        if (!hist[at + d]) return;
+        at += d; Object.assign(S, JSON.parse(hist[at]));
+        S.sel = t && S.items[was] && S.items[was].type === t.type ? was : -1;   // still picked, so its sliders stay
+      }
       syncSl(); syncText(); draw(); if (adv) adv.sync();
     }
     m.body.addEventListener("change", commit);
@@ -671,12 +776,12 @@ function openImageEditor(o){
     function openAdvanced(){
       const wait = needPacks();
       if (wait) { if (!advAsked) { advAsked = true; wait.then(() => { advAsked = false; if (!m.closed) openAdvanced(); }); } return; }
-      const view = q(".ied-view"), done = () => { saved = true; const empty = o.blank && o.clear && S.bg === -1 && !S.items.length && !S.strokes.length && S.fade === "none"; out = empty ? null : render(); adv.close(); m.close(!empty); };
+      const view = q(".ied-view"), done = () => { saved = true; const none = o.blank && o.clear && S.bg === -1 && !S.items.some(t => !empty(t)) && !S.strokes.length && S.fade === "none"; out = none ? null : render(); adv.close(); m.close(!none); };
       // the built-in fonts load on first use, so fetch them now and redraw once they are in
       if (document.fonts) Promise.all(["500 20px v-round", "800 20px v-round", "20px v-script", "20px v-poster"].map(f => document.fonts.load(f))).then(() => draw()).catch(() => {});
       const b = (a, label, v) => '<button class="btn sm" type="button" data-a="' + a + '"' + (v !== undefined ? ' data-v="' + v + '"' : "") + ">" + label + "</button>";
       const row = (...x) => '<div class="iex-chips">' + x.join("") + "</div>";
-      const sl = (k, label, min, max) => '<label class="ied-sl" data-row="' + k + '"><span>' + label + '</span><input type="range" data-k="' + k + '" min="' + min + '" max="' + max + '"></label>';
+      const sl = (k, label, min, max) => '<label class="ied-sl" data-row="' + k + '"><span>' + label + '</span><input type="range" data-k="' + k + '" min="' + min + '" max="' + max + '"><output data-u="' + (k === "rot" ? "°" : /^(zoom|a?(bri|con|sat)|fade.*|op)$/.test(k) ? "%" : "") + '"></output></label>';
       const head = t => "<h4>" + t + "</h4>";
       const anyDot = what => '<button type="button" class="ied-c cw-add iex-any" data-a="any"' + (what ? ' data-v="' + what + '"' : "") + ' aria-label="Any colour"><i>+</i></button>';
       const dot = (a, v, css, label) => '<button type="button" class="ied-c" data-a="' + a + '" data-v="' + v + '" style="background:' + css + '" aria-label="' + label + '"></button>';
@@ -694,12 +799,12 @@ function openImageEditor(o){
       // the text tab's own box, with the add button under the pencil. A button inside a label would take the label's taps, so only the pencil and title are labels
       const sayAdd = '<div class="iex-say"><div class="iex-addcol"><label for="iexSayT"><i>' + IC.edit + '</i></label><button class="btn sm iex-plus" type="button" data-a="text" aria-label="Add text" title="Add text">+</button></div><span><label for="iexSayT"><b>Your text</b></label><textarea class="field iex-ta" id="iexSayT" data-k="s" rows="2" autocomplete="off" placeholder="Tap to type"></textarea></span></div>';
       const tabs = {
-        Picture: '<div class="iex-photo">' + row(b("p-rl", "↺ Left"), b("p-rr", "↻ Right"), b("p-fl", "⇋ Flip"), b("p-rs", "Reset")) +
+        Picture: '<div class="iex-photo pce-photo"><div class="pce-cover" hidden><span>Your photo is covered</span><button class="btn sm" type="button" data-a="bg" data-v="-1">Show photo</button></div>' + row(b("p-rl", "↺ Left"), b("p-rr", "↻ Right"), b("p-fl", "⇋ Flip"), b("p-rs", "Reset")) +
           head("Shape to frame") + row(b("fit", "Fill", "fill"), b("fit", "Fit with blur", "blur"), b("fit", "Fit with colour", "colour")) +
           '<div class="iex-chips" data-row="fitc">' + ["#111318", "#ffffff", "#ffb224", "#4a3fbf", "#0a5c38"].map(c => dot("fitc", c, c, "Side colour " + c)).join("") + anyDot("fitc") + "</div>" +
           sl("zoom", "Zoom", 100, 600) + sl("bri", "Brightness", 40, 180) + sl("con", "Contrast", 40, 180) + sl("sat", "Colour", 0, 200) +
           head("Filters") + '<div class="iex-chips iex-filt">' + [b("filter", "None", "none"), b("filter", "Mono", "mono"), b("filter", "Warm", "warm"), b("filter", "Cool", "cool"), b("filter", "Soft", "soft"), b("filter", "Vivid", "vivid"), b("filter", "Sepia", "sepia"), b("filter", "Fade", "faded")].join("") + "</div>" +
-          "</div>" + head("Shade for text") + row(b("fade", "None", "none"), b("fade", "Top", "top"), b("fade", "Bottom", "bottom"), b("fade", "Both", "both"), b("fade", "All over", "all")) +
+          "</div>" + head("Shade for text") + '<div class="iex-chips pce-five">' + [b("fade", "None", "none"), b("fade", "Top", "top"), b("fade", "Bottom", "bottom"), b("fade", "Both", "both"), b("fade", "All over", "all")].join("") + "</div>" +
           '<div class="iex-sel iex-fadeopts">' + sl("fadeStr", "Strength", 10, 100) + sl("fadeLen", "Reach", 20, 100) +
           row(["#000000", "#ffffff", "#0b1f4d", "#3b0a45", "#063a24"].map(c => dot("fadec", c, c, "Shade colour " + c)).join("") + anyDot("fadec")) + "</div>" +
           head("Solid colour") + swatches(SOLIDS, "solid") + head("Gradient") + swatches(GRADS, "grad") +
@@ -709,7 +814,7 @@ function openImageEditor(o){
           '<div class="iex-chips" data-row="bc">' + COLS.map(c => dot("bc", c, c, "Cover colour " + c)).join("") + anyDot("bc") + "</div>" +  "</div></div>",
         Text: '<div class="iex-sel" data-for="text">' + sayAdd +
           sl("size", "Size", 8, Math.round(H0 * 0.7)) + sl("rot", "Rotate", -180, 180) + colours() +
-          head("Font") + '<div class="iex-chips iex-fonts">' + [b("font", "Default", "def"), b("font", "Serif", "serif"), b("font", "Mono", "mono"), b("font", "Narrow", "cond"), b("font", "Casual", "casual"), b("font", "Rounded", "round"), b("font", "Script", "script"), b("font", "Poster", "poster")].join("") + "</div>" +
+          head("Font") + '<div class="iex-chips iex-fonts">' + [["Default", "def"], ["Serif", "serif"], ["Mono", "mono"], ["Narrow", "cond"], ["Casual", "casual"], ["Rounded", "round"], ["Script", "script"], ["Poster", "poster"]].map(f => b("font", '<span style="font-family:' + FONTS[f[1]] + '">' + f[0] + "</span>", f[1])).join("") + "</div>" +
           head("Style") + row(b("b", "Bold"), b("o", "Outline"), b("box", "Background")) + "</div>",
         Shapes: '<div class="iex-sel" data-for="shape">' + say("Add text", "Tap to type", " iex-inner") +
           '<div class="iex-sel iex-wordopts">' + sl("ts", "Text size", 8, Math.round(H0 * 0.5)) + words() + "</div>" +
@@ -763,9 +868,7 @@ function openImageEditor(o){
       lay(); addEventListener("resize", lay);
       const hd = w.el.querySelector(".sh-head"), tb = (cls, label, title, fn) => { const x = document.createElement("button"); x.type = "button"; x.className = "btn sm " + cls; x.textContent = label; x.title = title; x.onclick = fn; return x; };
       const bUndo = tb("iex-undo", "", "Undo", () => step(-1)), bRedo = tb("iex-redo", "", "Redo", () => step(1));
-      // the curved arrows drawn, as the text ones come out very thin on Android
-      const turn = flip => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g' + (flip ? ' transform="matrix(-1 0 0 1 24 0)"' : "") + '><path d="M20 17a8 8 0 0 0-16 0"/><path d="M2.5 11.5L4 17.5l6-1.5"/></g></svg>';
-      bUndo.innerHTML = turn(); bRedo.innerHTML = turn(true);
+      bUndo.innerHTML = pceTurn(); bRedo.innerHTML = pceTurn(true);
       bUndo.setAttribute("aria-label", "Undo"); bRedo.setAttribute("aria-label", "Redo");
       if (o.blank) hd.prepend(tb("iex-basic", "Cancel", "Leave without saving", () => { if (w.dirty()) askDiscard().then(ok => { if (ok) w.close(); }); else w.close(); }));
       else hd.prepend(tb("iex-basic", "‹ Basic", "Back to the basic editor", () => w.close()));
@@ -827,11 +930,21 @@ function openImageEditor(o){
           x.firstChild.style.background = on ? (grad ? "linear-gradient(" + [135, 90, 180, 45][S.bgg[2]] + "deg," + S.bgg[0] + "," + S.bgg[1] + ")" : S.bgc) : "";
           x.firstChild.textContent = on ? "" : "+";
         });
-        syncBar($(".iex-bar"));
-        bUndo.disabled = !at; bRedo.disabled = at >= hist.length - 1;
+        syncBar($(".iex-bar")); live();
+        bUndo.disabled = !at && !(t && empty(t)); bRedo.disabled = at >= hist.length - 1;
         // the blur choices are at the foot of their tab
         if (fresh && bl) $('.iex-sel[data-for="blur"]').scrollIntoView({ block: "nearest" });
         else if (fresh && (tabFor[kind(t)] === "Shapes" || kind(t) === "sticker")) $('.iex-panel[data-tab="' + tabFor[kind(t)] + '"]').scrollTop = 0;
+      }
+      // what changes while a finger is still moving
+      function live(){
+        $$('[data-k="zoom"]').forEach(z => { if (document.activeElement !== z || drag) z.value = Math.round((o.blank ? S.vz : S.zoom) * 100); });
+        const off = covered();
+        if (!o.blank) { $(".pce-cover").hidden = !off; $$(".iex-photo > :not(.pce-cover)").forEach(x => { x.inert = off; }); }
+        $$('[data-a="p-rs"]').forEach(x => { x.disabled = isAt(o.blank ? VIEW0 : PIC0); });
+        const w2 = $('[data-a="a-rs"]'); if (w2) w2.disabled = isAt(ALL0);
+        $('[data-a="wipe"]').disabled = !S.strokes.length;
+        showVals(w.body);
       }
       const colour = c => { if (tab === "Draw") { pen.c = c; if (pen.tool === "eraser") pen.tool = "pen"; } else if (sel()) sel().c = c; else if (ahead()) nt.c = c; };
       // while searching, the matches take the place of the packs
@@ -848,13 +961,13 @@ function openImageEditor(o){
         if (k === "zoom") { if (o.blank) viewZoom(v / 100, centre); else zoomAt(v / 100, centre); }
         else if (["bri", "con", "sat", "abri", "acon", "asat", "fadeStr", "fadeLen"].includes(k)) S[k] = +v;
         else if (k === "w" || k === "op") pen[k] = +v;
-        else if (k === "s") { if (t) t.s = t.type === "text" ? v || " " : v; else if (v && tab === "Text") addText(Object.assign({}, nt, { s: v })); }
+        else if (k === "s") { if (!t && v && tab === "Text") addText(Object.assign({}, nt)); const u = sel(); if (u) { u.s = v; if (u.type === "text") { fitText(u); } } }
         else if (ahead() && (k === "size" || k === "rot")) nt[k] = +v;
         else if (t && k === "sz") t.w = t.h = +v;
-        else if (t) { t[k === "iw" ? "w" : k === "ih" ? "h" : k] = +v; if (k === "str") hide.str = +v; }
+        else if (t) { t[k === "iw" ? "w" : k === "ih" ? "h" : k] = +v; if (k === "str") hide.str = +v; if (k === "size") t.own = 1; }
         draw();
         // the word choices show as soon as there are words, so nothing moves under the next tap
-        if (k === "s") sync();
+        if (k === "s") sync(); else live();
       });
       w.body.addEventListener("change", e => { if (e.target.classList.contains("iex-file")) addPicture(e.target); else commit(); });
       // the colour in use where this plus sits: a side, shade or cover colour, or else the pen or the picked item
@@ -884,30 +997,27 @@ function openImageEditor(o){
       }
       w.body.addEventListener("click", e => {
         const go = e.target.closest("[data-go]");
-        if (go) { tab = go.dataset.go; const k = kind(sel()); if (tab === "Draw" || (k && tabFor[k] !== tab)) S.sel = -1; seen = sel() || null; sync(); draw(); return; }
+        if (go) { tab = go.dataset.go; const k = kind(sel()); if (tab === "Draw" || (k && tabFor[k] !== tab)) S.sel = -1; commit(); seen = sel() || null; sync(); draw(); return; }
         const x = e.target.closest("[data-a]"); if (!x) return;
         const a = x.dataset.a, v = x.dataset.v, t = sel();
         if (a === "cw") { customBg(v === "grad"); return; }
-        if (a.startsWith("p-") && o.blank) {
-          // turning or flipping the lot goes about the middle of the frame, so the pan turns with it
+        if (a.startsWith("p-")) {
           const c = a.slice(2);
-          if (c === "rl" || c === "rr") { const n = c === "rl" ? -1 : 1; S.vr = (S.vr + n + 4) % 4; S.vx = S.vy = 0; }
-          else if (c === "fl") { S.vf = !S.vf; S.vx = -S.vx; }
-          else Object.assign(S, { vz: 1, vx: 0, vy: 0, vr: 0, vf: false, bri: 100, con: 100, sat: 100, filter: "none" });
+          if (c === "rl" || c === "rr") turnPic(c === "rl" ? -1 : 1);
+          else if (c === "fl") flipPic();
+          else Object.assign(S, o.blank ? VIEW0 : PIC0);
         }
-        else if (a.startsWith("p-")) { const c = a.slice(2); if (c === "rl") S.rot = (S.rot + 3) % 4; else if (c === "rr") S.rot = (S.rot + 1) % 4; else if (c === "fl") S.flip = !S.flip; else Object.assign(S, { rot: 0, flip: false, zoom: 1, ox: 0, oy: 0, bri: 100, con: 100, sat: 100, fit: "fill", filter: "none", fade: "none", fadeStr: 85, fadeLen: 65, fadec: "#000000", bg: -1 }); }
         else if (a === "fit") { S.fit = v; S.ox = S.oy = 0; S.zoom = 1; S.bg = -1; }
         else if (a === "fitc" || a === "filter" || a === "afilter" || a === "fade" || a === "fadec") S[a] = v;
-        else if (a === "a-rs") Object.assign(S, { abri: 100, acon: 100, asat: 100, afilter: "none" });
+        else if (a === "a-rs") Object.assign(S, ALL0);
         else if (a === "bg") S.bg = +v;
         else if (a === "blur") addItem(Object.assign({ type: "blur", w: W0 * 0.3, h: H0 * 0.2 }, hide));
         // the last choice is used for the next one too
         else if (a === "mode" || a === "shape2" || a === "bc") { const key = a === "mode" ? "mode" : a === "bc" ? "c" : "shape"; if (t) t[key] = hide[key] = v; }
         else if (a === "text") addText(Object.assign({}, nt));
         else if (a === "shape") {
-          const [sh, , w, h, c] = shapeOf(v), n = S.items.filter(i => i.type === "shape" || i.type === "line" || i.type === "arrow").length;
-          const at2 = { x: 0.5 + ((n % 3) - 1) * 0.24 * (n ? 1 : 0), y: 0.5 + (Math.floor(n / 3) % 3) * 0.14 };
-          addItem(Object.assign(at2, h ? { type: "shape", sh, w: H0 * w, h: H0 * h, c, th: 6, look: "badge", s: "" } : { type: sh, w: W0 * 0.3, h: 0, th: 6, c, rot: sh === "arrow" ? -25 : 0 }));
+          const [sh, , w, h, c] = shapeOf(v);
+          addItem(h ? { type: "shape", sh, w: H0 * w, h: H0 * h, c, th: 6, look: "badge", s: "" } : { type: sh, w: W0 * 0.3, h: 0, th: 6, c, rot: sh === "arrow" ? -25 : 0 });
         }
         else if (a === "look") { if (t) t.look = v; }
         else if (a === "tc") { if (t) t.tc = v; }
@@ -916,7 +1026,7 @@ function openImageEditor(o){
           x.setAttribute("aria-expanded", open); x.textContent = (open ? "− Fewer " : "+ More ") + v; x.closest(".iex-panel").classList.toggle("iex-all", open); return;
         }
         else if (a === "sticker") {
-          const n = S.items.filter(i => i.type === "sticker").length, add = () => { addItem({ type: "sticker", k: v, c: x.dataset.c, w: H0 * 0.34, h: H0 * 0.34, x: 0.5 + ((n % 3) - (n ? 1 : 0)) * 0.22, y: 0.5 }); draw(); commit(); };
+          const add = () => { addItem({ type: "sticker", k: v, c: x.dataset.c, w: H0 * 0.34, h: H0 * 0.34 }); draw(); commit(); };
           const p = stickerImg(v, x.dataset.c), panel = x.closest(".iex-panel");
           // near the top the new sticker's sliders are shown, further down the list stays under the finger
           const put = () => { const far = panel.scrollTop > 200, y = x.getBoundingClientRect().top; add(); if (far) panel.scrollTop += x.getBoundingClientRect().top - y; };
@@ -954,11 +1064,14 @@ function openImageEditor(o){
         const t = bh ? { type: "shape", sh, w: bw * 100 * k, h: bh * 100 * k, c, look: "badge", th: 6 } : { type: sh, w: 170, h: 0, c, th: 12, rot: sh === "arrow" ? -25 : 0 };
         x.translate(110, 75); drawItem(x, 1, Object.assign({ x: 0, y: 0 }, t));
       });
-      adv = { sync, close: () => w.close() };
+      adv = { sync, live, close: () => w.close() };
       sync(); draw();
     }
     draw();
-    hist[0] = state();   // as first drawn, or a tap that changed nothing would count as a change
+    // handles are drawn bigger on a small picture
+    const sized = new ResizeObserver(() => { if (!cv.isConnected) { if (m.closed) sized.disconnect(); return; } const n = Math.max(1, W0 / (cv.clientWidth || W0)); if (Math.abs(n - small) > 0.02) { small = n; draw(); } });
+    sized.observe(cv);
+    hist[0] = state(); syncSl();   // as first drawn, or a tap that changed nothing would count as a change
     const asOpened = hist[0];
     m.dirty = () => state() !== asOpened;
     if (o.blank) { m.el.style.visibility = "hidden"; openAdvanced(); }
