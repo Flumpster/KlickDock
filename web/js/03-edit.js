@@ -123,6 +123,7 @@ function openEditor(link, pre){
   m.el.classList.add("ep-win"); slideShut(m);   // Edit link slides up and down like the picture editor
   // it is a long window and slow to draw the first time, so it is held below the screen until drawn. Otherwise the start of the slide is skipped
   m.el.classList.add("ep-hold"); requestAnimationFrame(() => requestAnimationFrame(() => { m.el.classList.remove("ep-hold"); if (m.el.classList.contains("sf-after")) m.el._in = Date.now(); }));
+  setTimeout(() => { if (!m.closed) (window.requestIdleCallback || setTimeout)(() => needPacks()); }, 700);   // Create and Edit need the stickers, so they are fetched once this window is up and still
   const del = m.foot.querySelector(".e-del"); if (del) del.setAttribute("aria-label", "Delete link");
   const q = s => m.body.querySelector(s);
   const urlIn = q("#eUrl"), titleIn = q("#eTitle"), chips = q("#eChips"), tagIn = q("#eTag"), err = q("#eErr");

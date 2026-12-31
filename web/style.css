@@ -1455,7 +1455,7 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 #layer .modal.ep-back:not(.km-wrap):not(.iex-wrap) > .sheet, #layer .modal.m-over.ep-in > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
 #layer .modal.m-over.ep-in.ep-out > .sheet { animation: epDown .2s ease-in forwards; }
 @media (min-width: 600px) { #layer .modal.ep-in > .sheet { max-width: 544px; } }
-#layer .modal.ep-win.ep-hold > .sheet.sheet { animation: none; transform: translateY(100vh); }
+#layer .modal.ep-win.ep-hold > .sheet.sheet, #layer .modal.m-over.ep-in.ep-hold > .sheet.sheet { animation: none; transform: translateY(100vh); }
 @keyframes epUp { from { transform: translateY(100vh); } to { transform: none; } }
 @keyframes epDown { from { visibility: visible; transform: none; } to { visibility: hidden; transform: translateY(100vh); } }
 #layer .modal.m-over, #layer .modal.m-over .sheet { animation: none; }
@@ -2119,17 +2119,16 @@ html[data-fd] :is(.sheet :is(.sw .st span, .ksd-row i, .kset-item i, .bk-t i, .i
 /* the folder name under a card's title was too dim to read in the dark */
 :root[data-theme="dark"] :is(#content, .tx-prev) :is(.meta, .meta .fold) { color: var(--tx-detail); }
 
-/* ---------- the update box: a sentence on phones, the two versions side by side on wide screens ---------- */
-.upb-row { display: none; }
+/* ---------- the update box: the two versions side by side ---------- */
+.upb-row { display: flex; align-items: center; gap: 10px; margin: 2px 0 4px; }
+.upb-row > svg { width: 20px; height: 20px; flex: none; color: var(--faint); }
+.upb-ver { flex: 1 1 0; min-width: 0; padding: 11px 14px 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--bg); }
+.upb-ver span { display: block; font-size: 12px; color: var(--muted); }
+.upb-ver b { display: block; margin-top: 3px; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.upb-new { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+@media (max-width: 379px) { .upb-row { gap: 6px; } .upb-row > svg { width: 16px; height: 16px; } .upb-ver { padding: 10px 10px 11px; } .upb-ver b { font-size: 13.5px; } }
 @media (min-width: 720px) {
   #layer .modal.upb-win > .sheet { max-width: 440px; }
-  .upb-win .upb-say { display: none; }
-  .upb-row { display: flex; align-items: center; gap: 10px; margin: 2px 0 4px; }
-  .upb-row > svg { width: 20px; height: 20px; flex: none; color: var(--faint); }
-  .upb-ver { flex: 1 1 0; min-width: 0; padding: 11px 14px 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--bg); }
-  .upb-ver span { display: block; font-size: 12px; color: var(--muted); }
-  .upb-ver b { display: block; margin-top: 3px; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
-  .upb-new { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
   #layer .modal.upb-win .sh-foot { padding-bottom: 20px; }
   #layer .modal.upb-win .sh-foot .btn { flex: 1 1 0; }
 }

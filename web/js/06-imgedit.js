@@ -653,7 +653,7 @@ function openImageEditor(o){
     // every finished change is one step for undo
     const state = () => JSON.stringify({ ...S, sel: 0 });
     const hist = [state()]; let at = 0, adv = null;
-    needPacks();   // on their way before they are asked for
+    setTimeout(needPacks, 500);   // on their way before they are asked for, but not while the window is still sliding
     function commit(){
       const now = state();
       if (now !== hist[at]) { hist.length = at + 1; hist.push(now); if (hist.length > 60) hist.shift(); at = hist.length - 1; }
@@ -748,7 +748,8 @@ function openImageEditor(o){
       });
       w.el.style.setProperty("--iex-grain", iexGrain());
       // made from nothing: there is no basic editor to go back to, so this window slides in and out itself
-      if (o.blank) { w.el.classList.add("iex-blank", "ep-in"); slideShut(w); const was = state(); w.dirty = () => state() !== was; }
+      if (o.blank) { w.el.classList.add("iex-blank", "ep-in", "ep-hold"); slideShut(w); requestAnimationFrame(() => requestAnimationFrame(() => w.el.classList.remove("ep-hold")));   // drawn before it slides, like Edit link
+        const was = state(); w.dirty = () => state() !== was; }
       // the tallest seen at this width, so a keyboard opening doesn't count as turning the screen
       const tall = {};
       function lay(){ const wd = innerWidth; tall[wd] = Math.max(tall[wd] || 0, innerHeight); w.el.classList.toggle("iex-wide", wd >= 800 && wd > tall[wd]);

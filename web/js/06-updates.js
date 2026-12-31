@@ -234,36 +234,52 @@ function showCredits(){
 function updateNote(){ return latestRel ? "Version " + latestRel.version + " is available." : "Checks GitHub for newer versions."; }
 const LATER = "kd.updlater";
 // Looks quietly a little after the app starts and again when it comes back to the front after an hour away.
-let lastUpdCheck = 0;
+let lastUpdCheck = 0, updAsk = null, updLook = false;   // the box asking about an update, and whether a look is under way
+// The newest version to offer, or null when there is none. Throws when GitHub can't be reached.
+async function newestRel(){
+  const testing = dvOn(), test = testing ? await newerTest() : null;
+  if (test) { try { const full = await fetchLatest(); if (releaseWins(full, test)) return full; } catch (e) {} return test; }
+  const rel = await fetchLatest();
+  return !rel.none && isNewer(rel.version, appVersion) && hasApk(rel) ? rel : null;   // a release can be up before its Android file is built
+}
 async function atStart(attempt){
   attempt = attempt || 1;
-  if (!NATIVE || !appVersion) return;
-  const testing = dvOn();
-  if (!testing && /-test/i.test(appVersion)) return;   // a test build never offers a release, the About page still checks on request
-  let rel = testing ? await newerTest() : null;
-  let isTest = !!rel;
-  if (rel) { try { const full = await fetchLatest(); if (releaseWins(full, rel)) { rel = full; isTest = false; } } catch (e) {} }
-  if (!rel) try { rel = await fetchLatest(); } catch (e) { if (attempt < 4) setTimeout(() => atStart(attempt + 1), 3000 * attempt); return; }   // the network may not be up yet
-  lastUpdCheck = now();
-  if (!isTest && (rel.none || !isNewer(rel.version, appVersion))) return;
-  if (!hasApk(rel)) return;   // the release is up but the Android file isn't built yet, so say nothing until it is
-  latestRel = rel;
-  try { const l = JSON.parse(lsGet(LATER, "{}")); if (l.v === rel.version && now() - l.t < 864e5) return; } catch (e) {}
-  for (let k = 0; modals.length && k < 120; k++) await sleep(1000);   // wait for any open box (like the copied link offer) to close
-  if (modals.length) return;
-  if (updBusy()) return;
-  nat("hideBrowser");   // the box lives in the library, so a browser covering it steps aside (its tabs stay)
-  updOffer(rel);
+  if (!NATIVE || !appVersion || updLook || updBusy()) return;   // never two at once, or a second box waits behind the first
+  if (!dvOn() && /-test/i.test(appVersion)) return;   // a test build never offers a release, the About page still checks on request
+  updLook = true;
+  try {
+    let rel;
+    try { rel = await newestRel(); } catch (e) { if (attempt < 4) setTimeout(() => atStart(attempt + 1), 3000 * attempt); return; }   // the network may not be up yet
+    lastUpdCheck = now();
+    if (!rel || updBusy()) return;
+    latestRel = rel;
+    if (updAsk && !updAsk.m.closed) { updAsk.show(rel); return; }   // still asking about an older one, so that box changes to this
+    try { const l = JSON.parse(lsGet(LATER, "{}")); if (l.v === rel.version && now() - l.t < 864e5) return; } catch (e) {}
+    for (let k = 0; modals.length && k < 120; k++) await sleep(1000);   // wait for any open box (like the copied link offer) to close
+    if (modals.length || updBusy()) return;
+    nat("hideBrowser");   // the box lives in the library, so a browser covering it steps aside (its tabs stay)
+    updOffer(rel);
+  } finally { updLook = false; }
 }
-// The box that says a new version is there. Phones get it as a sentence, wide screens as the two versions side by side (upb- in the styles).
+// The box that says a new version is there. It shows the two versions side by side (upb- in the styles).
 function updOffer(rel){
   const ver = (l, v, c) => '<div class="upb-ver' + c + '"><span>' + l + '</span><b>' + esc(v) + '</b></div>';
-  const body = '<p class="muted upb-say" style="margin:6px 0 8px">' + esc("Version " + rel.version + " is ready. You have " + appVersion + ". Download it now?") + '</p>' +
-    '<div class="upb-row">' + ver("You have", appVersion, "") + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' + ver("New version", rel.version, " upb-new") + '</div>';
+  const body = () => '<div class="upb-row">' + ver("You have", appVersion, "") + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' + ver("New version", rel.version, " upb-new") + '</div>';
+  // pressing Download turns this same box into the progress bar. The box can have been up for a while, so it looks once more and goes straight to the newest
+  const get = async m => {
+    updAsk = null; updM = m; updBusy = () => !m.closed;
+    m.body.innerHTML = UPD_BODY; m.setActions([]); m._sig = undefined;
+    m.body.querySelector("#uText").textContent = "KlickDock will restart by itself."; updBar(m.body.querySelector("#uBarRow"), 0);
+    const late = await Promise.race([newestRel().catch(() => null), sleep(4000)]);
+    if (m.closed) return;
+    if (late && isNewerTest(late.version, rel.version)) latestRel = rel = late;
+    runUpdate(rel);
+  };
   // only tapping Later snoozes it, so a box that gets closed by something else doesn't hide the update
-  // pressing Download turns this same box into the progress bar
-  modal({ title: "Update available", sticky: true, body,
-    actions: [{ label: "Later", fn: () => lsSet(LATER, JSON.stringify({ v: rel.version, t: now() })) }, { label: "Download", cls: "pri", keep: true, fn: m => { m.body.innerHTML = UPD_BODY; m.setActions([]); m._sig = undefined; updM = m; runUpdate(rel); } }] }).el.classList.add("upb-win");
+  const m = modal({ title: "Update available", sticky: true, body: body(),
+    actions: [{ label: "Later", fn: () => lsSet(LATER, JSON.stringify({ v: rel.version, t: now() })) }, { label: "Download", cls: "pri", keep: true, fn: get }] });
+  m.el.classList.add("upb-win");
+  updAsk = { m, show: r => { rel = r; m.body.innerHTML = body(); } };
 }
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
