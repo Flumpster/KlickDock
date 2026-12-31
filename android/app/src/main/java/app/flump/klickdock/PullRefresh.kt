@@ -58,8 +58,12 @@ class PullWeb(context: Context) : WebView(context) {
     var hold = false
         set(v) { if (field != v) { field = v; if (!v) requestLayout() } }
 
+    /** The same for the page on screen, while the browser gets a picture of it over the top. */
+    var still = false
+        set(v) { if (field != v) { field = v; if (!v) requestLayout() } }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        if (hold && visibility != VISIBLE && width > 0) setMeasuredDimension(width, height) else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if ((still || hold && visibility != VISIBLE) && width > 0) setMeasuredDimension(width, height) else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     override fun onAttachedToWindow() {

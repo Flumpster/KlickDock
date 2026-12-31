@@ -2627,14 +2627,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private class OldPage(context: Context, val pic: Bitmap) : View(context) {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val plain = Paint()
-        var shrunk = false   // the page behind is drawn smaller too, and falls a little short of the right and bottom edges
+        var shrunk = false   // the page behind is drawn smaller too, and falls a little short of the bottom edge
         var whole: Bitmap? = null   // the picture with the rest of the page below it, as it is in the new place
         override fun onDraw(c: Canvas) {
             whole?.let { c.drawBitmap(it, 0f, 0f, null); return }
             val k = width / pic.width.toFloat()
             if (shrunk && k < 1f) {
                 plain.color = pic.getPixel(pic.width - 1, pic.height - 1)
-                c.drawRect(width * k - 1f, pic.height * k, width.toFloat(), height.toFloat(), plain)
                 c.drawRect(0f, height * k - 1f, width.toFloat(), height.toFloat(), plain)
             }
             c.scale(k, k)
@@ -2650,7 +2649,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private var switchPic: OldPage? = null
     private var switchTurn = 0
     private var switchWeb: WebView? = null   // the page behind it, still drawn for the old width
-    private fun switchFits() { switchWeb?.let { it.scaleX = 1f; it.scaleY = 1f }; switchWeb = null; switchPic?.let { if (it.shrunk) { it.shrunk = false; it.invalidate() } } }
+    private fun switchFits() { switchWeb?.let { it.scaleX = 1f; it.scaleY = 1f; (it as? PullWeb)?.still = false }; switchWeb = null; switchPic?.let { if (it.shrunk) { it.shrunk = false; it.invalidate() } } }
     private fun switchDone() { switchTurn++; switchFits(); switchPic?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }; switchPic = null }
 
     /**
@@ -2690,16 +2689,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             switchPic = v
             content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            // beside the tabs more of the page is seen than the picture holds. The page is only drawn smaller at first, and gets its new
+            // width when the picture has been completed with what is seen of it
+            val more = !sideTabs && resources.configuration.screenWidthDp >= 720 && w is PullWeb
+            if (more) { switchWeb = w; (w as PullWeb).still = true }
             swap()
-            // beside the tabs more of the page is seen than the picture holds, so the page is drawn at the same size until it is ready
-            switchWeb = w
-            beforeDraw {
-                val k = content.width / pic.width.toFloat()
-                if (switchWeb === w && k < 1f) {
-                    v.shrunk = true; v.invalidate(); w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k
-                    v.postDelayed({ keepWhole(v) }, 34)
-                }
-            }
             var going = false
             fun melt() {
                 if (going || switchPic !== v) return
@@ -2714,11 +2708,26 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     val wide = r?.toFloatOrNull() ?: 0f
                     if (going || switchPic !== v) return@evaluateJavascript
                     if (kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 2f) { v.postDelayed({ ready() }, 16); return@evaluateJavascript }
-                    v.postDelayed({ if (switchPic === v) switchFits() }, 50)
-                    w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { if (switchPic === v) { switchFits(); v.postDelayed({ melt() }, 32) } } })
+                    w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { v.postDelayed({ melt() }, 32) } })
                 }
             }
-            v.postDelayed({ ready() }, 32)
+            var begun = false
+            fun begin() {
+                if (begun || switchPic !== v) return
+                begun = true
+                switchFits()
+                v.postDelayed({ ready() }, 32)
+            }
+            if (more) {
+                beforeDraw {
+                    val k = content.width / pic.width.toFloat()
+                    if (switchWeb === w && k < 1f) {
+                        v.shrunk = true; v.invalidate(); w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k
+                        v.postDelayed({ keepWhole(v) { begin() } }, 34)
+                    } else begin()
+                }
+                v.postDelayed({ begin() }, 500)
+            } else begin()
             v.postDelayed({ melt() }, if (t?.painted == true) 2500 else 700)   // never left up, even if the page doesn't answer
         }
         // tapped again before the page was ready: the picture that is up is still the best there is
@@ -2733,18 +2742,19 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** The page redraws a few times on its way to the new width, so what is seen below the picture is made part of it straight away. */
-    private fun keepWhole(v: OldPage) {
-        if (switchPic !== v || !v.shrunk || v.alpha < 1f || android.os.Build.VERSION.SDK_INT < 26) return
+    private fun keepWhole(v: OldPage, then: () -> Unit) {
+        if (switchPic !== v || !v.shrunk || android.os.Build.VERSION.SDK_INT < 26) { then(); return }
         val at = IntArray(2); content.getLocationInWindow(at)
         val own = IntArray(2); getLocationInWindow(own)
         val high = minOf(content.height, own[1] + height - at[1])
-        if (content.width <= 0 || high <= 0) return
+        if (content.width <= 0 || high <= 0) { then(); return }
         try {
             val p = Bitmap.createBitmap(content.width, high, Bitmap.Config.ARGB_8888)
             android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + p.width, at[1] + high), p, { res ->
-                if (res == android.view.PixelCopy.SUCCESS && switchPic === v && v.shrunk && v.alpha == 1f && p.width == v.width) { v.whole = p; v.invalidate(); switchFits() }
+                if (res == android.view.PixelCopy.SUCCESS && switchPic === v && v.shrunk && p.width == v.width) { v.whole = p; v.invalidate() }
+                then()
             }, android.os.Handler(android.os.Looper.getMainLooper()))
-        } catch (e: Throwable) { }
+        } catch (e: Throwable) { then() }
     }
 
     /** Runs once, when the new layout is in place and before it is drawn. */
