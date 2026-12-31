@@ -1072,6 +1072,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private fun bgNext() {
         removeCallbacks(bgTimeout)
+        if (switchPic != null) { postDelayed(bgTimeout, 300); return }   // the page on screen is being laid out again, so the next one waits
         bgWait = null
         while (bgQueue.isNotEmpty()) {
             val t = bgQueue.removeAt(0)
