@@ -2624,18 +2624,31 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** The page as it looked before the tabs moved, drawn as wide as its new place. */
-    private class OldPage(context: Context, private val pic: Bitmap) : View(context) {
+    private class OldPage(context: Context, val pic: Bitmap) : View(context) {
         private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val plain = Paint()
+        var shrunk = false   // the page behind is drawn smaller too, and falls a little short of the right and bottom edges
         override fun onDraw(c: Canvas) {
             val k = width / pic.width.toFloat()
+            if (shrunk && k < 1f) {
+                plain.color = pic.getPixel(pic.width - 1, pic.height - 1)
+                c.drawRect(width * k - 1f, pic.height * k, width.toFloat(), height.toFloat(), plain)
+                c.drawRect(0f, height * k - 1f, width.toFloat(), height.toFloat(), plain)
+            }
             c.scale(k, k)
             c.drawBitmap(pic, 0f, 0f, paint)
         }
     }
+    /** Nothing but one colour, as when the page had not drawn yet. */
+    private fun blankPic(p: Bitmap): Boolean {
+        val first = p.getPixel(p.width / 2, p.height / 2)
+        for (y in 1..24) for (x in 1..24) if (p.getPixel(p.width * x / 25, p.height * y / 25) != first) return false
+        return true
+    }
     private var switchPic: OldPage? = null
     private var switchTurn = 0
     private var switchWeb: WebView? = null   // the page behind it, still drawn for the old width
-    private fun switchFits() { switchWeb?.let { it.scaleX = 1f; it.scaleY = 1f }; switchWeb = null }
+    private fun switchFits() { switchWeb?.let { it.scaleX = 1f; it.scaleY = 1f }; switchWeb = null; switchPic?.let { if (it.shrunk) { it.shrunk = false; it.invalidate() } } }
     private fun switchDone() { switchTurn++; switchFits(); switchPic?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }; switchPic = null }
 
     /**
@@ -2668,42 +2681,48 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val own = IntArray(2); getLocationInWindow(own)
         val high = minOf(content.height, own[1] + height - at[1])
         if (w == null || android.os.Build.VERSION.SDK_INT < 26 || content.width <= 0 || high <= 0) { switchDone(); swap(); return }
+        fun go(pic: Bitmap) {
+            switchDone()
+            if (blankPic(pic)) { swap(); return }
+            val v = OldPage(context, pic)
+            v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            switchPic = v
+            content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            swap()
+            // beside the tabs more of the page is seen than the picture holds, so the page is drawn at the same size until it is ready
+            switchWeb = w
+            beforeDraw {
+                val k = content.width / pic.width.toFloat()
+                if (switchWeb === w && k < 1f) { v.shrunk = true; v.invalidate(); w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k }
+            }
+            var going = false
+            fun melt() {
+                if (going || switchPic !== v) return
+                going = true
+                switchFits()
+                v.animate().alpha(0f).setDuration(100).withEndAction { if (switchPic === v) switchDone() }.start()
+            }
+            // the old width goes on being drawn until the page has been laid out again, so the page is asked when it has the new one
+            fun ready() {
+                if (going || switchPic !== v) return
+                w.evaluateJavascript(SEEN_WIDE_JS) { r ->
+                    val wide = r?.toFloatOrNull() ?: 0f
+                    if (going || switchPic !== v) return@evaluateJavascript
+                    if (kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 2f) { v.postDelayed({ ready() }, 16); return@evaluateJavascript }
+                    v.postDelayed({ if (switchPic === v) switchFits() }, 50)
+                    w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { if (switchPic === v) { switchFits(); v.postDelayed({ melt() }, 32) } } })
+                }
+            }
+            v.postDelayed({ ready() }, 32)
+            v.postDelayed({ melt() }, if (t?.painted == true) 2500 else 700)   // never left up, even if the page doesn't answer
+        }
+        // tapped again before the page was ready: the picture that is up is still the best there is
+        switchPic?.let { go(it.pic); return }
         try {
             val pic = Bitmap.createBitmap(content.width, high, Bitmap.Config.ARGB_8888)
             android.view.PixelCopy.request(act.window, android.graphics.Rect(at[0], at[1], at[0] + content.width, at[1] + high), pic, { res ->
                 if (turn != switchTurn || t !== current) return@request
-                switchDone()
-                if (res != android.view.PixelCopy.SUCCESS) { swap(); return@request }
-                val v = OldPage(context, pic)
-                v.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                switchPic = v
-                content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                swap()
-                // beside the tabs more of the page is seen than the picture holds, so the page is drawn at the same size until it is ready
-                switchWeb = w
-                beforeDraw {
-                    val k = content.width / pic.width.toFloat()
-                    if (switchWeb === w && k < 1f) { w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k }
-                }
-                var going = false
-                fun melt() {
-                    if (going || switchPic !== v) return
-                    going = true
-                    switchFits()
-                    v.animate().alpha(0f).setDuration(100).withEndAction { if (switchPic === v) switchDone() }.start()
-                }
-                // the old width goes on being drawn until the page has been laid out again, so the page is asked when it has the new one
-                fun ready() {
-                    if (going || switchPic !== v) return
-                    w.evaluateJavascript(SEEN_WIDE_JS) { r ->
-                        val wide = r?.toFloatOrNull() ?: 0f
-                        if (going || switchPic !== v) return@evaluateJavascript
-                        if (kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 2f) { v.postDelayed({ ready() }, 16); return@evaluateJavascript }
-                        w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { if (switchPic === v) { switchFits(); v.postDelayed({ melt() }, 32) } } })
-                    }
-                }
-                v.postDelayed({ ready() }, 32)
-                v.postDelayed({ melt() }, if (t?.painted == true) 2500 else 700)   // never left up, even if the page doesn't answer
+                if (res != android.view.PixelCopy.SUCCESS) { switchDone(); swap() } else go(pic)
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (e: Throwable) { switchDone(); swap() }
     }
@@ -5166,6 +5185,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
+            if (t === current && switchPic != null) switchDone()   // the picture is of the page before
             t.painted = true; view.tag = Color.WHITE; view.setBackgroundColor(Color.WHITE)
             if (t === current) shell.invalidate()
             if (adsOn) view.evaluateJavascript(AD_JS, null)
@@ -5176,6 +5196,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (t === current && switchPic != null) switchDone()   // the picture is of the page before
             t.painted = false; view.tag = bgC; view.setBackgroundColor(bgC)
             if (t === current) { hideAf(); closeFind() }
             if (url.startsWith("http")) { t.waiting.clear(); t.boxes = 0; t.hush = false }

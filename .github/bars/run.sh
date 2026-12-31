@@ -20,8 +20,8 @@ fin(){ wait $r; adb pull /sdcard/$1.mp4 out/; adb exec-out screencap -p > out/$1
 trace(){ # what the app is doing, several times a second, from a cold start
  adb shell am force-stop $P; sleep 3; adb shell rm -rf '/data/anr/*'
  adb shell am start -a android.intent.action.VIEW -d "$U/wide.html?load" -p $P
- for i in $(seq 1 24); do sleep 0.5; adb shell 'kill -3 $(pidof '$P')'; done; sleep 2
- mkdir -p out/$1-anr; adb pull /data/anr out/$1-anr/ >/dev/null; for f in $(find out/$1-anr -type f); do python3 .github/bars/main.py "$f"; done > out/$1-main.txt; rm -rf out/$1-anr; }
+ for i in $(seq 1 40); do sleep 0.35; adb shell 'kill -3 $(pidof '$P')'; done; sleep 2
+ mkdir -p out/$1-anr; adb pull /data/anr out/$1-anr/ >/dev/null; for f in $(command find out/$1-anr -type f); do python3 .github/bars/main.py "$f"; done > out/$1-main.txt; rm -rf out/$1-anr; }
 go(){ n=$1
  for p in POST_NOTIFICATIONS CAMERA; do adb shell pm grant $P android.permission.$p || true; done
  adb shell cmd package compile -m speed -f $P
@@ -34,6 +34,7 @@ go(){ n=$1
  if [ $n = new ]; then
  rec $n-still 10; for i in 1 2; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-still
  rec $n-load 18; open "$U/wide.html?load" 2; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-load
+ rec $n-quick 14; for i in 1 2 3 4; do tap "$T"; tap "$S"; done; sleep 2; tap "$T"; fin $n-quick; tap "$S"; sleep 2
  rec $n-nasa 26; open "https://www.nasa.gov/" 4; for i in 1 2 3; do tap "$T"; sleep 3; tap "$S"; sleep 3; done; fin $n-nasa
  rec $n-start 18; tap "1478 66"; sleep 3; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-start
  fi
@@ -43,7 +44,7 @@ go(){ n=$1
 adb root; sleep 4
 adb logcat -c
 adb install -r new.apk; go new
-adb uninstall $P; adb install old.apk; go old
+true
 adb logcat -d > log.txt; grep -nE "FATAL|ANR in|Skipped [0-9]+ frames|Davey" log.txt | cut -c1-220 | head -120 > out/crash.txt
 pkill -f serve.py
 true
