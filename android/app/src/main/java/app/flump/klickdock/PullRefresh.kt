@@ -54,6 +54,14 @@ class PullWeb(context: Context) : WebView(context) {
         return insets
     }
 
+    /** Out of sight, the page keeps the size it has until this is let go. */
+    var hold = false
+        set(v) { if (field != v) { field = v; if (!v) requestLayout() } }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (hold && visibility != VISIBLE && width > 0) setMeasuredDimension(width, height) else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (below != 0) tellBelow()

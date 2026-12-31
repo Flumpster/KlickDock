@@ -48,7 +48,7 @@ function soon(){if(!due)due=setTimeout(scan,120)}
 function parts(e,d,l){var r=e.getBoundingClientRect(),c=getComputedStyle(e),h=innerHeight-lift();
 if(l.length>11||r.width<2||r.height<2||r.top>=h||r.bottom<=0||c.visibility=='hidden'||(d&&c.opacity==0))return;
 var m=c.backgroundColor.match(/[0-9.]+/g)||[],solid=(m.length>3?+m[3]:m.length?1:0)>.4||c.backgroundImage!='none'||c.backdropFilter&&c.backdropFilter!='none'||/^(IMG|SVG|VIDEO|CANVAS|IFRAME|BUTTON)$/i.test(e.tagName);
-if(!solid&&d<6&&(e.shadowRoot||e).children.length){var n=l.length,k=(e.shadowRoot||e).children;for(var i=0;i<k.length;i++)parts(k[i],d+1,l);if(l.length>n)return}
+if(!solid&&(e.shadowRoot||e).children.length){if(d<12)for(var i=0,k=(e.shadowRoot||e).children;i<k.length;i++)parts(k[i],d+1,l);return}
 l.push([r.left/innerWidth,r.top/innerWidth,r.right/innerWidth,Math.min(r.bottom,h)/innerWidth,(parseFloat(c.borderTopLeftRadius)||0)/innerWidth])}
 function boxes(){var l=[];list.forEach(function(o){if(o.k>2)return;if(cov){if(o.pin)l.push([0,0,0,0,0]);return}
 o.pin=0;var r=o.e.getBoundingClientRect();if(o.k==2&&Math.abs(innerHeight-lift()-parseFloat(o.b)-r.bottom)>3)return;

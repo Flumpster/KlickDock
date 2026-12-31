@@ -1,0 +1,9 @@
+<!DOCTYPE html><meta name=viewport content="width=device-width,initial-scale=1"><title>Wide</title>
+<style>body{margin:0;font:20px sans-serif;background:#fff}#t{position:sticky;top:0;height:44px;background:#06c;color:#fff}
+#r{position:absolute;right:0;top:0;width:24px;height:9000px;background:#0c0}#l{position:absolute;left:0;top:0;width:24px;height:9000px;background:#f00}
+.r{height:60px;line-height:60px;padding:0 40px;border-top:1px solid #000}.r:nth-child(odd){background:#eee}</style>
+<div id=t></div><div id=b></div><div id=l></div><div id=r></div>
+<script>var h='';for(var i=0;i<140;i++)h+='<div class=r>Row '+i+' <span>some words</span> <i>and more</i> <b>of them</b></div>';b.innerHTML=h;
+setInterval(function(){t.textContent='        inner '+innerWidth+' seen '+Math.round(visualViewport.width)+' '+document.querySelector('meta').content},200);
+if(/busy/.test(location.search)){setInterval(function(){var e=Date.now()+120;while(Date.now()<e);},200)}
+if(/load/.test(location.search)){var m=new Image;m.src='/slow'+Math.random();document.body.append(m)}</script>
