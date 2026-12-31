@@ -2609,6 +2609,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             sideTabs = !sideTabs
             prefs.edit().putBoolean("side", sideTabs).apply()
             applyTabLayout()
+            // a page the bars slide away on is as tall in both layouts, so it is only given its new width, once, and is ready sooner
+            if (barsExtra() > 0 && barsAt() == 0f && barsGoing == null) {
+                val extra = barsHigh().toInt() + barsOdd
+                (column.layoutParams as LinearLayout.LayoutParams).let { it.bottomMargin = -extra; column.layoutParams = it }
+                startViews.filterNotNull().forEach { v -> (v.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = extra; v.layoutParams = it } }
+                tabs.forEach { (it.web as? PullWeb)?.below = extra }
+                barsPut(0f)
+            }
         }
         // with no picture to be had, the page is hidden while it settles
         fun plain() {
@@ -2640,12 +2648,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     going = true
                     v.animate().alpha(0f).setDuration(130).withEndAction { if (switchPic === v) switchDone() }.start()
                 }
-                v.postDelayed({
-                    val t = current
-                    if (t == null || !t.painted) melt()
-                    else t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { melt() } })
-                }, 50)
-                v.postDelayed({ melt() }, 300)   // never left up, even if the page doesn't answer
+                // the old width goes on being drawn until the page has been laid out again, so the page is asked when it has the new one
+                val t = current
+                val w = if (t != null && t.painted) t.web else startView?.takeIf { it.visibility == View.VISIBLE }
+                fun ready() {
+                    if (going || switchPic !== v || w == null) return
+                    w.evaluateJavascript("window.visualViewport?visualViewport.width*visualViewport.scale:0") { r ->
+                        val wide = r?.toFloatOrNull() ?: 0f
+                        if (going || switchPic !== v) return@evaluateJavascript
+                        if (kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 2f) { v.postDelayed({ ready() }, 16); return@evaluateJavascript }
+                        w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { v.postDelayed({ melt() }, 16) } })
+                    }
+                }
+                if (w == null) v.postDelayed({ melt() }, 50) else post { ready() }
+                v.postDelayed({ melt() }, 700)   // never left up, even if the page doesn't answer
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (e: Throwable) { plain() }
     }
