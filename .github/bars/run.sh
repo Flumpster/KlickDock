@@ -17,28 +17,33 @@ adb shell settings put system accelerometer_rotation 0; adb shell settings put s
 adb shell wm size 1528x1080; adb shell wm density 210; adb shell settings put system user_rotation 0; sleep 3
 rec(){ adb shell screenrecord --time-limit $2 --bit-rate 8000000 /sdcard/$1.mp4 & r=$!; sleep 1.5; }
 fin(){ wait $r; adb pull /sdcard/$1.mp4 out/; adb exec-out screencap -p > out/$1-end.png; }
+trace(){ # what the app is doing, several times a second, from a cold start
+ adb shell am force-stop $P; sleep 3; adb shell rm -rf '/data/anr/*'
+ adb shell am start -a android.intent.action.VIEW -d "$U/wide.html?load" -p $P
+ for i in $(seq 1 24); do sleep 0.5; adb shell 'kill -3 $(pidof '$P')'; done; sleep 2
+ mkdir -p out/$1-anr; adb pull /data/anr out/$1-anr/ >/dev/null; for f in $(find out/$1-anr -type f); do python3 .github/bars/main.py "$f"; done > out/$1-main.txt; rm -rf out/$1-anr; }
 go(){ n=$1
  for p in POST_NOTIFICATIONS CAMERA; do adb shell pm grant $P android.permission.$p || true; done
+ adb shell cmd package compile -m speed -f $P
  adb shell am start -W -n $P/$(adb shell cmd package resolve-activity --brief $P | tail -1 | cut -d/ -f2 | tr -d '\r'); sleep 12
- K="$(find Skip)"; tap "${K:-1466 74}"; sleep 3; adb exec-out screencap -p > out/$n-home.png
- open "$U/wide.html?a" 25; sleep 3; K="$(find 'Not now')"; [ -n "$K" ] && tap "$K"; sleep 3; adb exec-out screencap -p > out/$n-first.png
- cp u.xml out/$n-u.xml 2>/dev/null
- i=0; for u in $U/wide.html?b https://www.bbc.co.uk/ https://github.com/Flumpster/KlickDock https://en.wikipedia.org/wiki/Moon https://www.theverge.com/ "$U/wide.html?busy" https://www.engadget.com/ https://developer.mozilla.org/ https://techcrunch.com/ https://github.com/torvalds/linux https://en.wikipedia.org/wiki/Sun https://www.nasa.gov/news/ https://www.theguardian.com/uk $U/wide.html?c https://github.com/android https://en.wikipedia.org/wiki/Mars https://stackoverflow.com/ https://www.python.org/ https://arstechnica.com/ https://github.com/chromium/chromium https://en.wikipedia.org/wiki/Venus https://www.bbc.co.uk/news https://www.bbc.co.uk/sport $U/wide.html?d https://www.kernel.org/ https://en.wikipedia.org/wiki/Pluto $U/wide.html?e; do open "$u" 3; done; sleep 8
- adb exec-out screencap -p > out/$n-many.png; adb shell dumpsys meminfo $P | grep -E "TOTAL|WebViews" > out/$n-mem.txt
- T="$(find "Tabs o")"; cp u.xml out/$n-u1.xml; [ -z "$T" ] && { adb exec-out screencap -p > out/$n-lost.png; return; }; tap "$T"; sleep 3; S="$(find 'Tabs ')"; adb exec-out screencap -p > out/$n-side.png; tap "$S"; sleep 3; echo "$n top=$T side=$S" >> out/spots.txt; cp u.xml out/$n-u.xml
- rec $n-still 16; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-still
- rec $n-load 24; open "$U/wide.html?load" 2; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; tap "$T"; fin $n-load; tap "$S"; sleep 2
- rec $n-busy 22; open "$U/wide.html?load,busy" 3; for i in 1 2; do tap "$T"; sleep 3; tap "$S"; sleep 3; done; fin $n-busy
- rec $n-nasa 30; open "https://www.nasa.gov/" 5; for i in 1 2 3; do tap "$T"; sleep 3; tap "$S"; sleep 3; done; fin $n-nasa
+ K="$(find Skip)"; tap "${K:-1466 74}"; sleep 3
+ open "$U/wide.html?a" 25; K="$(find 'Not now')"; [ -n "$K" ] && tap "$K"; sleep 3
+ for u in $U/wide.html?b https://www.bbc.co.uk/ https://github.com/Flumpster/KlickDock https://en.wikipedia.org/wiki/Moon https://www.theverge.com/ "$U/wide.html?busy" https://www.engadget.com/ https://developer.mozilla.org/ https://techcrunch.com/ https://github.com/torvalds/linux https://en.wikipedia.org/wiki/Sun https://www.nasa.gov/news/ https://www.theguardian.com/uk $U/wide.html?c https://github.com/android https://en.wikipedia.org/wiki/Mars https://stackoverflow.com/ https://www.python.org/ https://arstechnica.com/ https://github.com/chromium/chromium https://en.wikipedia.org/wiki/Venus https://www.bbc.co.uk/news https://www.bbc.co.uk/sport $U/wide.html?d https://www.kernel.org/ https://en.wikipedia.org/wiki/Pluto $U/wide.html?e; do open "$u" 2.5; done; sleep 8
+ adb exec-out screencap -p > out/$n-many.png
+ T="1437 135"; S="1494 65"
+ if [ $n = new ]; then
+ rec $n-still 10; for i in 1 2; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-still
+ rec $n-load 18; open "$U/wide.html?load" 2; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-load
+ rec $n-nasa 26; open "https://www.nasa.gov/" 4; for i in 1 2 3; do tap "$T"; sleep 3; tap "$S"; sleep 3; done; fin $n-nasa
+ rec $n-start 18; tap "1478 66"; sleep 3; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-start
+ fi
+ trace $n
  adb shell am force-stop $P; sleep 2
- rec $n-cold 45; adb shell am start -a android.intent.action.VIEW -d "https://www.nasa.gov/" -p $P; sleep 6; for i in 1 2 3 4 5; do tap "$T"; sleep 1.6; tap "$S"; sleep 1.6; done; adb shell input tap 700 40; sleep 2; for i in 1 2 3; do tap "$T"; sleep 1.6; tap "$S"; sleep 1.6; done; fin $n-cold
- adb shell am force-stop $P; sleep 2
- rec $n-coldload 40; adb shell am start -a android.intent.action.VIEW -d "$U/wide.html?load" -p $P; sleep 6; for i in 1 2 3 4 5 6; do tap "$T"; sleep 1.6; tap "$S"; sleep 1.6; done; tap "$T"; fin $n-coldload; tap "$S"; sleep 2
- N="$(find 'New tab')"; echo "$n new=$N" >> out/spots.txt
- rec $n-start 18; tap "$N"; sleep 3; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-start; }
+ rec $n-cold 40; adb shell am start -a android.intent.action.VIEW -d "https://www.nasa.gov/" -p $P; sleep 7; for i in 1 2 3 4 5 6; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-cold; }
+adb root; sleep 4
 adb logcat -c
-adb install -r old.apk; go old
-adb uninstall $P; adb install new.apk; go new
-adb logcat -d > log.txt; grep -nE "FATAL|AndroidRuntime|Uncaught" log.txt | head -40 > out/crash.txt
+adb install -r new.apk; go new
+adb uninstall $P; adb install old.apk; go old
+adb logcat -d > log.txt; grep -nE "FATAL|ANR in|Skipped [0-9]+ frames|Davey" log.txt | cut -c1-220 | head -120 > out/crash.txt
 pkill -f serve.py
 true

@@ -1,3 +1,0 @@
-        TOTAL   316496   211820    23300       66   522152   175578   103486    67548
-           TOTAL PSS:   316496            TOTAL RSS:   522152       TOTAL SWAP PSS:       66
-    Death Recipients:        3             WebViews:       30

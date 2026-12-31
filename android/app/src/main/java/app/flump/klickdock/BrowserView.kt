@@ -1320,7 +1320,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     /** Desktop mode: the page is laid out 1280 wide, the way a desktop browser would. Only the top page of a tab in desktop mode, never the frames inside it. */
     // a page that is briefly too wide while loading would shrink to fit and spring back, so the zoom is held until it has loaded. The hold is for one width of
     // screen, so it is worked out again when the tabs move or the screen turns, or the page would be cut off on the right
-    private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var f=kdab.fit?kdab.fit():0,hold=f>0?',minimum-scale='+f:'';var fix=function(){var h=document.head||document.documentElement;if(!h)return;var want='width=1280'+hold,l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content=want;h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!==want)l[i].content=want};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});var free=function(){if(hold){hold='';fix()}};var again=function(){if(!hold)return;var n=kdab.fit();if(n>0&&Math.abs(n-f)>.002){f=n;hold=',initial-scale='+n+',minimum-scale='+n;fix()}};addEventListener('resize',again);if(window.visualViewport)visualViewport.addEventListener('resize',again);addEventListener('load',function(){setTimeout(free,1500)});setTimeout(function(){free();o.disconnect()},8000)}catch(e){}})();"
+    private val DESK_JS = "(function(){try{if(window.top!==window||!window.kdab||!kdab.desk())return;var f=kdab.fit?kdab.fit():0,hold=f>0?',minimum-scale='+f:'';var fix=function(){var h=document.head||document.documentElement;if(!h)return;var want='width=1280'+hold,l=document.querySelectorAll('meta[name=viewport]');if(!l.length){var m=document.createElement('meta');m.name='viewport';m.content=want;h.appendChild(m)}for(var i=0;i<l.length;i++)if(l[i].content!==want)l[i].content=want};fix();var o=new MutationObserver(fix);o.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});var free=function(){if(hold){hold='';fix()}};var again=function(){if(!hold)return;var n=kdab.fit();if(n>0&&Math.abs(n-f)>.002){f=n;hold=',initial-scale='+n+',minimum-scale='+n;fix()}};window.__kdFit=again;addEventListener('resize',again);if(window.visualViewport)visualViewport.addEventListener('resize',again);addEventListener('load',function(){setTimeout(free,1500)});setTimeout(function(){free();o.disconnect()},8000)}catch(e){}})();"
     // the PC identity says x86_64, so the page must not be told this is an Android processor, or it can take us for a tablet
     private val PC_JS = "(function(){try{if(!window.kdab||!kdab.pc||!kdab.pc())return;Object.defineProperty(Navigator.prototype,'platform',{get:function(){return 'Linux x86_64'},configurable:true,enumerable:true})}catch(e){}})();"
     // notes for Page report: how wide the page looked as it started, and when it said tablet or desktop
@@ -2306,17 +2306,19 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         // the bar only scrolls when a different tab is picked. A title arriving moves tabs about, and following that
         // dragged you back while you were looking at other tabs
-        current?.chip?.let { c ->
-            val holder: View = if (side) rail else strip
-            holder.post {
-                // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
-                if (c !== chipShown && holder.isShown && c.width > 0) {
-                    chipShown = c
-                    if (side) rail.smoothScrollTo(0, rail.rest(inView(c.top, c.bottom, rail.scrollY, rail.height, dp(34), 0)))
-                    else strip.smoothScrollTo(inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(6 + UNDER_END), 0), 0)
-                }
-            }
-        }
+        (if (side) rail else strip).post { if (!chipWaits) bringChip(true) }
+    }
+
+    private var chipWaits = false   // the tabs have moved and are not laid out in their new place yet
+    private fun bringChip(slide: Boolean) {
+        val side = sideMode()
+        val c = current?.chip ?: return
+        val holder: View = if (side) rail else strip
+        // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
+        if (c === chipShown || !holder.isShown || c.width <= 0) return
+        chipShown = c
+        if (side) rail.rest(inView(c.top, c.bottom, rail.scrollY, rail.height, dp(34), 0)).let { if (slide) rail.smoothScrollTo(0, it) else rail.scrollTo(0, it) }
+        else inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(6 + UNDER_END), 0).let { if (slide) strip.smoothScrollTo(it, 0) else strip.scrollTo(it, 0) }
     }
 
     /**
@@ -2602,7 +2604,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         return d
     }
 
-    private val SEEN_WIDE_JS = "window.visualViewport?visualViewport.width*visualViewport.scale:0"
+    private val SEEN_WIDE_JS = "window.__kdFit&&__kdFit(),window.visualViewport?visualViewport.width*visualViewport.scale:0"
 
     /**
      * The start page is the same size with the tabs on top or down the side, so it has nothing to lay out again when they move.
@@ -2632,7 +2634,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
     private var switchPic: OldPage? = null
     private var switchTurn = 0
-    private fun switchDone() { switchTurn++; switchPic?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }; switchPic = null }
+    private var switchWeb: WebView? = null   // the page behind it, still drawn for the old width
+    private fun switchFits() { switchWeb?.let { it.scaleX = 1f; it.scaleY = 1f }; switchWeb = null }
+    private fun switchDone() { switchTurn++; switchFits(); switchPic?.let { it.animate().cancel(); (it.parent as? ViewGroup)?.removeView(it) }; switchPic = null }
 
     /**
      * Tabs on top or down the side. The bars move at once. A page takes a while to be laid out for its new width, longer still while it
@@ -2658,8 +2662,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             post { barsFit() }
             removeCallbacks(freeHeld); postDelayed(freeHeld, 500L)
         }
-        // a start page that keeps its size, and a page that has drawn nothing yet, have nothing to wait for
-        val w = if (t != null && t.painted && t.url.isNotEmpty()) t.web else if (startRoomy()) null else startView?.takeIf { it.visibility == View.VISIBLE }
+        // a start page that keeps its size has nothing to wait for
+        val w = if (t != null && t.url.isNotEmpty()) t.web else if (startRoomy()) null else startView?.takeIf { it.visibility == View.VISIBLE }
         val at = IntArray(2); content.getLocationInWindow(at)
         val own = IntArray(2); getLocationInWindow(own)
         val high = minOf(content.height, own[1] + height - at[1])
@@ -2675,10 +2679,17 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 switchPic = v
                 content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 swap()
+                // beside the tabs more of the page is seen than the picture holds, so the page is drawn at the same size until it is ready
+                switchWeb = w
+                beforeDraw {
+                    val k = content.width / pic.width.toFloat()
+                    if (switchWeb === w && k < 1f) { w.pivotX = 0f; w.pivotY = 0f; w.scaleX = k; w.scaleY = k }
+                }
                 var going = false
                 fun melt() {
                     if (going || switchPic !== v) return
                     going = true
+                    switchFits()
                     v.animate().alpha(0f).setDuration(100).withEndAction { if (switchPic === v) switchDone() }.start()
                 }
                 // the old width goes on being drawn until the page has been laid out again, so the page is asked when it has the new one
@@ -2688,13 +2699,26 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         val wide = r?.toFloatOrNull() ?: 0f
                         if (going || switchPic !== v) return@evaluateJavascript
                         if (kotlin.math.abs(wide - w.width / resources.displayMetrics.density) > 2f) { v.postDelayed({ ready() }, 16); return@evaluateJavascript }
-                        w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { v.postDelayed({ melt() }, 32) } })
+                        w.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { if (switchPic === v) { switchFits(); v.postDelayed({ melt() }, 32) } } })
                     }
                 }
                 v.postDelayed({ ready() }, 32)
-                v.postDelayed({ melt() }, 2500)   // never left up, even if the page doesn't answer
+                v.postDelayed({ melt() }, if (t?.painted == true) 2500 else 700)   // never left up, even if the page doesn't answer
             }, android.os.Handler(android.os.Looper.getMainLooper()))
         } catch (e: Throwable) { switchDone(); swap() }
+    }
+
+    /** Runs once, when the new layout is in place and before it is drawn. */
+    private fun beforeDraw(run: () -> Unit) {
+        viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (isLayoutRequested) return true
+                viewTreeObserver.removeOnPreDrawListener(this)
+                run()
+                return true
+            }
+        })
+        invalidate()
     }
 
     /** Gives the pages out of sight their new width, one after another, once the one on screen has had its turn. */
@@ -2711,7 +2735,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Puts the tabs and the buttons where the chosen layout wants them: along the top, or in a slim list down the side. */
     private fun applyTabLayout() {
         val side = sideMode()
-        chipShown = null   // a new layout starts with the current tab in view
+        chipShown = null; chipWaits = true   // a new layout starts with the current tab in view
         syncNavBar()
         (row.parent as? ViewGroup)?.removeView(row)
         listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, addBtn).forEach { (it.parent as? ViewGroup)?.removeView(it) }
@@ -2779,6 +2803,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             sizeChip(t, side)
         }
         applyColors()
+        beforeDraw { chipWaits = false; bringChip(false) }
         startFit()
         post { barsFitSoon(60L) }   // one bar on the side, two on top, so they have a different way to go
     }

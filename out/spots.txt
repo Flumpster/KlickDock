@@ -1,4 +1,0 @@
-old top=1437 135 side=1494 65
-old new=
-new top=1437 135 side=1494 65
-new new=
