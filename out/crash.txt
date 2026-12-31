@@ -1,0 +1,40 @@
+3176:12-31 01:25:09.882  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught TypeError: Cannot read properties of null (reading 'style')", source: https://appassets.androidplatform.net/app/index.html (1)
+3178:12-31 01:25:09.882  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught TypeError: Cannot read properties of null (reading 'style')", source: https://appassets.androidplatform.net/app/index.html (1)
+4881:12-31 01:25:11.969  2580  2580 I chromium: [INFO:CONSOLE:655] "Uncaught TypeError: Cannot read properties of undefined (reading 'querySelector')", source: https://appassets.androidplatform.net/app/js/01-core.js (655)
+9560:12-31 01:25:19.326   648  1328 W BinderNative: Uncaught exception from death notification
+68976:12-31 01:26:13.642  2580  2580 I chromium: [INFO:CONSOLE:1057] "Uncaught TypeError: Cannot read properties of null (reading 'addEventListener')", source: https://www.engadget.com/ (1057)
+69428:12-31 01:26:15.913  2580  2580 I chromium: [INFO:CONSOLE:1985] "Uncaught TypeError: Cannot read properties of undefined (reading 'setLocaleData')", source: wp-i18n-js-after (1985)
+69429:12-31 01:26:15.919  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught ReferenceError: jQuery is not defined", source: https://www.nasa.gov/wp-content/plugins/gravity-forms-config/assets/js/gravity-config-display.min.js?m=46bba67901a1g (1)
+69430:12-31 01:26:15.919  2580  2580 I chromium: [INFO:CONSOLE:2012] "Uncaught ReferenceError: jQuery is not defined", source: jquery-ui-core-js-before (2012)
+69780:12-31 01:26:18.214   648  2129 W BinderNative: Uncaught exception from death notification
+69802:12-31 01:26:18.222   648  1217 W BinderNative: Uncaught exception from death notification
+70843:12-31 01:26:26.643  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+70844:12-31 01:26:26.643  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+70845:12-31 01:26:26.643  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+70846:12-31 01:26:26.650  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+70935:12-31 01:26:28.286  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+70988:12-31 01:26:29.394  2580  2580 I chromium: [INFO:CONSOLE:11] "Uncaught (in promise) Error: Failed to import script https://ads.adthrive.com/builds/core/fdf33f0/vendor/prebid/prebid.min.js", source: https://ads.adthrive.com/sites/69cbed962b3eb869315ab4fb/ads.min.js?referrer=https%3A%2F%2Fwww.engadget.com%2F&cb=61 (11)
+70989:12-31 01:26:29.395  2580  2580 I chromium: [INFO:CONSOLE:11] "Uncaught (in promise) Error: Failed to import script https://ads.adthrive.com/builds/core/fdf33f0/js/adthrive.min.js?deployment=2026-12-30-01:ce-92:fdf33f0:4&bucket=flex-34&deliveryFeatures=additiveRaptiveFloors,adl-interstitial,altsdm,altv2,cfbd,consentManagerCMP,cv2,denyList,dlc,es2021,euUsCmp,hb_crid,identityLoad,internalScriptLogError,ld,marmaladeV2,nfr,nvc,pbis,pdir,rahsc,raptiveFloors,raptiveManualCookieSync,recencyFrequency,reissuingSticky,removeAdHost,rpbsecs,rrassf,sbp,stickyBucketsLocalStorage,stickyV2,switzerlandGdpr,trafficShaping,usdk,prebidLoad,gptLoad,ttdSync&siteid=69cbed962b3eb869315ab4fb", source: https://ads.adthrive.com/sites/69cbed962b3eb869315ab4fb/ads.min.js?referrer=https%3A%2F%2Fwww.engadget.com%2F&cb=61 (11)
+72312:12-31 01:26:50.133  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught ReferenceError: Sailthru is not defined", source: https://www.theverge.com/ (1)
+72327:12-31 01:26:50.387  2580  2580 I chromium: [INFO:CONSOLE:153] "Uncaught ReferenceError: kdk0f0r17f2tg", source: https://techcrunch.com/ (153)
+72537:12-31 01:26:56.625  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught Error: called without required arguments", source: https://static-cdn.spot.im/production/social/tags/social-v1.7.4/social/social-bundle.js (1)
+73872:12-31 01:27:08.219  6333  6333 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+73873:12-31 01:27:08.267  6333  6333 I AndroidRuntime: Using default boot image
+73874:12-31 01:27:08.267  6333  6333 I AndroidRuntime: Leaving lock profiling enabled
+73903:12-31 01:27:08.855  6333  6333 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+74112:12-31 01:27:10.233  6333  6333 D AndroidRuntime: Shutting down VM
+74186:12-31 01:27:10.798  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+74204:12-31 01:27:10.881  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+74224:12-31 01:27:10.970  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+74327:12-31 01:27:13.481  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+74401:12-31 01:27:13.854  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+74402:12-31 01:27:13.854  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+74472:12-31 01:27:14.462  6447  6447 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+74473:12-31 01:27:14.469  6447  6447 I AndroidRuntime: Using default boot image
+74474:12-31 01:27:14.469  6447  6447 I AndroidRuntime: Leaving lock profiling enabled
+74505:12-31 01:27:14.735  6447  6447 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+74652:12-31 01:27:15.490  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+74705:12-31 01:27:15.996  6447  6447 D AndroidRuntime: Shutting down VM
+74928:12-31 01:27:18.287  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught (in promise) TypeError: Failed to fetch", source: https://www.theguardian.com/uk (1)
+81577:12-31 01:28:31.848  2580  2580 I chromium: [INFO:CONSOLE:1958] "Uncaught TypeError: Cannot read properties of undefined (reading 'setLocaleData')", source: wp-i18n-js-after (1958)
+81595:12-31 01:28:32.052  2580  2580 I chromium: [INFO:CONSOLE:1] "Uncaught ReferenceError: jQuery is not defined", source: https://www.nasa.gov/wp-content/plugins/gravity-forms-config/assets/js/gravity-config-display.min.js?m=46bba67901a1g (1)
