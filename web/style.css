@@ -322,6 +322,21 @@ textarea.field { min-height: 84px; resize: vertical; }
 html[data-theme="light"] .ckd-moved.has svg { color: #0b7fa8; }
 .ckd-t.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .ckd-say { margin: 12px 0 0; }
+/* Google Drive sync: the same top as Check links, then what the last changes were and the few things to do with it */
+.gds-t { display: grid; justify-items: center; gap: 2px; padding: 12px 6px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface2); color: var(--muted); font-size: 13px; font-weight: 600; min-width: 0; }
+.gds-t b { font-size: 22px; line-height: 28px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.gds-bad > i { background: var(--bad); }
+.gds-say { margin: 12px 0 0; }
+.gds-h { display: flex; gap: 12px; margin: 16px 2px 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.gds-h span { margin-left: auto; font-weight: 400; }
+.gds-l { border: 1px solid var(--line); border-radius: 14px; }
+.gds-l div { display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 14px; }
+.gds-l div + div { border-top: 1px solid var(--line); }
+.gds-l svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.gds-l b { font-weight: 600; flex: 1; min-width: 0; }
+.gds-l span { text-align: right; color: var(--muted); }
+.gds-sets { margin-top: 12px; }
+.vpf { padding: 6px 0; }
 .ckd-g { border: 1px solid var(--edge); border-radius: 14px; padding: 2px 14px; margin: 10px 0; }
 .res.ckd-c { width: 100%; text-align: left; }
 .res.ckd-c:last-of-type { border-bottom: 1px solid var(--line); }
@@ -1201,7 +1216,6 @@ body.vaultview .vfab { bottom: 98px; }
 .vtabs.g { display: flex; gap: 8px; padding: 4px 0 8px; }
 .vtab { flex: none; height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid var(--edge); background: var(--surface); font-size: 14px; font-weight: 600; }
 .vtab.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.vfold { display: flex; align-items: center; gap: 4px; padding: 2px 0; } .vfold span { flex: 1; font-weight: 600; }
 input[type="range"] { width: 100%; accent-color: var(--accent); touch-action: pan-y; }
 
 /* vault settings fields, Bitwarden style: small label over the value, hint under a line */

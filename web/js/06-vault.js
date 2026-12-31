@@ -109,7 +109,7 @@ async function vaultCreate(pw){
   const mk = await vMaster(pw, salt, V_ITER);
   VAULT.raw = raw; VAULT.key = await vImport(raw);
   VAULT.data = { folders: [], items: [] };
-  const env = { v: 1, kdf: "PBKDF2-SHA256", iter: V_ITER, salt: b64(salt), wrap: await vEnc(mk, raw), quick: null, empty: true, data: await vEnc(VAULT.key, JSON.stringify(VAULT.data)) };
+  const env = { v: 1, vid: uid() + uid(), kdf: "PBKDF2-SHA256", iter: V_ITER, salt: b64(salt), wrap: await vEnc(mk, raw), quick: null, empty: true, data: await vEnc(VAULT.key, JSON.stringify(VAULT.data)) };
   VAULT.open = true; vaultWrite(env); vaultPush();
 }
 function vDropOld(items){
@@ -326,6 +326,7 @@ document.addEventListener("click", e => {
 
 function vaultDelete(){
   if (window.syncVaultGone) syncVaultGone();
+  if (window.syncSoon) syncSoon(2000);
   VAULT.open = false; VAULT.key = null; VAULT.raw = null; VAULT.data = null; VAULT.env = null;
   nat("vaultQuickClear"); nat("vaultClear"); nat("vaultMirror", "");
   try { localStorage.removeItem(VKEY); } catch (e) {}
@@ -344,6 +345,8 @@ function vItem(type){
 function vHost(u){
   try { u = String(u || "").trim(); if (!u) return ""; if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u; return new URL(u).hostname.replace(/^www\./, "").toLowerCase(); } catch (e) { return ""; }
 }
+// the address to open, or nothing for one that isn't a web page, such as an Android app's
+const vWeb = u => { u = String(u || "").trim(); return !u ? "" : /^https?:/i.test(u) ? u : /^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? "" : "https://" + u.replace(/^\/+/, ""); };
 function vHostMatch(page, item){
   const p = vHost(page); if (!p) return false;
   return ((item.login && item.login.uris) || []).some(u => { const h = vHost(u); return h && (p === h || p.endsWith("." + h)); });
@@ -353,9 +356,21 @@ function vShown(i){
   if (i.type !== 1 || !i.login) return i.name;
   const hs = (i.login.uris || []).map(vHost).filter(Boolean), n = String(i.name || "").toLowerCase().replace(/^www\./, "");
   if (n && !hs.includes(n)) return i.name;
-  let best = null, score = Infinity;
-  db.links.forEach(l => { if (isPrivLink(l) || !l.title) return; const x = vHost(l.url); if (!hs.some(h => x === h || x.endsWith("." + h))) return; const s = l.url.length + (hs.includes(x) ? 0 : 10000); if (s < score) { best = l; score = s; } });
-  return best ? best.title : i.name;
+  return vNameFor(hs) || i.name;
+}
+// The best saved link for each site, looked up once for a whole list. Going through every link for every login froze a long list for seconds.
+let vNames = null;
+function vNameFor(hs){
+  if (!vNames) {
+    vNames = new Map(); setTimeout(() => { vNames = null; });
+    const put = (k, sc, t) => { const e = vNames.get(k); if (!e || sc < e.sc) vNames.set(k, { sc, t }); };
+    db.links.forEach(l => {
+      if (isPrivLink(l) || !l.title) return;
+      const p = vHost(l.url).split(".");
+      p.forEach((x, n) => { const k = p.slice(n).join("."); if (k) put(k, l.url.length + (n ? 10000 : 0), l.title); });
+    });
+  }
+  return hs.map(h => vNames.get(h)).filter(Boolean).sort((a, b) => a.sc - b.sc).map(x => x.t)[0] || "";
 }
 // under the name: who signs in, and the address when the bookmark's name has taken its place
 const vUnder = i => [vSub(i), vShown(i) !== i.name && i.login.uris.length ? vHost(i.login.uris[0]) : ""].filter(Boolean).join(" · ");
@@ -370,12 +385,13 @@ function vaultPush(){
 window.vaultIsOpen = () => VAULT.open;
 // The autofill and screen capture choices the app side needs (no passwords in here).
 function vaultOpts(){ const s = db.settings; nat("vaultOpts", JSON.stringify({ totp: s.vaultTotp !== false, ask: s.vaultAsk !== false, match: s.vaultMatch || "base", block: s.vaultBlock || [], cap: s.vaultCap !== false })); }
-// "Sync" has no server here. It writes the safety copy again (still locked) and notes the time.
+// With Google Drive sync on this is a real sync. Without it, the safety copy (still locked) is written again and the time noted.
 function vaultSync(){
   if (!VAULT.env) return;
+  if (syOn()) { syncNow(true).then(() => { const st = syState(); toast(st.err || "Synced"); if (VAULT.page === "set") vaultDraw(); }); return; }
   vaultWrite(VAULT.env); db.settings.vaultSynced = now(); persist();
-  const t = document.querySelector("#vsSyncT"); if (t) t.textContent = "Last sync: " + new Date(db.settings.vaultSynced).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  toast("Backup copy saved");
+  if (VAULT.page === "set") vaultDraw();
+  toast("Safety copy saved");
 }
 // Pull down at the top of the vault pages to sync.
 (function(){ let y0 = null, x0 = 0; const box = () => document.querySelector("#content .vmain") || document.querySelector("#content");
@@ -435,27 +451,31 @@ function vaultFromBw(j){
   (j.items || []).forEach(b => {
     if (!b || b.deletedDate) return;
     const type = [1, 2, 3, 4].includes(b.type) ? b.type : 2;
+    // an SSH key has no page of its own here, so it comes in as a note with the keys in hidden fields
+    if (b.sshKey) b = Object.assign({}, b, { fields: (b.fields || []).concat([["Private key", b.sshKey.privateKey, 1], ["Public key", b.sshKey.publicKey, 0], ["Fingerprint", b.sshKey.keyFingerprint, 0]].filter(x => x[1]).map(x => ({ name: x[0], value: x[1], type: x[2] }))) });
     const it = vItem(type);
     it.name = String(b.name || ""); it.notes = String(b.notes || ""); it.fav = !!b.favorite; it.folder = fmap[b.folderId] || "";
     const t1 = Date.parse(b.creationDate), t2 = Date.parse(b.revisionDate);
     if (t1) it.created = t1; if (t2) it.updated = t2;
     if (Array.isArray(b.fields) && b.fields.length) it.fields = b.fields.map(f => ({ name: String(f.name || ""), value: String(f.value == null ? "" : f.value), type: f.type | 0 }));
     if (type === 1 && b.login) it.login = { username: String(b.login.username || ""), password: String(b.login.password || ""), totp: String(b.login.totp || ""), uris: (b.login.uris || []).map(u => String(u && u.uri || "")).filter(Boolean) };
-    if (type === 3 && b.card) it.card = { holder: String(b.card.cardholderName || ""), brand: String(b.card.brand || ""), number: String(b.card.number || ""), month: String(b.card.expMonth || ""), year: String(b.card.expYear || ""), code: String(b.card.code || "") };
+    if (type === 3 && b.card) it.card = { holder: String(b.card.cardholderName || ""), brand: String(b.card.brand || ""), number: String(b.card.number || ""), month: vMonth(b.card.expMonth), year: String(b.card.expYear || ""), code: String(b.card.code || "") };
     if (type === 4) it.identity = b.identity || {};
     if (b.reprompt) it.reprompt = 1;
     out.items.push(it);
   });
   return out;
 }
-function csvParse(t){
+const vMonth = m => { const n = parseInt(m, 10); return n >= 1 && n <= 12 ? String(n) : ""; };
+function csvParse(t, sep){
+  sep = sep || ",";
   const rows = []; let row = [], f = "", q = false;
   t = t.replace(/^\uFEFF/, "");
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
     if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
     else if (c === '"') q = true;
-    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === sep) { row.push(f); f = ""; }
     else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); f = ""; if (row.length > 1 || row[0] !== "") rows.push(row); row = []; }
     else f += c;
   }
@@ -464,19 +484,22 @@ function csvParse(t){
 }
 // Bitwarden CSV, and the CSV that Chrome, Edge, Firefox and most other managers export (name, url, username, password).
 function vaultFromCsv(text){
-  const rows = csvParse(text); if (rows.length < 2) return null;
+  // some programs put semicolons or tabs between the columns
+  const line = String(text).split(/\r?\n/, 1)[0], many = x => line.split(x).length;
+  const rows = csvParse(text, [",", ";", "\t"].sort((a, b) => many(b) - many(a))[0]); if (rows.length < 2) return null;
   const head = rows[0].map(h => h.trim().toLowerCase());
   const col = (...n) => { for (const x of n) { const i = head.indexOf(x); if (i >= 0) return i; } return -1; };
-  const cName = col("name", "title"), cUrl = col("login_uri", "url", "website", "web site", "login url"), cUser = col("login_username", "username", "login", "user name", "login name"), cPass = col("login_password", "password"), cNote = col("notes", "note", "extra", "comments"), cTotp = col("login_totp", "totp", "otpauth"), cFolder = col("folder", "grouping"), cFav = col("favorite"), cType = col("type");
+  const cName = col("name", "title"), cUrl = col("login_uri", "url", "website", "web site", "login url"), cUser = col("login_username", "username", "login", "user name", "login name"), cMail = col("email", "e-mail"), cPass = col("login_password", "password", "pwd"), cNote = col("notes", "note", "extra", "comments"), cTotp = col("login_totp", "totp", "otpauth", "otpurl", "otp"), cFolder = col("folder", "grouping", "group", "category", "vault"), cFav = col("favorite", "fav", "favourite"), cType = col("type");
   if (cPass < 0 && cName < 0) return null;
   const out = { folders: [], items: [] }, fm = {};
   rows.slice(1).forEach(r => {
     const g = i => i >= 0 && r[i] != null ? r[i].trim() : "";
-    const type = g(cType).toLowerCase() === "note" || g(cType).toLowerCase() === "securenote" ? 2 : 1;
+    let url = g(cUrl);
+    const type = /^(secure ?)?note$/i.test(g(cType)) || url === "http://sn" ? 2 : 1;   // LastPass marks its notes with that address
+    if (type === 2) url = "";
     const it = vItem(type);
-    const url = g(cUrl);
     it.name = g(cName) || vHost(url) || "(no name)"; it.notes = cNote >= 0 && r[cNote] ? r[cNote] : ""; it.fav = g(cFav) === "1" || g(cFav).toLowerCase() === "true";
-    if (type === 1) it.login = { username: g(cUser), password: cPass >= 0 && r[cPass] != null ? r[cPass] : "", totp: g(cTotp), uris: url ? url.split(/[\s]+/).filter(Boolean) : [] };
+    if (type === 1) it.login = { username: g(cUser) || g(cMail), password: cPass >= 0 && r[cPass] != null ? r[cPass] : "", totp: g(cTotp), uris: url ? url.split(/\s+|,(?=[a-z][a-z0-9+.-]*:)/i).filter(Boolean) : [] };
     const fn = g(cFolder);
     if (fn) { if (!fm[fn]) { fm[fn] = uid(); out.folders.push({ id: fm[fn], name: fn }); } it.folder = fm[fn]; }
     if (type === 2 || it.name || (it.login && (it.login.username || it.login.password))) out.items.push(it);
@@ -527,7 +550,8 @@ async function vaultImportText(text, askPw){
     else if (Array.isArray(j.items)) parsed = vaultFromBw(j);
     else throw new Error("That doesn’t look like a Bitwarden export.");
   } else parsed = vaultFromCsv(text);
-  if (!parsed) throw new Error("I couldn’t find any logins in that file.");
+  if (!parsed || !parsed.items.length) throw new Error("There are no logins in that file.");
+  if (!VAULT.open) throw new Error("Your passwords locked while the file was being read. Open them and import it again.");
   const D = VAULT.data, fid = {};
   D.folders.forEach(f => { fid[f.name.toLowerCase()] = f.id; });
   const remap = {};
@@ -645,14 +669,15 @@ function askPhoneLock(){
   const env = vaultEnvRead();
   if (NATIVE && !VAULT.open && env && env.quick) vaultUnlockQuick().then(ok => { if (ok) render(); });
 }
-function vaultDraw(){ if (view.t === "vault") renderMain(); renderSide(); }
+function vaultDraw(){ if (view.t === "vault") renderMain(); renderSide(); vCheckDraw(); }
 function pwMeter(inp, out, o){
   const f = () => { const v = inp.value; if (!v) { out.innerHTML = ""; return; } const b = entropyBits(v, o), s = strengthOf(b); out.innerHTML = '' + meterBar(s[0]) + '<span class="' + s[1] + '">' + s[0] + '</span>'; };
   inp.addEventListener("input", f); f();
 }
 const vBig = ic => ic.replace("<svg", '<svg class="big"');
 // room under the last row for the round "+" button, only when the page really scrolls
-function vPad(){ const vm = document.querySelector("#content .vmain"); if (!vm) return; vm.classList.remove("vpad"); if (vm.parentElement.querySelector(".vfab") && vm.scrollHeight > vm.clientHeight + 1) vm.classList.add("vpad"); }
+function vPad(){ const vm = document.querySelector("#content .vmain"); if (!vm) return; vm.classList.remove("vpad"); const fab = vm.parentElement.querySelector(".vfab"), last = vm.lastElementChild;
+  if (fab && (vm.scrollHeight > vm.clientHeight + 1 || (last && last.getBoundingClientRect().bottom + vm.scrollTop > fab.getBoundingClientRect().top))) vm.classList.add("vpad"); }
 window.addEventListener("resize", () => { if (view.t === "vault") vPad(); });
 function renderVaultMain(){
   const c = $("content"), vm0 = c.querySelector(".vmain"), top = vm0 ? vm0.scrollTop : c.scrollTop, st = VAULT.open ? "open" : vaultExists() ? "locked" : "none", pk = st + VAULT.page + VAULT.sub + VAULT.tab;
@@ -769,7 +794,7 @@ function lockedHtml(){
   const env = vaultEnvRead();
   return '<div class="empty vform"><div class="vushield">' + vShield("lock") + '</div><h2>Welcome back</h2><p>Your vault is locked. Type your KlickDock password to open it.</p><div class="vucard">' +
     '<div class="vuf"><label for="vuPw">KlickDock password</label><input class="vuin" id="vuPw" type="password" autocomplete="off" data-lpignore="true" data-1p-ignore="true" autocapitalize="off" spellcheck="false"><button type="button" class="vueye" aria-label="Show password">' + VIC.eye + '</button></div><span class="err" id="vuE" hidden></span>' +
-    '<div class="acts"><button class="btn pri" id="vuGo">Unlock</button>' + (env && env.quick && NATIVE ? '<button class="btn" id="vuQ">' + VIC.finger + '<span>Fingerprint, face or PIN</span></button>' : "") + '</div><button type="button" class="vuforgot" id="vuForgot">Forgot KlickDock password?</button></div><p class="vufoot">' + IC.lock + 'Stored only on this device</p></div>';
+    '<div class="acts"><button class="btn pri" id="vuGo">Unlock</button>' + (env && env.quick && NATIVE ? '<button class="btn" id="vuQ">' + VIC.finger + '<span>Fingerprint, face or PIN</span></button>' : "") + '</div><button type="button" class="vuforgot" id="vuForgot">Forgot KlickDock password?</button></div><p class="vufoot">' + IC.lock + (syOn() ? 'Locked on this device and in Google Drive' : 'Stored only on this device') + '</p></div>';
 }
 function bindLocked(c){
   vEyes(c);
@@ -798,7 +823,10 @@ function vfilter(tab){
     if (tab === "nf" && i.folder) return false;
     if (tab.startsWith("f:") && i.folder !== tab.slice(2)) return false;
     if (!q) return true;
-    const hay = [i.name, vShown(i), i.login && i.login.username, i.login && i.login.uris.join(" "), i.notes].join(" "); return fold(hay).includes(q);
+    const hay = [i.name, vShown(i), i.login && i.login.username, i.login && i.login.uris.join(" "), i.notes,
+      i.card && [i.card.holder, i.card.brand, String(i.card.number || "").slice(-4)].join(" "),
+      i.identity && V_IDENT.filter(x => !["ssn", "passportNumber", "licenseNumber"].includes(x[0])).map(x => i.identity[x[0]] || "").join(" "),
+      (i.fields || []).map(f => f.name + " " + (f.type === 0 ? f.value : "")).join(" "), vFolderName(i)].join(" "); return fold(hay).includes(q);
   }).sort((a, b) => (b.fav - a.fav) || vShown(a).localeCompare(vShown(b), undefined, { sensitivity: "base" }));
 }
 const vSub = i => i.type === 1 ? i.login.username : i.type === 3 ? (i.card.brand || "Card") + (i.card.number ? " •••• " + i.card.number.slice(-4) : "") : V_TYPES[i.type];
@@ -830,6 +858,11 @@ function homeHtml(){
   const fav = n(i => i.fav);
   h += vSecH("Types") + '<div class="vgrp">' + (fav ? row(VIC.star, "Favourites", fav, "fav") : "") + row(IC.globe, "Login", n(i => i.type === 1), "t1") + row(VIC.card, "Card", n(i => i.type === 3), "t3") + row(VIC.person, "Identity", n(i => i.type === 4), "t4") + row(VIC.noteIc, "Secure note", n(i => i.type === 2), "t2") + '</div>';
   h += vSecH("My folders") + '<div class="vgrp">' + D.folders.map(f => row(IC.folder, f.name, n(i => i.folder === f.id), "f:" + f.id)).join("") + row(IC.folder, "No folder", n(i => !i.folder), "nf") + '</div>';
+  if (vLogins().some(i => i.login.password)) {
+    const bad = vRisks();
+    const sum = [bad.reused.length ? bad.reused.length + " reused" : "", bad.weak.length ? bad.weak.length + " weak" : ""].filter(Boolean).join(", ");
+    h += vSecH("Security") + '<div class="vgrp"><button class="vrow" data-v="check">' + IC.shield + '<span class="lb">Password check</span><span class="ct">' + sum + '</span></button></div>';
+  }
   return h;
 }
 function catHtml(){
@@ -854,13 +887,13 @@ function setHtml(){
 function vPageHtml(){
   const q = (typeof query === "string" ? query : "").trim();
   let pg = VAULT.page || "home";
-  if (q && (pg === "home" || pg === "cat")) pg = "cat";
+  if (q) pg = "cat";   // a search shows its results whichever page it was typed on
   const body = pg === "gen" ? genPageHtml() : pg === "set" ? setHtml() : pg === "cat" ? catHtml() : homeHtml();
   const fab = (pg === "home" && VAULT.data.items.length) || pg === "cat" ? '<button class="vfab" data-v="add" aria-label="New item" title="New item">' + IC.plus + '</button>' : "";
   return '<div class="vpage"><div class="vmain">' + body + '</div>' + fab + vNav(pg === "cat" ? "home" : pg) + '</div>';
 }
 function vBindPage(c){
-  const pg = VAULT.page || "home";
+  const pg = (typeof query === "string" && query.trim()) ? "cat" : VAULT.page || "home";
   if (pg === "gen") {
     const o = Object.assign({}, GEN_DEFAULT, db.settings.gen || {});
     let cur = "";
@@ -877,13 +910,25 @@ function vItemMenu(it, btn){
   const m = menuSheet(vShown(it) || "Item", [
     it.type === 1 && L.username ? { icon: IC.copy, label: "Copy username", fn: () => vCopy(L.username, "Username") } : null,
     it.type === 1 && L.password ? { icon: VIC.key, label: "Copy password", fn: () => vCopy(L.password, "Password") } : null,
-    it.type === 1 && L.uris[0] ? { icon: IC.ext, label: "Open website", fn: () => openInternal(/^https?:/i.test(L.uris[0]) ? L.uris[0] : "https://" + L.uris[0].replace(/^\/+/, ""), it.name) } : null,
+    it.type === 1 && L.uris[0] && vWeb(L.uris[0]) ? { icon: IC.ext, label: "Open website", fn: () => openInternal(vWeb(L.uris[0]), it.name) } : null,
     "-",
     { icon: IC.edit, label: "Edit", fn: () => { vCloseItem(it); itemEdit(it, false); } },
     { icon: VIC.star, label: it.fav ? "Remove from favourites" : "Add to favourites", fn: () => { it.fav = !it.fav; vaultSave(); vaultDraw(); } },
-    { icon: IC.trash, label: "Delete", danger: true, fn: async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; if (!VAULT.open) return; VAULT.data.items = VAULT.data.items.filter(x => x !== it); vCloseItem(it); await vaultSave(); vaultDraw(); toast("Deleted"); } }
+    { icon: IC.trash, label: "Delete", danger: true, fn: async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; await vaultRemove(it); } }
   ], "", null, btn);
   m.vault = true;
+}
+async function vaultRemove(it){
+  if (!VAULT.open) return;
+  const at = VAULT.data.items.findIndex(x => x.id === it.id); if (at < 0) return;
+  const gone = VAULT.data.items.splice(at, 1)[0];
+  vCloseItem(gone); await vaultSave(); vaultDraw();
+  toast("Deleted", { action: "Undo", fn: async () => {
+    if (!VAULT.open) return toast("Open your passwords first");
+    if (VAULT.data.items.some(x => x.id === gone.id)) return;
+    gone.updated = now(); if (!VAULT.data.folders.some(f => f.id === gone.folder)) gone.folder = "";
+    VAULT.data.items.splice(at, 0, gone); await vaultSave(); vaultDraw(); toast("It’s back");
+  } });
 }
 function vNewItem(t){ const i = vItem(t); if (VAULT.page === "cat" && VAULT.tab.startsWith("f:")) i.folder = VAULT.tab.slice(2); return i; }
 async function vaultClick(e){
@@ -892,10 +937,11 @@ async function vaultClick(e){
   e.stopPropagation();
   const act = b.dataset.v, id = b.dataset.vid, it = id && VAULT.data && VAULT.data.items.find(x => x.id === id);
   if (act === "lock") { vaultLock(); toast("Vault locked"); return; }
-  if (act === "nav") { VAULT.page = b.dataset.p; VAULT.sub = ""; return vaultDraw(); }
+  if (act === "nav") { if (query) { query = ""; $("q").value = ""; document.querySelectorAll("#qClear").forEach(x => { x.hidden = true; }); } VAULT.page = b.dataset.p; VAULT.sub = ""; return vaultDraw(); }
   if (act === "cat") { VAULT.page = "cat"; VAULT.tab = b.dataset.t; return vaultDraw(); }
   if (act === "back") { if (VAULT.page === "set" && VAULT.sub) VAULT.sub = ""; else VAULT.page = "home"; return vaultDraw(); }
   if (act === "sub") { VAULT.sub = b.dataset.s; return vaultDraw(); }
+  if (act === "check") return vCheckDialog();
   if (act === "imp") { VAULT.page = "set"; VAULT.sub = "vault"; return vaultDraw(); }
   if (act === "add") return menuSheet("New item", [{ icon: VIC.key, label: "Login", fn: () => itemEdit(vNewItem(1), true) }, { icon: VIC.card, label: "Card", fn: () => itemEdit(vNewItem(3), true) }, { icon: VIC.person, label: "Identity", fn: () => itemEdit(vNewItem(4), true) }, { icon: VIC.noteIc, label: "Secure note", fn: () => itemEdit(vNewItem(2), true) }]);
   if (act === "menu" && it) { if (it.reprompt && !(await vReprompt())) return; return vItemMenu(it, b); }
@@ -923,7 +969,7 @@ function itemView(it){
     body.push(grp([row("Username", L.username), row("Password", L.password, { secret: true, mono: true, extra: st ? '<span class="vvs ' + st[1] + '">' + st[0] + '</span>' : "" })], "Login credentials"));
     if (L.totp) body.push('<div class="vgrp"><div class="vvr"><div class="vvt"><span class="vvl">Verification code (TOTP)</span><span class="vvv mono" id="vTotp">······</span></div><div class="vvb"><span class="vsec" id="vTotpS"></span><button type="button" class="vefb" data-do="copyTotp" aria-label="Copy code">' + IC.copy + '</button></div></div></div>');
     if (L.password) body.push('<div class="vgrp"><button type="button" class="vrow vplain" data-do="pwned"><span class="lb" id="vPwnedT">Check if this password is exposed</span></button></div>');
-    if (L.uris.length) body.push(grp(L.uris.map(u => row("Website", u, { go: /^https?:/i.test(u) ? u : "https://" + u.replace(/^\/+/, "") })), "Autofill options"));
+    if (L.uris.length) body.push(grp(L.uris.map(u => row("Website", u, { go: vWeb(u) })), "Autofill options"));
   }
   if (T === 3) body.push(grp([row("Cardholder name", C.holder), row("Number", C.number, { secret: true, mono: true }), row("Brand", C.brand || V_BRANDS[vBrandKey(C)] || ""), row("Expiration", (C.month ? (+C.month < 10 ? "0" : "") + (+C.month || C.month) : "") + (C.month && C.year ? "/" : "") + (C.year || "")), row("Security code", C.code, { secret: true, mono: true })], "Card details"));
   if (T === 4) {
@@ -972,7 +1018,7 @@ async function vReprompt(){
   return !!v;
 }
 function itemEdit(it, isNew){
-  const D = VAULT.data, L = it.login, C = it.card, T = it.type, I = it.identity = it.identity || {};
+  const D = VAULT.data, L = it.login, C = it.card, T = it.type, I = it.identity || {};
   const btn = (id, ic, label) => '<button type="button" class="vefb" id="' + id + '" aria-label="' + label + '">' + ic + '</button>';
   const f = (id, label, val, o) => { o = o || {}; return '<div class="vef"><input class="vefin ' + (o.cls || "") + '" id="' + id + '" placeholder=" " value="' + esc(val || "") + '"' + (o.secret ? ' type="password"' : "") + ' autocomplete="off" autocapitalize="' + (o.cap || "off") + '" spellcheck="false"' + (o.attrs ? " " + o.attrs : "") + '><label for="' + id + '">' + label + '</label><span class="vefbs">' + (o.btns || "") + '</span></div>'; };
   const sl = (id, label, val, opts) => '<div class="vef"><select class="vefin" id="' + id + '">' + opts.map(o => '<option value="' + esc(o[0]) + '"' + (String(val || "") === String(o[0]) ? " selected" : "") + '>' + esc(o[1]) + '</option>').join("") + '</select><label class="on" for="' + id + '">' + label + '</label><span class="vefc">' + VIC.chev + '</span></div>';
@@ -989,11 +1035,11 @@ function itemEdit(it, isNew){
   if (T === 3) {
     h += head("Card details") + '<div class="vgrp">' + f("ieHold", "Cardholder name", C.holder, { cap: "words" }) + secret("ieNum", "Number", C.number, "") +
       sl("ieBrand", "Brand", C.brand, [["", "Select"], ["Visa", "Visa"], ["Mastercard", "Mastercard"], ["American Express", "American Express"], ["Discover", "Discover"], ["Diners Club", "Diners Club"], ["JCB", "JCB"], ["Maestro", "Maestro"], ["UnionPay", "UnionPay"], ["Other", "Other"]].concat(C.brand && !["Visa", "Mastercard", "American Express", "Discover", "Diners Club", "JCB", "Maestro", "UnionPay", "Other"].includes(C.brand) ? [[C.brand, C.brand]] : [])) +
-      sl("ieMon", "Expiration month", C.month, [["", "Select"]].concat(V_MONTHS.map((m, k) => [String(k + 1), (k + 1 < 10 ? "0" : "") + (k + 1) + " - " + m]))) +
+      sl("ieMon", "Expiration month", vMonth(C.month), [["", "Select"]].concat(V_MONTHS.map((m, k) => [String(k + 1), (k + 1 < 10 ? "0" : "") + (k + 1) + " - " + m]))) +
       f("ieYr", "Expiration year", C.year, { attrs: 'inputmode="numeric"' }) + secret("ieCode", "Security code", C.code) + '</div>';
   }
   if (T === 4) {
-    const g = k => I[k] || "", row = ([k, l]) => k === "title" ? sl("id_title", l, g(k), [["", "Select"], ["Mr", "Mr"], ["Mrs", "Mrs"], ["Ms", "Ms"], ["Mx", "Mx"], ["Dr", "Dr"]]) : ["ssn", "passportNumber"].includes(k) ? secret("id_" + k, l, g(k)) : f("id_" + k, l, g(k), { cap: ["firstName", "middleName", "lastName", "company", "address1", "address2", "address3", "city", "state", "country"].includes(k) ? "words" : "off" });
+    const g = k => I[k] || "", row = ([k, l]) => k === "title" ? sl("id_title", l, g(k), [["", "Select"], ["Mr", "Mr"], ["Mrs", "Mrs"], ["Ms", "Ms"], ["Mx", "Mx"], ["Dr", "Dr"]].concat(g(k) && !["Mr", "Mrs", "Ms", "Mx", "Dr"].includes(g(k)) ? [[g(k), g(k)]] : [])) : ["ssn", "passportNumber"].includes(k) ? secret("id_" + k, l, g(k)) : f("id_" + k, l, g(k), { cap: ["firstName", "middleName", "lastName", "company", "address1", "address2", "address3", "city", "state", "country"].includes(k) ? "words" : "off" });
     const grp = (t, a, b) => head(t) + '<div class="vgrp">' + V_IDENT.slice(a, b).map(row).join("") + '</div>';
     h += grp("Personal details", 0, 6) + grp("Identification", 6, 9) + grp("Contact info", 9, 11) + grp("Address", 11, 18);
   }
@@ -1018,7 +1064,9 @@ function itemEdit(it, isNew){
     if (sel.value !== "__new") return;
     const n = await promptBox("New folder", "Name", "", "Create");
     if (!n) { sel.value = it.folder || ""; return; }
-    const fo = { id: uid(), name: n }; D.folders.push(fo);
+    const had = D.folders.find(x => x.name.toLowerCase() === n.toLowerCase());
+    if (had) { sel.value = had.id; return; }
+    const fo = { id: uid(), name: n }; D.folders.push(fo); await vaultSave();
     const o = document.createElement("option"); o.value = fo.id; o.textContent = fo.name; sel.insertBefore(o, sel.lastElementChild); sel.value = fo.id;
   });
   // card brand follows the number until a brand is picked by hand
@@ -1051,7 +1099,7 @@ function itemEdit(it, isNew){
   };
   fields.forEach(x => addField(x.name, x.value, x.type | 0));
   q("#edAddF").onclick = () => menuSheet("Field type", [{ icon: IC.edit, label: "Text", fn: () => addField("", "", 0) }, { icon: VIC.eye, label: "Hidden", fn: () => addField("", "", 1) }, { icon: IC.check, label: "Boolean", fn: () => addField("", "false", 2) }]);
-  if (!isNew) q("#edDel").onclick = async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; D.items = D.items.filter(x => x.id !== it.id); await vaultSave(); close(); vaultDraw(); toast("Deleted"); };
+  if (!isNew) q("#edDel").onclick = async () => { if (!(await confirmBox("Delete this item?", "“" + (it.name || "This item") + "” will be removed from the vault.", "Delete", true))) return; close(); await vaultRemove(it); };
   // what has been typed or ticked, to tell whether Back would lose something
   const state = () => JSON.stringify([fav, [...wrap.querySelectorAll("input, textarea, select")].map(x => x.value).filter(Boolean), [...wrap.querySelectorAll(".toggle")].map(x => x.classList.contains("on"))]);
   const asOpened = state();
@@ -1060,6 +1108,7 @@ function itemEdit(it, isNew){
   q("#edSave").onclick = async () => {
     const name = val("ieName").trim();
     if (!name) { toast("Give it a name"); return; }
+    if (T === 1 && val("ieTotp").trim() && !totpParse(val("ieTotp"))) { toast("That authenticator key isn’t right. Check it, or clear it.", { ms: 5000 }); return; }
     it.name = name; it.fav = fav; it.notes = val("ieNotes"); it.folder = val("ieFolder") === "__new" ? "" : val("ieFolder"); it.updated = now();
     if (T !== 2) it.reprompt = q("#ieRe") && q("#ieRe").classList.contains("on") ? 1 : 0;
     if (T === 1) {
@@ -1169,10 +1218,13 @@ function vsHtml(sub){
     sel("vsMatch", "Default URI match detection", s.vaultMatch || "base", [["base", "Base domain"], ["host", "Host"], ["never", "Never"]]) + '</div>' +
     vSecH("Block auto-fill") + '<div class="vgrp"><div class="vsr"><textarea class="field" id="vsBlock" rows="4" placeholder="One site per line, like mybank.com">' + esc((s.vaultBlock || []).join("\n")) + '</textarea><div class="hint muted">Auto-fill will not be offered for these sites.</div></div></div>' : note("Autofill works in the KlickDock app’s own browser. Open the app on your phone to turn it on.");
   if (sub === "vault") return vSecH("Folders") + '<div class="vgrp">' + btn("vsFold", IC.folder, "Manage folders") + '</div>' + vSecH("Import") + '<div class="vgrp">' + btn("vsImp", IC.upload, "Import a file") + '</div>' + vSecH("Export") + '<div class="vgrp">' + btn("vsExE", IC.download, "Export (password protected)") + '</div>' +
-    vSecH("Security check") + '<div class="vgrp">' + btn("vsBreach", IC.shield || IC.lock, "Check for exposed passwords") + '</div>' + note("Compares your saved passwords with known data leaks. Only the first 5 characters of a scrambled copy of each password are sent, so the passwords themselves never leave this device.") +
+    vSecH("Security") + '<div class="vgrp">' + btn("vsBreach", IC.shield, "Password check") + '</div>' +
     note("Import takes Bitwarden .json (plain or password protected) and .csv files, and the .csv that Chrome, Edge, Firefox and most other managers export. The export is a Bitwarden password protected file, so it stays locked until you give its password.") +
     '<input type="file" id="vsFile" accept=".json,.csv,.txt,application/json,text/csv,text/plain" hidden>';
-  if (sub === "other") return '<div class="vgrp"><div class="vsr">' + toggleHtml("vsSyncR", "Allow sync on refresh", "Pull the list down to save the backup copy.", s.vaultSyncR === true) + '</div><div class="vsyncrow"><p class="vnote2" id="vsSyncT">' + (s.vaultSynced ? "Last sync: " + new Date(s.vaultSynced).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Last sync: never") + '</p><button class="vsyncb" id="vsSync">Sync now</button></div></div>' +
+  const when = t => new Date(t).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  if (sub === "other") return (SHOW_NAT ? '<div class="vgrp"><button class="vrow" id="vsDrive">' + IC.refresh + '<span class="lb">Google Drive sync</span><span class="ct">' + (syOn() ? sySub("").replace(/, .*/, "") : "Off") + '</span></button></div>' : "") +
+    '<div class="vgrp"><div class="vsr">' + (syOn() ? toggleHtml("vsSyncR", "Pull down to sync", "Pull the list down to sync with Google Drive.", s.vaultSyncR === true) : toggleHtml("vsSyncR", "Pull down to save a copy", "Pull the list down to save the safety copy on this device again.", s.vaultSyncR === true)) + '</div><div class="vsyncrow"><p class="vnote2" id="vsSyncT">' +
+    (syOn() ? (syState().last ? "Last synced " + when(syState().last) : "Not synced yet") : s.vaultSynced ? "Copy saved " + when(s.vaultSynced) : "No copy saved by hand yet") + '</p><button class="vsyncb" id="vsSync">' + (syOn() ? "Sync now" : "Save now") + '</button></div></div>' +
     '<div class="vgrp">' + sel("vsClip", "Clear clipboard", s.vaultClip == null ? 30 : s.vaultClip, [[10, "10 seconds"], [20, "20 seconds"], [30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"], [0, "Never"]], "Automatically clear copied values from your clipboard.") + '</div>' +
     ((NATIVE || window.__DEMO) ? '<div class="vgrp"><div class="vsr">' + toggleHtml("vsCap", "Allow screen capture", "", s.vaultCap !== false) + '</div></div>' : "");
   const tile = (n, t) => '<div class="vgrp v-tile"><b>' + n + '</b><span>' + t + '</span></div>';
@@ -1209,17 +1261,20 @@ function vsBind(c){
     if (v) { await vaultChangePw(v[1]); toast("KlickDock password changed"); }
   });
   on("#vsFold", foldersDialog);
-  on("#vsBreach", () => { vBreachReport(); });
+  on("#vsBreach", () => vCheckDialog());
+  on("#vsDrive", e => syncDialog(e.currentTarget));
   const file = q("#vsFile");
   on("#vsImp", () => file.click());
   if (file) file.onchange = async () => {
     const f = file.files && file.files[0]; file.value = ""; if (!f) return;
     try {
       const text = await f.text();
+      // picking the file means leaving KlickDock for a moment, which can lock the passwords
+      if (!VAULT.open && !(await vaultUnlockQuick()) && !(await vPwDialog("Type your KlickDock password", "Your passwords locked while you picked the file.", ["KlickDock password"], "Import", async v => (await vaultUnlockPw(v[0])) ? "" : "That isn’t the KlickDock password."))) return;
       const r = await vaultImportText(text, async () => { const v = await vPwDialog("Password protected file", "Type the password you set when you exported it.", ["File password"], "Open", async v => v[0] ? "" : "Type the password."); return v ? v[0] : null; });
       if (!r) return;
       vaultDraw();
-      toast("Imported " + r.added + (r.skipped ? ", skipped " + r.skipped + " duplicates" : ""));
+      toast("Imported " + r.added + (r.skipped ? ", skipped " + r.skipped + " you already have" : ""));
     } catch (e) { alertBox("Couldn’t import", e.message || "That file couldn’t be read."); }
   };
   on("#vsExE", vaultExportFile);
@@ -1264,16 +1319,39 @@ function vPwDialog(title, text, labels, okLabel, check){
 }
 function alertBox(title, text){ return new Promise(res => modal({ title, body: '<p class="muted" style="margin:6px 0 8px">' + esc(text) + '</p>', onClose: res, actions: [{ label: "OK", cls: "pri" }] })); }
 function foldersDialog(){
-  const D = VAULT.data;
+  const m = modal({ title: "Password folders", icon: IC.folder, body: "", actions: [{ label: "New folder", icon: IC.plus, cls: "pri", keep: true, fn: () => { add(); } }] });
+  m.vault = true;
+  const count = f => VAULT.data.items.filter(i => i.folder === f.id).length;
   const draw = () => {
-    m.body.innerHTML = D.folders.length ? '<div class="menu-list">' + D.folders.map(f => '<div class="vfold"><span>' + esc(f.name) + '</span><button class="icon-btn" data-ren="' + f.id + '" aria-label="Rename">' + IC.edit + '</button><button class="icon-btn" data-del="' + f.id + '" aria-label="Delete">' + IC.trash + '</button></div>').join("") + '</div>' : '<p class="muted">No folders yet. Make one from an item’s Folder box.</p>';
+    if (m.closed || !VAULT.open) return;
+    const L = VAULT.data.folders;
+    m.body.innerHTML = L.length ? L.map(f => '<div class="res vpf"><div class="rb"><b>' + esc(f.name) + '</b><span>' + plural(count(f), "item") + '</span></div><button class="icon-btn" data-ren="' + esc(f.id) + '" aria-label="Rename">' + IC.edit + '</button><button class="icon-btn" data-del="' + esc(f.id) + '" aria-label="Delete">' + IC.trash + '</button></div>').join("") : '<p class="muted" style="margin:6px 0 8px">Folders keep logins, cards and notes together. There are none yet.</p>';
   };
-  const m = modal({ title: "Folders", body: "", actions: [{ label: "Done", cls: "pri" }] });
+  const taken = (n, not) => VAULT.data.folders.some(x => x !== not && x.name.toLowerCase() === n.toLowerCase());
+  async function add(){
+    const n = await promptBox("New folder", "Name", "", "Create"); if (!n || !VAULT.open) return;
+    if (taken(n)) return toast("You already have a folder called that");
+    VAULT.data.folders.push({ id: uid(), name: n }); await vaultSave(); draw(); vaultDraw();
+  }
   draw();
   m.body.addEventListener("click", async e => {
-    const r = e.target.closest("[data-ren]"), d = e.target.closest("[data-del]");
-    if (r) { const f = D.folders.find(x => x.id === r.dataset.ren); const n = await promptBox("Rename folder", "Name", f.name, "Rename"); if (n) { f.name = n; await vaultSave(); draw(); vaultDraw(); } }
-    if (d) { const f = D.folders.find(x => x.id === d.dataset.del); if (await confirmBox("Delete folder?", "The items in it are kept and move out of the folder.", "Delete", true, "“" + f.name + "”")) { D.items.forEach(i => { if (i.folder === f.id) i.folder = ""; }); D.folders = D.folders.filter(x => x !== f); if (VAULT.tab === "f:" + f.id) VAULT.tab = "all"; await vaultSave(); draw(); vaultDraw(); } }
+    const b = e.target.closest("[data-ren], [data-del]"); if (!b) return;
+    const f = VAULT.data.folders.find(x => x.id === (b.dataset.ren || b.dataset.del)); if (!f) return;
+    if (b.dataset.ren) {
+      const n = await promptBox("Rename folder", "Name", f.name, "Rename"); if (!n || !VAULT.open) return;
+      if (taken(n, f)) return toast("You already have a folder called that");
+      f.name = n; await vaultSave(); draw(); vaultDraw(); return;
+    }
+    if (!(await confirmBox("Delete folder?", "The items in it are kept and move out of the folder.", "Delete", true, "“" + f.name + "”")) || !VAULT.open) return;
+    const D = VAULT.data, at = D.folders.indexOf(f), had = D.items.filter(i => i.folder === f.id).map(i => i.id);
+    D.items.forEach(i => { if (i.folder === f.id) i.folder = ""; });
+    D.folders.splice(at, 1); if (VAULT.tab === "f:" + f.id) { VAULT.tab = "all"; if (VAULT.page === "cat") VAULT.page = "home"; }
+    await vaultSave(); draw(); vaultDraw();
+    toast("Folder deleted", { action: "Undo", fn: async () => {
+      if (!VAULT.open || VAULT.data.folders.some(x => x.id === f.id)) return;
+      VAULT.data.folders.splice(at, 0, f); VAULT.data.items.forEach(i => { if (had.includes(i.id) && !i.folder) i.folder = f.id; });
+      await vaultSave(); draw(); vaultDraw();
+    } });
   });
 }
 
@@ -1299,16 +1377,90 @@ async function vPwned(pw){
   return 0;
 }
 const vTimes = n => n >= 1e6 ? (Math.round(n / 1e5) / 10) + " million times" : n.toLocaleString("en-GB") + (n === 1 ? " time" : " times");
-async function vBreachReport(){
-  const items = vLogins().filter(i => i.login && i.login.password);
-  if (!items.length) { toast("No saved passwords to check"); return; }
-  const m = modal({ title: "Exposed passwords", body: '<p class="muted" id="vbMsg" style="margin:6px 0 8px"></p><div id="vbList"></div>', actions: [{ label: "Close", cls: "pri" }] });
-  const msg = m.body.querySelector("#vbMsg"), list = m.body.querySelector("#vbList");
-  const found = [], total = items.length; let done = 0, failed = 0, idx = 0;
-  const upd = () => { msg.textContent = done < total ? "Checking " + done + " of " + total + "…" : failed === total ? "Couldn’t reach the check. Are you online?" : found.length ? plural(found.length, "login") + (found.length === 1 ? " uses" : " use") + " a password that has been in a data leak. Change " + (found.length === 1 ? "it." : "them.") + (failed ? " " + plural(failed, "login") + " couldn’t be checked." : "") : "None of your passwords were found in known leaks." + (failed ? " " + plural(failed, "login") + " couldn’t be checked." : ""); };
-  upd();
-  const worker = async () => { while (idx < total && !m.closed) { const i = items[idx++], n = await vPwned(i.login.password); done++; if (n < 0) failed++; else if (n > 0) { found.push({ i, n }); list.insertAdjacentHTML("beforeend", '<div class="vgrp" style="margin-top:8px"><div class="vsr"><b>' + esc(vShown(i) || "(no name)") + '</b><div class="muted">' + esc(i.login.username || "") + '</div><div class="muted">Seen ' + vTimes(n) + ' in leaks</div></div></div>'); } upd(); } };
-  await Promise.all([worker(), worker(), worker()]);
+// Logins whose password is used more than once, and ones that are easy to guess. Worked out here, nothing is sent.
+function vRisks(){
+  const by = new Map(), weak = [];
+  vLogins().forEach(i => {
+    const p = i.login && i.login.password; if (!p) return;
+    if (!by.has(p)) by.set(p, []); by.get(p).push(i);
+    if (strengthOf(entropyBits(p))[0] === "Weak") weak.push(i);
+  });
+  return { reused: [].concat(...[...by.values()].filter(L => L.length > 1).sort((a, b) => b.length - a.length)), weak, by };
+}
+// The password check, in the same shape as Check links. Reused and weak are known at once, leaks are looked up when asked.
+let vCheckDraw = () => {};
+function vCheckDialog(was){
+  was = was && was.seen ? was : null;
+  if (!vLogins().some(i => i.login.password)) return toast("No saved passwords to check");
+  const TILES = [["leak", "ckd-dead", IC.alert, "Leaked"], ["reused", "ckd-moved", IC.copy, "Reused"], ["weak", "ckd-shaky", IC.lock, "Weak"]];
+  const seen = was ? was.seen : new Map();   // password to how often it was in a leak, only while this check is being looked at
+  let tab = was ? was.tab : "", max = was ? was.max : RES_STEP, busy = false, done = 0, total = was ? was.total : 0, ran = was ? was.ran : 0, failed = was ? was.failed : 0;
+  const m = modal({ title: "Password check", icon: IC.shield, onClose: () => { vCheckDraw = () => {}; }, body:
+    '<div class="ckd-top"><b id="pcInfo"></b><span id="pcN"></span></div><div class="bar ckd-bar"><i id="pcBar"></i></div>' +
+    '<div class="ckd-tiles">' + TILES.map(([k, c, ic, t]) => '<button type="button" class="ckd-t ' + c + '" data-tab="' + k + '"><span class="ckd-n">' + ic + '<b>–</b></span><span>' + t + '</span></button>').join("") + '</div>' +
+    '<p class="muted ckd-say" id="pcSay"></p><div id="pcRes"></div>' });
+  m.vault = true;
+  const q = x => m.body.querySelector(x);
+  const SAY = { leak: "In known data leaks. Change these first.", reused: "If one of these sites leaks, the others are open too.", weak: "Short or easy to guess." };
+  const draw = () => {
+    if (m.closed || !VAULT.open) return;
+    const R = vRisks(), all = vLogins().filter(i => i.login.password);
+    const F = { leak: all.filter(i => seen.get(i.login.password) > 0).sort((a, b) => seen.get(b.login.password) - seen.get(a.login.password)), reused: R.reused, weak: R.weak };
+    if (!tab || !F[tab].length) tab = TILES.map(x => x[0]).find(k => F[k].length) || "";
+    q("#pcInfo").textContent = busy ? "Looking for leaks…" : plural(all.length, "password");
+    q("#pcN").textContent = busy ? done + " of " + total : ran ? "Leaks checked " + ago(ran) : "Leaks not checked yet";
+    q("#pcBar").style.width = busy ? 100 * done / Math.max(1, total) + "%" : ran ? "100%" : "0";
+    TILES.forEach(([k]) => { const b = q('[data-tab="' + k + '"]'), n = F[k].length, known = k !== "leak" || ran || busy; b.querySelector("b").textContent = known ? n : "–"; b.classList.toggle("has", n > 0); b.disabled = !n; b.classList.toggle("on", n > 0 && k === tab); });
+    const L = tab ? F[tab] : [], bits = [];
+    if (tab) bits.push(SAY[tab]); else if (!busy) bits.push(ran && !failed ? "No problems found." : "None are reused or weak.");
+    if (!busy && failed) bits.push(failed === total ? "Leaks couldn’t be checked. Are you online?" : plural(failed, "password") + " couldn’t be checked for leaks.");
+    if (!ran && !busy) bits.push("The leak check sends only the first 5 characters of a scrambled copy of each password, never the password itself.");
+    q("#pcSay").textContent = bits.join(" ");
+    const why = i => {
+      if (tab === "leak") return "Seen " + vTimes(seen.get(i.login.password));
+      if (tab === "weak") return i.login.password.length < 8 ? "Only " + plural(i.login.password.length, "character") : "Easy to guess";
+      const o = R.by.get(i.login.password).filter(x => x !== i);
+      return "Same as " + (vShown(o[0]) || "(no name)") + (o.length > 1 ? " and " + (o.length - 1) + " more" : "");
+    };
+    const top = m.body.scrollTop;
+    q("#pcRes").innerHTML = L.slice(0, max).map(i => '<div class="res" data-id="' + esc(i.id) + '"><div class="rb" data-open role="button" tabindex="0"><b>' + esc(vShown(i) || "(no name)") + '</b><span>' + esc([why(i), i.login.username].filter(Boolean).join(" · ")) + '</span></div><button class="btn sm" ' + (vWeb(i.login.uris[0]) ? 'data-go>Open site' : 'data-edit>Edit') + '</button></div>').join("") + moreBtn(L.length - max);
+    const label = busy ? "Checking…" : ran ? "Check leaks again" : "Check for leaks";
+    if (m._label !== label) { m._label = label; m.setActions([{ label, cls: "pri", keep: true, id: "pcGo", fn: () => { run(); } }]); m.foot.querySelector("#pcGo").disabled = busy; }
+    holdSize(m); m.body.scrollTop = top;
+  };
+  async function run(){
+    if (busy) return;
+    const list = [...new Set(vLogins().map(i => i.login.password).filter(Boolean))];
+    busy = true; done = failed = 0; total = list.length; seen.clear(); draw();
+    let k = 0;
+    const work = async () => { while (k < list.length && !m.closed) { const p = list[k++], n = await vPwned(p); done++; if (n < 0) failed++; else seen.set(p, n); draw(); } };
+    await Promise.all([work(), work(), work()]);
+    busy = false; if (failed < total) ran = now();
+    if ([...seen.values()].some(n => n > 0)) tab = "leak";   // the ones that matter most come up first
+    draw();
+  }
+  m.body.addEventListener("click", async e => {
+    const t = e.target.closest("[data-tab]");
+    if (t) { if (!t.disabled) { tab = t.dataset.tab; max = RES_STEP; draw(); } return; }
+    if (e.target.closest("[data-more]")) { max += RES_STEP; draw(); return; }
+    const row = e.target.closest(".res"), it = row && VAULT.open && VAULT.data.items.find(x => x.id === row.dataset.id); if (!it) return;
+    if (e.target.closest("[data-go]")) return openInternal(vWeb(it.login.uris[0]), vShown(it));
+    if (!e.target.closest("[data-open], [data-edit]") || (it.reprompt && !(await vReprompt()))) return;
+    // the login takes the whole screen, and this comes back as it was once that is closed
+    if (busy || !VAULT.open) return;
+    const edit = !!e.target.closest("[data-edit]"), top = m.body.scrollTop;
+    m.close();
+    if (edit) itemEdit(it, false); else itemView(it);
+    const mo = new MutationObserver(() => {
+      if (document.querySelector(".vedit")) return;
+      mo.disconnect();
+      if (VAULT.open && view.t === "vault" && vLogins().some(i => i.login.password)) vCheckDialog({ seen, tab, max, total, ran, failed, top });
+    });
+    mo.observe($("layer"), { childList: true });
+  });
+  vCheckDraw = draw;
+  draw();
+  if (was && was.top) m.body.scrollTop = was.top;
 }
 
 // ---- when it locks ----

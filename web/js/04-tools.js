@@ -73,23 +73,25 @@ function pwEyes(root){ root.querySelectorAll(".pw-eye").forEach(b => b.onclick =
 function pwError(el, msg){ el.textContent = msg; el.hidden = false; if (/match/.test(msg)) toast(msg); }
 // A box asking for the passphrase. With again = true it asks twice and holds the new one to pwWeak.
 // check says what is wrong with what was typed, or nothing. The box stays up until it is right, so it is never shut and opened again.
-function askPass(title, text, again, okLabel, check){
+function askPass(title, text, again, okLabel, check, name){
+  name = name || "Passphrase";
   return new Promise(res => {
     let val = null, busy = false;
     const m = modal({ title, cancelValue: null, onClose: () => res(val), body:
       '<p class="muted" style="margin:6px 0 10px">' + esc(text) + '</p>' +
-      '<div class="fld"><label for="pwA">Passphrase</label>' + pwField("pwA") + '</div>' +
+      '<div class="fld"><label for="pwA">' + name + '</label>' + pwField("pwA") + '</div>' +
       (again ? '<div class="fld"><label for="pwB">Type it again</label>' + pwField("pwB") + '</div>' : "") +
       '<span class="err" id="pwErr" hidden></span>',
       actions: [{ label: "Cancel", value: null }, { label: okLabel || (again ? "Save backup" : "Open backup"), cls: "pri", fn: (mm, btn) => {
         if (busy) return false;
         const a = mm.body.querySelector("#pwA").value, b = again ? mm.body.querySelector("#pwB").value : a, er = mm.body.querySelector("#pwErr");
-        const bad = !a ? "Type a passphrase." : (again && pwWeak(a)) || (a !== b ? "The two don’t match." : "");
+        const bad = !a ? "Type " + (/^Sync/.test(name) ? "the " : "a ") + name.toLowerCase() + "." : (again && pwWeak(a)) || (a !== b ? "The two don’t match." : "");
         if (bad) { pwError(er, bad); return false; }
         if (!check) { val = a; return; }
         busy = btn.disabled = true; er.hidden = true;
+        const lab = btn.querySelector("span"), was = lab.textContent; lab.textContent = "Opening…";
         return check(a).then(msg => {
-          busy = btn.disabled = false;
+          busy = btn.disabled = false; lab.textContent = was;
           if (mm.closed) return false;
           if (msg) { mm.body.querySelector("#pwA").value = ""; pwError(er, msg); return false; }
           val = a;
@@ -549,13 +551,13 @@ function backupDialog(){
     '<p class="muted" style="margin:6px 0 0" id="bkSum">' + sum() + '</p>' +
     box(keptN ? cell("kept", IC.upload, "Restore safety copy (" + plural(keptN, "link") + ")", "Set aside when your library came up empty. Links you have added since are kept.") +
       cell("keptdel", IC.trash, "Delete safety copy", "Removes only the set aside copy. Your library is not touched.") : "") +
-    box(SHOW_NAT ? cell("sync", IC.refresh, "Google Drive sync", "Keeps your devices the same") : "") +
+    box(SHOW_NAT ? cell("sync", IC.refresh, "Google Drive sync", sySub("Keeps your devices the same")) : "") +
     box(cell("save", IC.download, "Save a backup", "A file on this device") +
       ((NATIVE || window.__DEMO) ? cell("cloud", IC.upload, "Send to the cloud", "Drive and other apps") : "") +
       cell("html", IC.download, "Export bookmarks", "For Chrome, Firefox or Edge") +
       cell("restore", IC.upload, "Import or restore", "Backup, bookmarks, links"), " bk-grid"),
     actions: [{ label: "Close" }] });
-  m.again = () => { m.body.querySelector("#bkSum").textContent = sum(); };   // what was done on top of it shows when it comes back
+  m.again = () => { m.body.querySelector("#bkSum").textContent = sum(); syRow(m.body, "Keeps your devices the same"); };   // what was done on top of it shows when it comes back
   m.body.addEventListener("click", async e => {
     const b = e.target.closest("[data-b]"); if (!b) return;
     if (b.dataset.b === "kept") { if (restoreCopy(kept)) m.close(); }

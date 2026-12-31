@@ -6,6 +6,8 @@
 const SKEY = "kdsync", SFILE = "klickdock-sync.json", SMARK = "same-install";
 // settings that belong to one device only
 const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone"];
+// How the library looks (cards or a list, the order, the app text) is kept for each device too, but unlike those above it is in backups
+const syOwnLook = k => k === "view" || k === "sort" || /^t[A-Z]/.test(k);
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }
 function sySave(s){ lsKeep(SKEY, JSON.stringify(s)); }
 const syOn = () => !!syState().on;
@@ -136,6 +138,14 @@ function syDedupe(folders, links, base, mine, theirs, lossless){
   links.forEach(l => { if (l.folder) l.folder = to(l.folder); l.xf = (l.xf || []).map(to); });
   return { folders, links, same };
 }
+// the cloud copy as data. A file that isn't one of ours or was cut short is not the same as a wrong password
+async function syOpen(text, pass){
+  let raw = null, open;
+  try { raw = JSON.parse(text); } catch (e) {}
+  if (!raw || !raw.salt || !raw.iv || !raw.data) throw syErr("bad");
+  try { open = await decryptText(raw, pass); } catch (e) { throw syErr("pass"); }
+  try { return JSON.parse(open); } catch (e) { throw syErr("bad"); }
+}
 // one value: whoever changed it since last time, this device when both did
 function syPick(l, r, b, fresh){
   if (r === undefined || r === null) return l;
@@ -150,13 +160,18 @@ function syPick(l, r, b, fresh){
 const syVaultSig = e => e ? syHash({ salt: e.salt, iter: e.iter, wrap: e.wrap, data: e.data, rec: e.rec }) : "";
 async function syVault(theirs, st){
   const mine = await vaultBackupEnv(), base = st.base || {};
-  const done = (env, write) => ({ env, write, sig: syVaultSig(env), items: VAULT.open && VAULT.data ? syMap(VAULT.data.items, syHash) : base.vitems, note: "" });
+  const done = (env, write) => ({ env, write, sig: syVaultSig(env), items: VAULT.open && VAULT.data ? syMap(VAULT.data.items, syHash) : base.vitems,
+    folders: VAULT.open && VAULT.data ? syMap(VAULT.data.folders || [], syHash) : base.vfolders, note: "" });
   if (st.vforce === "mine" && mine) return done(mine);
   if (st.vforce === "cloud" && theirs) return done(theirs, theirs);
-  if (!theirs) return done(mine);
+  const ask = split => ({ env: theirs || null, write: null, sig: base.vault, items: base.vitems, folders: base.vfolders, held: true, split, note: "" });
+  // Deleted on another device. That is never copied here by itself, and never undone by itself either: the person says which.
+  if (!theirs) return mine && base.vault ? ask("gone") : done(mine);
   if (!mine) return st.vgone && syVaultSig(theirs) === base.vault ? done(null) : done(theirs, theirs);
   const m = syVaultSig(mine), t = syVaultSig(theirs);
   if (m === t) return done(mine);
+  // a set started again from nothing on another device must not silently take the place of the one here
+  if (m === base.vault && (theirs.vid || "") !== (mine.vid || "")) return ask(true);
   if (m === base.vault) return done(theirs, theirs);
   // a password made on this device with nothing saved under it yet gives way to the set already on Drive
   if (mine.empty && !base.vault) return done(theirs, theirs);
@@ -167,7 +182,7 @@ async function syVault(theirs, st){
     if (data && Array.isArray(data.items)) {
       vDropOld(data.items);
       VAULT.data.items = syMerge(VAULT.data.items, data.items, base.vitems || null, syHash);
-      VAULT.data.folders = syMerge(VAULT.data.folders || [], data.folders || [], null, syHash);
+      VAULT.data.folders = syMerge(VAULT.data.folders || [], data.folders || [], base.vfolders || null, syHash);
       await vaultSave();
       const now2 = await vaultBackupEnv();
       // a master password changed on the other device comes across with it
@@ -178,41 +193,78 @@ async function syVault(theirs, st){
     }
   }
   // open and still not combined means the two were made separately, which only the person can settle
-  return { env: theirs, write: null, sig: base.vault, items: base.vitems, held: true, split: VAULT.open,
-    note: VAULT.open ? "Your passwords aren’t syncing. This device and Google Drive have two separate sets, so choose which to keep." : "" };
+  return { env: theirs, write: null, sig: base.vault, items: base.vitems, folders: base.vfolders, held: true, split: VAULT.open,
+    note: "" };
 }
 
 // ---- Google Drive ----
+// What can go wrong, and what to say about it. The first four wait for the person, the rest sort themselves out.
+const SY_SAYS = {
+  signin: "Google needs you to sign in again.",
+  pass: "Your sync password no longer opens the cloud copy. If you changed it on another device, type the new one.",
+  gone: "The cloud copy isn’t in your Google Drive any more. It may have been deleted on another device, or this is a different Google account.",
+  bad: "The cloud copy is damaged and can’t be read. What’s on this device is fine and can replace it.",
+  net: "No connection. It will try again by itself.",
+  busy: "Google Drive is busy. It will try again by itself.",
+  full: "Your Google Drive is full. Free some space there and it will carry on."
+};
+const syErr = (kind, msg) => Object.assign(new Error(SY_SAYS[kind] || msg), { kind });
+// Google's own code for being offline must not look like a sign-in that ran out
+function syTokenErr(tk){
+  const e = String((tk && tk.err) || "signin");
+  return e === "signin" || e === "cancelled" || /code [45]\)/.test(e) ? syErr("signin") : e === "timeout" || /code (7|15|20)\)/.test(e) ? syErr("net") : syErr("", e);
+}
 const DRIVE = {
-  async token(interactive){ return ask("driveToken", [!!interactive], () => ({ err: "Google sign-in only works in the app" }), 300000); },
-  async call(url, opt, again){
+  async token(interactive){ return ask("driveToken", [!!interactive], () => ({ err: "Google sign-in only works in the app" }), interactive ? 300000 : 30000); },
+  // read says what to do with the answer. A connection that has gone quiet is given up on, or one stuck sync would block every later one
+  async call(url, opt, read, ms, again){
     const tk = await this.token(false);
-    if (!tk || !tk.t) throw new Error("signin");
-    const r = await fetch(url, Object.assign({}, opt, { headers: Object.assign({ Authorization: "Bearer " + tk.t }, (opt && opt.headers) || {}) }));
-    if (r.status === 401 && !again) { nat("driveClearToken", tk.t); return this.call(url, opt, true); }
-    if (!r.ok && !(r.status === 404 && opt && opt.method === "DELETE")) throw new Error("Google Drive answered " + r.status);
-    return r;
+    if (!tk || !tk.t) throw syTokenErr(tk);
+    const cut = new AbortController(), t = setTimeout(() => cut.abort(), ms || 45000);
+    let r, text = "";
+    try {
+      r = await fetch(url, Object.assign({}, opt, { signal: cut.signal, headers: Object.assign({ Authorization: "Bearer " + tk.t }, (opt && opt.headers) || {}) }));
+      if (r.ok && read) return await read(r);
+      if (!r.ok) text = await r.text().catch(() => "");
+    } catch (e) { throw syErr("net"); }
+    finally { clearTimeout(t); }
+    if (r.ok) return r;
+    if (r.status === 401) { if (again) throw syErr("signin"); nat("driveClearToken", tk.t); return this.call(url, opt, read, ms, true); }
+    if (r.status === 404) return null;
+    if (/storageQuotaExceeded/i.test(text)) throw syErr("full");
+    if (r.status === 429 || r.status >= 500 || /rateLimitExceeded/i.test(text)) throw syErr("busy");
+    if (/insufficient|scope/i.test(text)) throw syErr("signin");
+    throw syErr("", "Google Drive answered " + r.status + ".");
   },
-  async find(){
-    const r = await this.call("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,version)&q=" + encodeURIComponent("name='" + SFILE + "'"));
-    return ((await r.json()).files || [])[0] || null;
+  // the newest copy, or the one with this id when the list doesn't show it
+  async find(id){
+    const got = await this.call("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,version)&q=" + encodeURIComponent("name='" + SFILE + "'"), null, r => r.text());
+    let list; try { list = JSON.parse(got).files; } catch (e) { throw syErr("busy"); }
+    if (list && list[0]) return list[0];
+    if (!id) return null;
+    const one = await this.call("https://www.googleapis.com/drive/v3/files/" + id + "?fields=id,version", null, r => r.json());
+    return one && one.id ? one : null;
   },
-  async get(id){ return (await this.call("https://www.googleapis.com/drive/v3/files/" + id + "?alt=media")).text(); },
+  async get(id){ const t = await this.call("https://www.googleapis.com/drive/v3/files/" + id + "?alt=media", null, r => r.text(), 300000); if (t === null) throw syErr("busy"); return t; },
   // resumable upload, because the simple kind stops at 5 MB and card pictures can pass that
   async put(id, text){
     const start = await this.call("https://www.googleapis.com/upload/drive/v3/files" + (id ? "/" + id : "") + "?uploadType=resumable&fields=id,version",
       { method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: JSON.stringify(id ? {} : { name: SFILE, parents: ["appDataFolder"] }) });
-    const to = start.headers.get("Location");
-    if (!to) throw new Error("Google Drive didn’t accept the upload");
-    return (await this.call(to, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: text })).json();
+    const to = start && start.headers.get("Location");
+    if (!to) throw syErr("busy");
+    const done = await this.call(to, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: text }, r => r.json(), 300000);
+    if (!done || !done.id) throw syErr("busy");
+    return done;
   },
-  async remove(id){ await this.call("https://www.googleapis.com/drive/v3/files/" + id, { method: "DELETE" }); }
+  async remove(id){ await this.call("https://www.googleapis.com/drive/v3/files/" + id, { method: "DELETE" }); },
+  // which Google account it is, so two devices on different ones can be spotted
+  async who(){ const j = await this.call("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)", null, r => r.json()); return (j && j.user && j.user.emailAddress) || ""; }
 };
 
 // ---- one sync ----
 function syPassSeal(p){ const s = nat("privSeal", p); return typeof s === "string" && s ? s : p; }
 function syPassOpen(s){ return s && s.slice(0, 3) === "k1." ? String(nat("privOpen", s) || "") : String(s || ""); }
-function sySettings(){ const o = Object.assign({}, db.settings); SY_LOCAL.forEach(k => delete o[k]); return o; }
+function sySettings(){ const o = Object.assign({}, db.settings); Object.keys(o).forEach(k => { if (SY_LOCAL.includes(k) || syOwnLook(k)) delete o[k]; }); return o; }
 // what this device holds right now. priv is null when this phone can't read its private folder.
 function syLocal(){
   let priv = privOpen ? db.links.filter(isPrivLink) : loadPriv();
@@ -221,7 +273,8 @@ function syLocal(){
 }
 const sySent = (d, vsig) => syHash([d.folders, d.links.map(syLinkSig), d.priv && d.priv.map(syLinkSig), d.settings, d.shield, vsig]);
 // Don't change the library under an open editor or a selection.
-const syBusyUi = () => modals.length || selecting || document.querySelector(".vedit") || folderReordering;
+// The sync window itself is no reason to wait.
+const syBusyUi = () => (modals.length && !modals[modals.length - 1].sync) || selecting || document.querySelector(".vedit") || folderReordering;
 
 // A folder's full name from the top, which stays the same when a sync swaps its id for the other device's.
 function syPath(id){
@@ -254,7 +307,8 @@ function syApply(out, mine){
   if (set) applySettings();
   sySeed();   // what came from the other device keeps its own edit times
   if (privOpen && mine.priv) saved = privWrite(priv);
-  persist(); render();
+  // saved at once, and what sync itself brought in is not a change waiting to go out
+  flush(); clearTimeout(syTimer); syWaits = false; render();
   return saved;
 }
 // The Private folder was started again or filled from a backup, so what it held at the last sync no longer says anything.
@@ -263,49 +317,72 @@ function syForgetPriv(){
   delete st.base.priv; delete st.base.pown; st.sent = ""; sySave(st);
 }
 
-let syRunning = null, syTimer = 0, syNote = () => {};
+let syRunning = null, syTimer = 0, syNote = () => {}, syAt = 0, syTries = 0, syWaits = false;
+// how far the running sync has got: 1 looking, 2 bringing the cloud copy, 3 joining, 4 sending
+function syStep(n){ syAt = n; syNote(); }
 function syncSoon(ms){ if (!syOn()) return; clearTimeout(syTimer); syTimer = setTimeout(() => syncNow(false), ms); }
 function syncNow(manual){
   if (syRunning) { if (!manual) syncSoon(10000); return syRunning; }
   const mark = awayMark();
-  syRunning = syRun(manual).catch(e => {
+  syRunning = syRun(manual).then(() => { syTries = 0; }, e => {
     const st = syState(); if (!st.on) return;
     // cut off by leaving the app, not a real fault: run it again on the way back
     if (awayMark() !== mark) { awake(() => false).then(() => syncSoon(500)); return; }
-    const msg = String((e && e.message) || e);
-    st.err = msg === "signin" ? "Google needs you to sign in again." : msg === "pass" ? "The sync password no longer opens the cloud copy." : /fetch|network/i.test(msg) ? "No connection. It will try again." : msg;
-    st.need = msg === "signin" || msg === "pass" ? msg : "";
+    const kind = (e && e.kind) || "", need = ["signin", "pass", "gone", "bad"].includes(kind) ? kind : "";
+    const told = st.need === need;
+    st.err = String((e && e.message) || e); st.need = need;
+    if (kind === "pass") delete st.npass;
     sySave(st);
-  }).then(() => { syRunning = null; syNote(); });
+    // only something the person has to settle is worth a message, and only once
+    if (need) { if (!told && !manual && !modals.length) toast("Google Drive sync has stopped", { action: "See why", fn: () => syncDialog() }); }
+    else syncSoon([30000, 60000, 180000, 600000][Math.min(syTries++, 3)]);
+  }).then(() => { syRunning = null; syAt = 0; syNote(); });
   syNote();
   return syRunning;
 }
+window.addEventListener("online", () => { const st = syState(); if (st.on && st.err && !st.need) syncSoon(1500); });
+// what differs between two lists of links: how many are new, edited and gone
+function syCount(was, is){
+  const W = new Map(was.map(l => [l.id, syOwnSig(l)])), I = new Set(is.map(l => l.id));
+  // two copies of one address that became one are neither new nor gone
+  const wasUrl = new Set(was.map(l => normKey(l.url))), isUrl = new Set(is.map(l => normKey(l.url)));
+  return [is.filter(l => !W.has(l.id) && !wasUrl.has(normKey(l.url))).length, is.filter(l => W.has(l.id) && W.get(l.id) !== syOwnSig(l)).length, was.filter(l => !I.has(l.id) && !isUrl.has(normKey(l.url))).length];
+}
 async function syRun(manual, again){
+  again = again || 0;
   let st = syState();
   if (!st.on || dbUnsafe) return;
   if (!manual && syBusyUi()) { syncSoon(10000); return; }
-  const pass = syPassOpen(st.pass); if (!pass) throw new Error("pass");
-  const file = await DRIVE.find();
-  if (file && String(file.version) === st.ver && !st.vforce && !st.held) {
+  const pass = syPassOpen(st.pass); if (!pass) throw syErr("pass");
+  syStep(1);
+  const file = await DRIVE.find(st.fid);
+  // Deleted on another device, or another account. Putting it straight back would undo that, so the person is asked.
+  if (!file && st.fid && !st.redo) throw syErr("gone");
+  if (file && String(file.version) === st.ver && !st.vforce && !st.held && !st.redo && !st.npass) {
     const env = await vaultBackupEnv();
-    if (sySent(syLocal(), syVaultSig(env)) === st.sent) { st.last = now(); st.err = st.need = ""; sySave(st); return; }
+    if (sySent(syLocal(), syVaultSig(env)) === st.sent) { syWaits = false; st = syState(); if (!st.on) return; st.last = now(); st.err = st.need = ""; sySave(st); return; }
   }
   let theirs = null;
-  if (file) {
-    const raw = JSON.parse(await DRIVE.get(file.id));
-    try { theirs = JSON.parse(await decryptText(raw, pass)); } catch (e) { throw new Error("pass"); }
+  if (file && !st.redo) {
+    syStep(2);
+    theirs = await syOpen(await DRIVE.get(file.id), pass);
   }
   st = syState(); if (!st.on) return;
+  // a copy that isn't the one this device last synced with says nothing about what was deleted since
+  if (st.redo || (st.fid && file && file.id !== st.fid)) { st.base = null; st.sent = ""; }
+  syStep(3);
   const vault = await syVault(theirs && theirs.vault, st);
+  if (!syState().on) return;
   if (!manual && syBusyUi()) { syncSoon(10000); return; }
   // from here to syApply nothing waits, so no edit can slip in between
+  syWaits = false;
   const mine = syLocal();
   let base = st.base || null;
   // a library that came up empty with nothing in the trash was lost, not deleted, so it mustn't delete the cloud copy
   if (base && !mine.links.length && !db.trash.length && Object.keys(base.links || {}).length > 3) base = null;
   const fresh = !base && !mine.links.length && !mine.folders.length;
   let out = { folders: mine.folders, links: mine.links, priv: mine.priv, settings: mine.settings, shield: mine.shield };
-  let privSaved = true, had = null;
+  let privSaved = true, had = null, came = null;
   if (theirs) {
     const clean = fixData({ folders: theirs.folders, links: theirs.links });
     const folders = syMerge(mine.folders, clean.folders, base && base.folders, syHash, base && base.forder);
@@ -324,7 +401,7 @@ async function syRun(manual, again){
     const theirPriv = (theirs.priv || []).map(fixLink).filter(Boolean).map(l => Object.assign(l, { folder: PRIV }));
     const settings = {};
     new Set(Object.keys(mine.settings).concat(Object.keys(theirs.settings || {}))).forEach(k => {
-      if (SY_LOCAL.includes(k)) return;
+      if (SY_LOCAL.includes(k) || syOwnLook(k)) return;
       const v = syPick(mine.settings[k], (theirs.settings || {})[k], base && base.settings && base.settings[k], fresh);
       if (v !== undefined) settings[k] = v;
     });
@@ -342,33 +419,49 @@ async function syRun(manual, again){
     out = { same: d.same, folders: tidy.folders, links: tidy.links, priv,
       settings, shield: syPick(mine.shield, theirs.shield, base ? base.shield : undefined, fresh) };
     had = mine.priv && syMap(mine.priv, syLinkSig);
+    came = syCount(mine.links, out.links);   // before they are put in place, which changes the same objects
     privSaved = syApply(out, mine);
   }
   if (vault.write) {
     if (VAULT.open && syVaultSig(await vaultBackupEnv()) !== vault.sig) vaultLock();
     const cur = vaultEnvRead();
+    const waits = syWaits;
     vaultWrite(Object.assign({}, vault.write, { quick: cur && cur.salt === vault.write.salt ? cur.quick : null }));
+    syWaits = waits;
     render();
   }
-  const up = { app: "KlickDock", v: 2, saved: now(), folders: out.folders, links: out.links, priv: out.priv || [], vault: vault.env || undefined, settings: out.settings, shield: out.shield || undefined };
+  // how many passwords there are, for the sync window, as a locked set can't be counted
+  const vn = vault.held ? st.vn : !vault.env ? 0 : theirs && vault.env === theirs.vault ? theirs.vn : VAULT.open && VAULT.data ? VAULT.data.items.length : st.vn;
+  const up = { app: "KlickDock", v: 2, saved: now(), vn, folders: out.folders, links: out.links, priv: out.priv || [], vault: vault.env || undefined, settings: out.settings, shield: out.shield || undefined };
   const upSig = sySent({ folders: up.folders, links: up.links, priv: up.priv, settings: up.settings, shield: out.shield }, syVaultSig(vault.env));
   const theirSig = theirs && sySent({ folders: theirs.folders || [], links: theirs.links || [], priv: theirs.priv || [], settings: theirs.settings, shield: theirs.shield || null }, syVaultSig(theirs.vault));
+  const did = theirs ? { in: came, out: syCount(theirs.links || [], out.links) } : { in: [0, 0, 0], out: [out.links.length, 0, 0] };
   let ver = file && String(file.version), fid = file && file.id;
-  if (upSig !== theirSig) {
-    const text = await encryptText(JSON.stringify(up), pass);
+  if (upSig !== theirSig || st.npass) {
+    syStep(4);
+    const text = await encryptText(JSON.stringify(up), st.npass ? syPassOpen(st.npass) : pass);
     // the other device may have saved while this one was working
-    const latest = await DRIVE.find();
-    if (file && latest && String(latest.version) !== String(file.version) && !again) return syRun(manual, true);
+    const latest = await DRIVE.find(fid);
+    if (latest && (!file || String(latest.version) !== String(file.version) || latest.id !== file.id)) {
+      if (again > 3) throw syErr("busy");
+      const s2 = syState(); if (!s2.on) return;
+      if (s2.redo) { s2.redo = false; s2.base = null; s2.fid = ""; sySave(s2); }   // someone else has put a good one there
+      return syRun(manual, again + 1);
+    }
+    if (!syState().on) return;
     const res = await DRIVE.put(latest && latest.id, text);
     ver = String(res.version); fid = res.id;
   }
   const end = syState(); if (!end.on) return;
+  if (st.npass) { end.pass = st.npass; delete end.npass; }
+  if (did.in.concat(did.out).some(Boolean)) end.did = Object.assign(did, { at: now() });
+  delete end.redo;
   const vsig = syVaultSig(await vaultBackupEnv());
   // What the next sync compares the Private folder against. There is none when this phone couldn't read it, or every link
   // would look deleted here. When saving it failed, only what really is on this phone counts.
   const privBase = sig => mine.priv ? syMap((out.priv || []).filter(l => privSaved || had[l.id] === syLinkSig(l)), sig) : undefined;
   Object.assign(end, {
-    ver, fid, last: now(), err: "", need: "", vnote: vault.note, held: !!vault.held, split: !!vault.split, vforce: "", vgone: false,
+    vn, ver, fid, last: now(), err: "", need: "", vnote: vault.note, held: !!vault.held, split: vault.split || false, vforce: "", vgone: false,
     sent: sySent(out, vsig),
     base: {
       folders: syMap(out.folders, syHash), forder: syHash(out.folders.map(f => f.id)),
@@ -376,16 +469,28 @@ async function syRun(manual, again){
       priv: privBase(syLinkSig), pown: privBase(syOwnSig),
       settings: Object.keys(out.settings).reduce((o, k) => { o[k] = syHash(out.settings[k]); return o; }, {}),
       shield: out.shield ? syHash(out.shield) : undefined,
-      vault: vault.sig, vitems: vault.items, vwrap: vault.env && !vault.held ? syHash(vault.env.wrap) : (st.base && st.base.vwrap), vrec: vault.env && vault.env.rec && !vault.held ? syHash(vault.env.rec) : (st.base && st.base.vrec)
+      vault: vault.sig, vitems: vault.items, vfolders: vault.folders, vwrap: vault.env && !vault.held ? syHash(vault.env.wrap) : (st.base && st.base.vwrap), vrec: vault.env && vault.env.rec && !vault.held ? syHash(vault.env.rec) : (st.base && st.base.vrec)
     }
   });
   sySave(end);
+  if (vault.split && !st.split && !manual && !modals.length) toast("Your passwords need a choice", { action: "See why", fn: () => syncDialog() });
 }
 // called whenever the library or the passwords are saved
-function syncDirty(){ syncSoon(15000); }
+function syncDirty(){
+  // with the sync window up only the app itself can have changed something, such as a cover for a link that just came in
+  const top = modals[modals.length - 1], own = !!(top && top.sync);
+  if (!own) syWaits = true;
+  syncSoon(own ? 3000 : 15000);
+}
 // passwords left waiting are combined as soon as the vault is opened
 function syncUnlocked(){
-  if (!syOn() || !syState().held) return;
+  const was = syState();
+  // While they were locked a sync could only take them as a whole. What is in them is noted now, before any edit, or a password
+  // deleted on one device would come back from the other.
+  if (was.on && was.base && !was.held && VAULT.data && syVaultSig(VAULT.env) === was.base.vault) {
+    was.base.vitems = syMap(VAULT.data.items, syHash); was.base.vfolders = syMap(VAULT.data.folders || [], syHash); was.vn = VAULT.data.items.length; sySave(was);
+  }
+  if (!was.on || !was.held) return;
   Promise.resolve(syRunning).then(() => syncNow(true)).then(() => { const st = syState(); if (st.on && !st.held && !st.err) toast("Passwords synced"); });
 }
 function syncVaultGone(){ const st = syState(); if (st.on) { st.vgone = true; sySave(st); } }
@@ -396,82 +501,152 @@ let syTurning = false;
 async function syTurnOn(btn){
   if (syTurning) return;
   syTurning = true;
-  const label = btn && (btn.querySelector("b") || btn), was = label && label.textContent;
+  const label = btn && (btn.querySelector("b, span") || btn), was = label && label.textContent;
   if (label) { btn.disabled = true; label.textContent = "Signing in…"; }
   try { await syDoTurnOn(); }
   finally { syTurning = false; if (label) { btn.disabled = false; label.textContent = was; } }
 }
 async function syDoTurnOn(){
   const tk = await DRIVE.token(true);
-  if (!tk || !tk.t) { if (tk && tk.err !== "cancelled") toast(tk.err || "Couldn’t sign in to Google", { ms: 6000 }); return; }
+  if (!tk || !tk.t) { if (tk && tk.err !== "cancelled") toast(tk.err === "signin" || !tk.err ? "Couldn’t sign in to Google" : syTokenErr(tk).message.replace(" It will try again by itself.", ""), { ms: 6000 }); return; }
   let file, fetched = null;
-  const lost = e => { toast("Couldn’t reach Google Drive. " + e.message, { ms: 6000 }); };
-  try { file = await DRIVE.find(); }
+  const lost = e => { toast(e.message, { ms: 6000 }); };
+  const old = syState();
+  try { file = await DRIVE.find(old.fid); }
   catch (e) { lost(e); return; }
   let pass = null;
-  if (file) {
+  // only the Google sign-in had run out, so a password that is already here isn't asked for again
+  const quick = !!(old.on && old.need === "signin" && syPassOpen(old.pass));
+  if (quick) pass = syPassOpen(old.pass);
+  else if (file) {
     // the cloud copy comes down while the password is being typed
-    fetched = DRIVE.get(file.id).then(JSON.parse);
+    fetched = DRIVE.get(file.id);
     fetched.catch(() => {});
     let gone = null;
     pass = await askPass("Open your synced data", "There’s already a copy in your Google Drive. Type its sync password to bring it to this device.", false, "Turn on sync", async p => {
       let raw;
       try { raw = await fetched; } catch (e) { gone = e; return ""; }
-      try { await decryptText(raw, p); return ""; } catch (e) { return "That password didn’t open it. Try again."; }
-    });
-    if (gone) { lost(gone); return; }
-  } else pass = await askPass("Choose a sync password", "Your library goes in KlickDock’s own hidden folder in your Google Drive, locked with this password before it leaves this device. Use at least 10 characters. Nobody can recover it if you forget it.", true, "Turn on sync");
+      try { await syOpen(raw, p); return ""; } catch (e) { if (e.kind === "pass") return "That password didn’t open it. Try again."; gone = e; return ""; }
+    }, "Sync password");
+    // a damaged copy can only be replaced, which the sync window offers. The password just typed becomes its password
+    if (gone && gone.kind !== "bad") { lost(gone); return; }
+  } else pass = await askPass("Choose a sync password", "Your library goes in KlickDock’s own hidden folder in your Google Drive, locked with this password before it leaves this device. Use at least 10 characters. Nobody can recover it if you forget it.", true, "Turn on sync", null, "Sync password");
   if (!pass) return;
-  const old = syState(), fresh = !old.on;
+  const fresh = !old.on;
   // Android can bring this memory back after a reinstall beside an older library, which would then pass for newer edits.
   // The key that sealed the mark doesn't survive a reinstall, so a memory that came back that way is dropped.
   const ours = syPassOpen(old.mark) === SMARK;
-  sySave({ on: true, pass: syPassSeal(pass), mark: syPassSeal(SMARK), base: ours && old.base && old.fid === (file && file.id) ? old.base : null, fid: file && file.id });
+  sySave({ on: true, pass: syPassSeal(pass), mark: syPassSeal(SMARK), base: file && ours && old.base ? old.base : null, fid: file || quick ? (ours && old.fid) || (file && file.id) || "" : "", did: ours ? old.did : undefined });
   syNote();
   if (fresh) toast("Syncing…");
   await syncNow(true);
+  if (syOn() && !syState().need) syWho();
   if (!syState().err) toast("Sync is on");
   else if (fresh) syncDialog();   // it shows what went wrong
+}
+// how sync is doing in a few words, for its row in Settings and in Backup and restore
+function sySub(off){
+  const st = syState();
+  return !st.on ? off : st.need ? "Stopped, tap to see why" : st.split || st.held ? "On, but passwords are waiting" : st.err ? "On, waiting to try again" : st.last ? "On, synced " + ago(st.last) : "On";
+}
+function syRow(root, off){ const i = root.querySelector('[data-b="sync"] i, [data-s="sync"] i'); if (i) i.textContent = sySub(off); }
+// Counts of what is new, edited and gone as words
+function syWords(c){
+  const w = [[c[0], "added"], [c[1], "changed"], [c[2], "removed"]].filter(x => x[0]).map(x => x[0] + " " + x[1]);
+  return w.length ? w.join(", ") : "Nothing";
 }
 // With sync off there is nothing to show, so it goes straight to Google and the password. The window is for sync that is on.
 function syncDialog(btn){
   if (!syState().on) return syTurnOn(btn);
-  const m = modal({ title: "Google Drive sync", body: '<div id="syBox"></div>', actions: [{ label: "Done", cls: "pri" }], onClose: () => { syNote = () => {}; } });
-  const box = m.body.querySelector("#syBox");
-  const item = (k, icon, title, sub, cls) => '<button class="mi tall' + (cls || "") + '" data-sy="' + k + '">' + icon + '<span class="mt"><b>' + title + '</b><i>' + sub + '</i></span></button>';
+  const STEPS = ["", "Looking at Google Drive…", "Getting the cloud copy…", "Putting them together…", "Saving to Google Drive…"];
+  const act = (k, icon, title, sub, cls) => '<button type="button" class="ksd-row' + (cls || "") + '" data-sy="' + k + '">' + icon + '<span><b>' + title + '</b><i>' + sub + '</i></span></button>';
+  let tick = 0;
+  const m = modal({ title: "Google Drive sync", onClose: () => { syNote = () => {}; clearInterval(tick); }, body:
+    '<div class="ckd-top"><b id="syHead"></b><span id="syWhen"></span></div><div class="bar ckd-bar" id="syBar"><i></i></div>' +
+    '<div class="ckd-tiles">' + [["l", "Links"], ["f", "Folders"], ["p", "Passwords"]].map(([k, t]) => '<div class="gds-t"><b id="syN' + k + '"></b><span>' + t + '</span></div>').join("") + '</div>' +
+    '<p class="muted gds-say" id="sySay"></p><div id="sySplit"></div>' +
+    '<div class="gds-h">Last changes<span id="syAgo"></span></div><div class="gds-l"><div>' + IC.download + '<b>To this device</b><span id="syIn"></span></div><div>' + IC.upload + '<b>To Google Drive</b><span id="syOut"></span></div></div>' +
+    '<div class="ksd-list gds-sets">' + act("newpass", IC.lock, "Change the sync password", "Your other devices will ask for the new one") +
+      act("off", IC.x, "Turn off sync", "Everything stays here and in Google Drive") +
+      act("wipe", IC.trash, "Delete the cloud copy", "Also turns sync off. This device keeps everything", " bad") + '</div>' });
+  m.sync = true;
+  const q = s => m.body.querySelector(s), put = (s, t) => { const el = q(s); if (el.textContent !== String(t)) el.textContent = t; };
+  let foot = "", split = null;
   syNote = () => {
     const st = syState();
-    if (!st.on) return;
-    box.innerHTML = '<p class="muted" style="margin:6px 0 0">' + (syRunning ? "Syncing…" : st.last ? "Last synced " + ago(st.last) + "." : "Not synced yet.") + '</p>' +
-      (st.err && !syRunning ? '<p class="err" style="margin:8px 0 0">' + esc(st.err) + '</p>' : "") +
-      (st.held && !st.split ? '<p class="muted" style="margin:8px 0 0">Your passwords will sync next time you open Passwords.</p>' : "") +
-      (st.vnote ? '<p class="err" style="margin:8px 0 0">' + esc(st.vnote) + '</p>' : "") +
-      '<div class="menu-list" style="margin-top:10px">' +
-      (st.need ? item("on", IC.refresh, st.need === "pass" ? "Type the sync password again" : "Sign in again", "Picks up where it left off") : item("now", IC.refresh, "Sync now", "It also syncs on start and after changes")) +
-      (st.split ? item("vmine", VIC.key, "Keep this device’s passwords", "Replaces the passwords in the cloud copy") + item("vcloud", IC.download, "Use the cloud passwords", "Replaces the passwords on this device", " danger") : "") +
-      item("off", IC.x, "Turn off sync", "Your links stay on this device and the cloud copy stays in Drive") +
-      item("wipe", IC.trash, "Delete the cloud copy", "Removes it from Google Drive and turns sync off", " danger") + '</div>';
+    if (!st.on || m.closed) return;
+    const busy = !!syRunning, stuck = !busy && !!(st.err || st.split), bar = q("#syBar");
+    put("#syHead", busy ? STEPS[syAt] || STEPS[1] : st.need ? "Sync has stopped" : st.err ? "Not synced" : st.split ? "Passwords need your choice" : syWaits ? "Changes waiting" : "Up to date");
+    put("#syWhen", busy ? "" : st.last ? "Synced " + ago(st.last) : "Not synced yet");
+    bar.classList.toggle("gds-bad", stuck);
+    bar.firstChild.style.width = busy ? [8, 20, 45, 65, 85][syAt] + "%" : "100%";
+    put("#syNl", db.links.filter(l => !isPrivLink(l)).length);
+    put("#syNf", db.folders.filter(f => f.id !== PRIV).length);
+    put("#syNp", VAULT.open && VAULT.data ? VAULT.data.items.length : !vaultExists() ? 0 : st.vn != null ? st.vn : "–");
+    put("#sySay", !busy && st.err ? st.err : !busy && st.split === "gone" ? "Your passwords were deleted on another device. They are still here, so choose what to do." : !busy && st.split ? "This device and Google Drive have two separate sets of passwords. Choose which to keep." :
+      st.held && !st.split ? "Your passwords will sync the next time you open Passwords." :
+      "Locked with your sync password and kept in " + (st.who ? "the Google Drive of " + st.who : "your Google Drive") + ".");
+    if ((st.split || false) !== split) {
+      split = st.split || false;
+      q("#sySplit").innerHTML = split === "gone" ? '<div class="ksd-list gds-sets">' + act("vmine", VIC.key, "Keep them", "Puts them back on your other devices too") + act("vgone", IC.trash, "Delete them here too", "They can’t be brought back", " bad") + '</div>' : split ? '<div class="ksd-list gds-sets">' + act("vmine", VIC.key, "Keep this device’s passwords", "Replaces the ones in Google Drive") + act("vcloud", IC.download, "Use the ones in Google Drive", "Replaces the ones on this device", " bad") + '</div>' : "";
+    }
+    const d = st.did;
+    put("#syAgo", d ? ago(d.at) : ""); put("#syIn", d ? syWords(d.in) : "Nothing yet"); put("#syOut", d ? syWords(d.out) : "Nothing yet");
+    const go = busy ? ["Syncing…"] : { signin: ["Sign in again", "on"], pass: ["Type the sync password", "on"], gone: ["Put it back", "redo"], bad: ["Replace the cloud copy", "redo"] }[st.need] || ["Sync now", "now"];
+    if (go[0] !== foot) {
+      foot = go[0];
+      m.setActions([{ label: go[0], cls: "pri", keep: true, id: "syGo", fn: () => { doIt(go[1], m.foot.querySelector("#syGo")); } }]);
+      m.foot.querySelector("#syGo").disabled = busy;
+    }
   };
-  box.addEventListener("click", async e => {
-    const b = e.target.closest("[data-sy]"); if (!b) return;
-    const k = b.dataset.sy;
+  async function doIt(k, b){
     if (k === "on") syTurnOn(b);
     else if (k === "now") syncNow(true);
-    else if (k === "off") { clearTimeout(syTimer); const st = syState(); sySave({ base: st.base, fid: st.fid, mark: st.mark }); m.close(); toast("Sync is off"); }   // kept so turning it on again picks up where it was
+    else if (k === "redo") { const st = syState(); st.redo = true; sySave(st); syncNow(true); }
+    else if (k === "newpass") {
+      const p = await askPass("Change the sync password", "Use at least 10 characters. Nobody can recover it if you forget it. Your other devices will stop syncing until you type it there too.", true, "Change it", null, "New password");
+      if (!p) return;
+      await syRunning;
+      const st = syState(); if (!st.on) return;
+      st.npass = syPassSeal(p); sySave(st);
+      await syncNow(true);
+      const end = syState();
+      toast(end.npass ? "It will change at the next sync" : end.err || "Sync password changed");
+    }
+    else if (k === "off") { clearTimeout(syTimer); const st = syState(); sySave({ base: st.base, fid: st.fid, mark: st.mark, did: st.did }); m.close(); toast("Sync is off"); }   // kept so turning it on again picks up where it was
+    else if (k === "vgone") {
+      if (!(await confirmBox("Delete your passwords here?", "Every password, card and secure note on this device is erased and can’t be brought back.", "Delete", true))) return;
+      await syRunning;
+      vaultDelete(); VAULT.page = "home"; VAULT.sub = ""; vaultDraw(); syncNow(true);
+    }
     else if (k === "vmine" || k === "vcloud") {
-      if (!(await confirmBox("Passwords", k === "vmine" ? "Replace the passwords in the cloud with the ones on this device?" : "Replace the passwords on this device with the ones in the cloud?", "Replace", true))) return;
+      if (syState().split !== "gone" && !(await confirmBox("Passwords", k === "vmine" ? "Replace the passwords in the cloud with the ones on this device?" : "Replace the passwords on this device with the ones in the cloud?", "Replace", true))) return;
+      await syRunning;
       const st = syState(); st.vforce = k === "vmine" ? "mine" : "cloud"; sySave(st);
       if (k === "vcloud") vaultLock();
       syncNow(true);
     } else if (k === "wipe") {
-      if (!(await confirmBox("Delete the cloud copy?", "The synced data is removed from your Google Drive and sync is turned off here. What’s on this device stays.", "Delete", true))) return;
+      if (!(await confirmBox("Delete the cloud copy?", "The synced data is removed from your Google Drive and sync is turned off here. Everything on this device stays, and your other devices will say that sync has stopped.", "Delete", true))) return;
       m.close(); toast("Deleting the cloud copy…");
-      try { let f; while ((f = await DRIVE.find())) await DRIVE.remove(f.id); } catch (er) { toast("Couldn’t delete it. " + er.message); return; }
-      clearTimeout(syTimer); sySave({}); toast("Cloud copy deleted");
+      // sync goes off first and a running one is let finish, or it would put the copy straight back
+      const st = syState();
+      clearTimeout(syTimer); sySave(Object.assign({}, st, { on: false }));
+      await syRunning;
+      try { let f, n = 0; while (n++ < 20 && (f = await DRIVE.find())) await DRIVE.remove(f.id); }
+      catch (er) { sySave(Object.assign({}, st, { on: true })); syncSoon(30000); toast("Couldn’t delete it. " + er.message.replace(" It will try again by itself.", ""), { ms: 6000 }); return; }
+      sySave({}); toast("Cloud copy deleted");
     }
-  });
+  }
+  m.body.addEventListener("click", e => { const b = e.target.closest("[data-sy]"); if (b) doIt(b.dataset.sy, b); });
   syNote();
+  tick = setInterval(syNote, 20000);
+  // what it shows should be how things are now
+  const st = syState();
+  if (!syRunning && !st.need && (syWaits || st.err || now() - (st.last || 0) > 60000)) syncNow(false);
+  if (!st.who && !st.need) syWho();
 }
+// the address of the Google account, only ever kept on this device
+function syWho(){ DRIVE.who().then(w => { const st = syState(); if (w && st.on) { st.who = w; sySave(st); syNote(); } }).catch(() => {}); }
 // An earlier version could swap this device's links for the cloud's when joining sync, leaving the originals in Trash.
 // They are put back as they were, once, without anyone having to do anything.
 function syMend(){

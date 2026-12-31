@@ -116,7 +116,7 @@ function settingsDialog(start){
   const row = (k, icon, title, sub, cls, off) => '<button type="button" class="ksd-row' + (cls || "") + '" data-s="' + k + '"' + (off ? " disabled" : "") + '>' + icon + '<span><b>' + title + '</b><i>' + sub + '</i></span></button>';
   const group = (title, rows) => rows ? '<div class="ksd-h">' + title + '</div><div class="ksd-list">' + rows + '</div>' : "";
   const data =
-    group("Keep it safe", (SHOW_NAT ? row("sync", IC.refresh, "Google Drive sync", "The same links and passwords on every device") : "") + row("backup", IC.download, "Backup and restore", "Save, send or import a file")) +
+    group("Keep it safe", (SHOW_NAT ? row("sync", IC.refresh, "Google Drive sync", sySub("The same links and passwords on every device")) : "") + row("backup", IC.download, "Backup and restore", "Save, send or import a file")) +
     group("Clear", (SHOW_NAT ? row("clear", IC.clock, "Browsing data", "Cookies, cache and history") + row("shield", IC.shield, "Shield data", "Statistics and query log") : "") + row("trash", IC.trash, "Trash", inTrash(), "", !(db.trash || []).length)) +
     group("Passwords", vaultExists() || window.__DEMO ? row("pwexp", VIC.key, "Export passwords", "To a file, encrypted") + row("pwdel", IC.trash, "Delete all passwords", "Removes the vault from this device", " bad") : "") +
     group("Start over", row("wipe", IC.alert, "Reset everything", "Back to how it was when installed", " bad"));
@@ -138,6 +138,7 @@ function settingsDialog(start){
   let sec = typeof start === "string" ? start : "";
   let onSize = null;
   const m = modal({ title: "Settings", body: html, wide: true, actions: [{ label: "Done", cls: "pri" }], onClose: () => KSET_WIDE.removeEventListener("change", onSize) });
+  m.again = () => syRow(m.body, "The same links and passwords on every device");
   m.el.querySelector(".sheet").classList.add("kset-sheet");
   const show = () => {
     const wide = KSET_WIDE.matches, cur = sec || secs[0][0];
