@@ -63,8 +63,8 @@ class MainActivity : Activity() {
         js("try{KD.setEngine('" + key + "')}catch(e){}")
     }
 
-    private val bgDark = 0xFF0F1115.toInt()
-    private val bgLight = 0xFFE8E4DA.toInt()
+    private val bgDark: Int get() = Skin.now?.takeIf { !it.light }?.bg ?: 0xFF0F1115.toInt()
+    private val bgLight: Int get() = Skin.now?.takeIf { it.light }?.bg ?: 0xFFE8E4DA.toInt()
     private val appUrl = "https://appassets.androidplatform.net/app/index.html"
 
     // ---------- start-up ----------
@@ -104,6 +104,7 @@ class MainActivity : Activity() {
         DevTools.applyLayout(this)
         // start in the look the app was last in, so a light start doesn't show black before the library draws
         dark = getSharedPreferences("kd_native", 0).getBoolean("dark", true)
+        Skin.load(this)
         val startC = if (dark) bgDark else bgLight
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(startC))
         window.statusBarColor = startC
@@ -1660,6 +1661,10 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun setThemeMode(mode: String) { runOnUiThread { browser.themeMode = mode; followThemeMode(mode) } }
+
+        /** The colours of the chosen theme, empty for the standard look. Sent just before setTheme, which paints them. */
+        @JavascriptInterface
+        fun setSkin(json: String) { runOnUiThread { Skin.set(this@MainActivity, json) } }
 
         @JavascriptInterface
         fun setTheme(theme: String) { runOnUiThread { applyTheme(theme != "light") } }

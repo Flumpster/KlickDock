@@ -110,7 +110,7 @@ const KSET_WIDE = window.matchMedia("(min-width: 720px)");
 function settingsDialog(start){
   const s = db.settings;
   const look =
-    '<div class="fld"><span class="lbl">Theme</span>' + segHtml("sTheme", [["system", "Device"], ["dark", "Dark"], ["light", "Light"]], s.theme) + '</div>' +
+    '<div class="fld"><span class="lbl">Theme</span>' + segHtml("sTheme", [["system", "Device"], ["dark", "Dark"], ["light", "Light"]], s.theme) + '<div class="kth-row">' + ["dark", "light"].map(k => '<label data-kth-for="' + k + '"><span>' + (k === "dark" ? "Dark colours" : "Light colours") + '</span><div class="kse-box"><span class="kth-now"></span><select class="field" aria-label="' + (k === "dark" ? "Dark colours" : "Light colours") + '">' + Object.keys(THEMES[k]).map(v => '<option value="' + v + '" data-kth="' + k + '">' + THEMES[k][v][0] + '</option>').join("") + '</select></div></label>').join("") + '</div></div>' +
     '<div class="ksd-list tx-row"><button type="button" class="ksd-row" data-s="cardtext">' + IC.edit + '<span><b>App text</b><i>Fonts, colours and bold</i></span></button></div>' +
     toggleHtml("sPinIcons", "Show pinned links as icons", "Off shows the Pinned row as cards. On shows small icon tiles.", !s.pinCards) +
     '<div class="fld"><span class="lbl">Launch animation</span>' + segHtml("sSplash", [["on", "On"], ["day", "Off for a day"], ["week", "Off for a week"], ["off", "Off"]], splashChoice()) + '<span class="hint">A short logo animation when KlickDock opens. Tap it to skip.</span></div>' +
@@ -166,7 +166,11 @@ function settingsDialog(start){
   KSET_WIDE.addEventListener("change", onSize);
   m.body.querySelector(".kset-nav").onclick = e => { const b = e.target.closest("[data-kset]"); if (b) { sec = b.dataset.kset; show(); m.body.scrollTop = 0; m.body.querySelector(".kset-panes").scrollTop = 0; } };
   show();
-  bindSeg(m.body, "sTheme", v => { s.theme = v; persist(); applyTheme(); });
+  const kthShow = () => m.body.querySelectorAll("[data-kth-for]").forEach(l => { const k = l.dataset.kthFor, was = s[themeKey(k === "dark")], v = THEMES[k][was] ? was : "";
+    l.hidden = s.theme !== "system" && s.theme !== k; l.querySelector("select").value = v; l.querySelector(".kth-now").innerHTML = themeSwatch(k, v); });
+  m.body.querySelectorAll("[data-kth-for] select").forEach(x => { x.onchange = () => { s[themeKey(x.closest("[data-kth-for]").dataset.kthFor === "dark")] = x.value; persist(); applyTheme(); kthShow(); }; });
+  kthShow();
+  bindSeg(m.body, "sTheme", v => { s.theme = v; persist(); applyTheme(); kthShow(); });
   bindSeg(m.body, "sOpen", v => { s.openMode = v; persist(); });
   // the launch sound has nothing to play with when the animation is off for good
   const soundOff = () => { const b = m.body.querySelector("#sSplashSound"), off = db.settings.splash === "off"; b.disabled = off; b.closest(".sw").classList.toggle("ks-off", off); };
@@ -201,7 +205,7 @@ function settingsDialog(start){
   const fill = setsFill = m.again = () => {
     const q = k => m.body.querySelector(k), pick = (id, v) => { if (q(id) && q(id).value !== String(v)) q(id).value = v; };
     const say = (k, t) => { const i = q('[data-s="' + k + '"] i'); if (i && i.textContent !== t) i.textContent = t; };
-    setSeg(m.body, "sTheme", s.theme); setSeg(m.body, "sOpen", s.openMode); setSeg(m.body, "sSplash", splashChoice()); soundOff();
+    setSeg(m.body, "sTheme", s.theme); kthShow(); setSeg(m.body, "sOpen", s.openMode); setSeg(m.body, "sSplash", splashChoice()); soundOff();
     setToggle(m.body, "sSplashSound", s.splashSound !== false); setToggle(m.body, "sPinIcons", !s.pinCards);
     say("backup", inBackup()); say("trash", inTrash()); q('[data-s="trash"]').disabled = !(db.trash || []).length;
     if (!SHOW_NAT) return;

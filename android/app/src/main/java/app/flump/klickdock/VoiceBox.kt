@@ -37,10 +37,11 @@ class VoiceBox(private val act: Activity, private val light: Boolean, private va
     private lateinit var mic: MicView
     private var finished = false
 
-    private val card = if (light) 0xFFFFFFFF.toInt() else 0xFF171A21.toInt()
-    private val line = if (light) 0xFFD8D2C4.toInt() else 0xFF495061.toInt()
-    private val ink = if (light) 0xFF181A20.toInt() else 0xFFEEF1F6.toInt()
-    private val muted = if (light) 0xFF5F6676.toInt() else 0xFF98A1B3.toInt()
+    private val skin = Skin.now?.takeIf { it.light == light && it.accent == accent }   // not in private mode, which has its own accent
+    private val card = skin?.sheet ?: if (light) 0xFFFFFFFF.toInt() else 0xFF171A21.toInt()
+    private val line = skin?.edge ?: if (light) 0xFFD8D2C4.toInt() else 0xFF495061.toInt()
+    private val ink = skin?.ink ?: if (light) 0xFF181A20.toInt() else 0xFFEEF1F6.toInt()
+    private val muted = skin?.muted ?: if (light) 0xFF5F6676.toInt() else 0xFF98A1B3.toInt()
 
     /** The rings: three bold circles around the disc that spread out and brighten with the voice level, then fade back. */
     private inner class MicView(ctx: Context) : View(ctx) {
@@ -74,7 +75,7 @@ class VoiceBox(private val act: Activity, private val light: Boolean, private va
             p.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r, accent, Color.HSVToColor(hsv), Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, r * (1f + 0.04f * lvl), p)
             p.shader = null
-            glyph.color = 0xFF1B1204.toInt(); glyph.style = Paint.Style.FILL
+            glyph.color = skin?.onAccent ?: 0xFF1B1204.toInt(); glyph.style = Paint.Style.FILL
             val s = dp(34) / 24f
             c.save(); c.translate(cx - 12f * s, cy - 12f * s); c.scale(s, s)
             c.drawRoundRect(RectF(9f, 2f, 15f, 14f), 3f, 3f, glyph)
@@ -112,7 +113,7 @@ class VoiceBox(private val act: Activity, private val light: Boolean, private va
         words.minHeight = dp(54)
         val lang = label(Locale.getDefault().displayName.replaceFirstChar { it.uppercase() }, 12f, muted)
         val cancel = label("Cancel", 15f, ink, true)
-        cancel.background = GradientDrawable().also { it.setColor(Color.TRANSPARENT); it.cornerRadius = dp(14).toFloat(); it.setStroke(dp(1), if (light) line else 0xFF495061.toInt()) }
+        cancel.background = GradientDrawable().also { it.setColor(Color.TRANSPARENT); it.cornerRadius = dp(14).toFloat(); it.setStroke(dp(1), line) }
         cancel.setOnClickListener { close() }
         col.addView(status, LinearLayout.LayoutParams(-1, -2))
         col.addView(mic, LinearLayout.LayoutParams(-1, dp(170)).also { it.topMargin = dp(12) })   // keeps the widest ring clear of the heading

@@ -171,7 +171,7 @@ const plural = (n, a, b) => n + " " + (n === 1 ? a : (b || a + "s"));
 
 // ---- saved data ----
 const KEY = "kd1";
-const DEFAULTS = { lockWhen: "away", theme: "system", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tDesc: "", tFDesc: "", tFTitle: "", tFMeta: "", tFTags: "", tFSide: "", tFButtons: "", tFHead: "", tBold: "", tBig: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
+const DEFAULTS = { lockWhen: "away", theme: "system", themeDark: "", themeLight: "", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tDesc: "", tFDesc: "", tFTitle: "", tFMeta: "", tFTags: "", tFSide: "", tFButtons: "", tFHead: "", tBold: "", tBig: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
 let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [] };
 // A link has one main folder (folder) and any number of extra ones (xf). It shows up in every one of them.
 const fids = l => l.folder ? [l.folder].concat(l.xf || []) : [];
@@ -901,7 +901,7 @@ function pickFromSelect(sel){
     if (o.disabled || o.hidden) return;
     const on = o.value === sel.value;
     const eng = o.dataset.eng;   // search engines carry their icon. The tick sits at the end of the row
-    items.push({ icon: eng ? engIcon(eng) : "", small: on ? "✓" : "", label: o.textContent.replace(/\u00a0/g, " ").trim() || o.value, fn: () => {
+    items.push({ icon: eng ? engIcon(eng) : o.dataset.kth ? themeSwatch(o.dataset.kth, o.value) : "", small: on ? "✓" : "", label: o.textContent.replace(/\u00a0/g, " ").trim() || o.value, fn: () => {
       if (sel.value === o.value) return;
       sel.value = o.value;
       sel.dispatchEvent(new Event("change", { bubbles: true }));
@@ -938,10 +938,23 @@ function setToggle(root, id, on){ const b = root.querySelector("#" + id); if (b)
 
 // ---- theme ----
 const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+// the themes on offer for dark and for light, each with page, card and accent colour for its swatch
+const THEMES = {"dark": {"": ["Standard", "#0f1115", "#272c37", "#ffb224"], "oled": ["OLED", "#000000", "#232325", "#dcdcde"], "slate": ["Slate", "#1b1e22", "#363c43", "#b3c0cd"], "moss": ["Moss", "#131513", "#30352f", "#b4bfa8"], "mocha": ["Mocha", "#161311", "#37302b", "#cbb69e"], "graphite": ["Graphite", "#212121", "#3e3e3e", "#c8c8c8"], "ink": ["Ink", "#0b0e14", "#242d3c", "#9db0cc"], "petrol": ["Petrol", "#0f1719", "#29393e", "#98b9b9"], "rosewood": ["Rosewood", "#181213", "#3b2f30", "#caa7a3"], "brass": ["Brass", "#141414", "#333231", "#c4b080"]}, "light": {"": ["Standard", "#e8e4da", "#f7f5f0", "#e08e00"], "white": ["White", "#f1f1f2", "#ffffff", "#2b2b2f"], "mist": ["Mist", "#e4e7ea", "#fafbfc", "#475666"], "linen": ["Linen", "#eeebe6", "#fdfcfa", "#6b5847"], "lichen": ["Lichen", "#e3e6e1", "#fafbf9", "#4d5d4e"], "silver": ["Silver", "#d3d4d6", "#f4f4f5", "#3a3d43"], "porcelain": ["Porcelain", "#f1f3f6", "#ffffff", "#33465f"], "clay": ["Clay", "#eae2de", "#fcf9f8", "#7a5146"], "eucalyptus": ["Eucalyptus", "#dfe6e6", "#f9fbfb", "#3d5f60"], "parchment": ["Parchment", "#f0ebdc", "#fdfbf5", "#675a31"]}};
+const themeKey = dark => dark ? "themeDark" : "themeLight";
+const themeSwatch = (mode, k) => { const t = THEMES[mode][k] || THEMES[mode][""]; return '<span class="kth-sw">' + t.slice(1).map(c => '<i style="background:' + c + '"></i>').join("") + "</span>"; };
+// the colours of the theme in use, for the browser and the phone's own bars
+function themeColours(light){
+  const cs = getComputedStyle(document.documentElement), o = { light };
+  ["bg", "surface", "surface2", "surface3", "line", "edge", "ink", "muted", "accent", "accent-ink", "bad"].forEach(k => { o[k] = cs.getPropertyValue("--" + k).trim(); });
+  return JSON.stringify(o);
+}
 function applyTheme(){
   const t = db.settings.theme;
   const dark = t === "dark" || (t !== "light" && (!darkQuery || darkQuery.matches));
   document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  const skin = db.settings[themeKey(dark)], on = !!skin && Object.prototype.hasOwnProperty.call(THEMES[dark ? "dark" : "light"], skin);
+  if (on) document.documentElement.setAttribute("data-kth", skin); else document.documentElement.removeAttribute("data-kth");
+  nat("setSkin", on ? themeColours(!dark) : "");
   nat("setThemeMode", t || "system");
   nat("setTheme", dark ? "dark" : "light");
   applyText();

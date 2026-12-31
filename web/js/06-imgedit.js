@@ -232,6 +232,7 @@ function openImageEditor(o){
     const imgs = new Map(); // added pictures by id, outside S so undo steps stay small
     const wet = document.createElement("canvas"), ink = document.createElement("canvas"), whole = document.createElement("canvas");
     const COLS = ["#ffffff", "#000000", "#ffb224", "#ff5a5f", "#4cc9f0", "#7bd88f"];
+    const ROW_COLS = ["#ffffff", "#000000", "#ffb224", "#ff5a5f", "#ff5a8a", "#7c4dff", "#4cc9f0", "#7bd88f"];   // with the plus, one full line of nine
     const MORE_INKS = ["#ffd60a", "#ff6a00", "#ff5a8a", "#7c4dff", "#1f6feb", "#1fa35b", "#8a93a6"];
     const bar = (cls) => '<div class="ied-row ied-item ' + cls + '">' + [["cp", "Copy"], ["up", "To front"], ["dn", "To back"], ["rm", "Delete"]].map(a => '<button class="btn sm" type="button" data-o="' + a[0] + '">' + a[1] + "</button>").join("") + "</div>";
     const html =
@@ -276,8 +277,11 @@ function openImageEditor(o){
     const FONTS = { def: "system-ui, sans-serif", serif: "serif", mono: "monospace", cond: "sans-serif-condensed, sans-serif", casual: "casual, cursive",
       round: "v-round, sans-serif", script: "v-script, cursive", poster: "v-poster, sans-serif-condensed, sans-serif" };
     const BGS = [["#111318"], ["#f2efe8"], ["#ffb224", "#ff5a5f"], ["#4cc9f0", "#4a3fbf"], ["#7bd88f", "#0a5c38"], ["#ffffff"], ["#000000"], ["#e5383b"], ["#1f6feb"], ["#1fa35b"], ["#7c4dff"],
-      ["#ff5a8a", "#7c4dff"], ["#ffd60a", "#ff6a00"], ["#232a3f", "#05060a"], ["#2ee6c8", "#1f6feb"], ["#e5383b", "#3b0a45"]];
-    const SOLIDS = [0, 1, 5, 6, 7, 8, 9, 10], GRADS = [2, 3, 4, 11, 12, 13, 14, 15];
+      ["#ff5a8a", "#7c4dff"], ["#ffd60a", "#ff6a00"], ["#232a3f", "#05060a"], ["#2ee6c8", "#1f6feb"], ["#e5383b", "#3b0a45"],
+      ["#c9ced8"], ["#8b93a3"], ["#ff7a1a"], ["#ffb224"], ["#14b8a6"], ["#38bdf8"], ["#ff5a8a"], ["#8b5a3c"], ["#1e2f6b"],
+      ["#ffb199", "#ff3d77"], ["#f3b0fc", "#b321c9"], ["#9b6bff", "#2f2a7d"], ["#38bdf8", "#1e3a8a"], ["#a7f3d0", "#0c9a99"], ["#dcf24f", "#22a35a"], ["#f7dcae", "#a8602c"], ["#f8fafc", "#a3aec0"], ["#8a94a6", "#2b3242"]];
+    // three rows of six with the first square and the plus. A card picture has no first square, so it gets a light grey as well
+    const SOLIDS = [5, 1, 17, 0, 6, 7, 18, 19, 9, 20, 21, 8, 10, 22, 23, 24], GRADS = [12, 2, 25, 15, 11, 26, 27, 3, 14, 28, 29, 4, 30, 31, 32, 33, 13];
     const FILTERS = { none: "", mono: "grayscale(1)", warm: "sepia(.4) saturate(1.3)", cool: "sepia(.35) hue-rotate(165deg) saturate(1.2)", soft: "blur", vivid: "saturate(1.6) contrast(1.12)", sepia: "sepia(.9)", faded: "contrast(.8) brightness(1.15) saturate(.75)" };
     const fontOf = t => (t.b ? "800 " : "500 ") + t.size + "px " + FONTS[t.font || "def"];
     const light = c => { const n = parseInt(c.slice(1), 16); return (n >> 16) * 0.3 + (n >> 8 & 255) * 0.59 + (n & 255) * 0.11 > 140; };
@@ -785,12 +789,12 @@ function openImageEditor(o){
       const head = t => "<h4>" + t + "</h4>";
       const anyDot = what => '<button type="button" class="ied-c cw-add iex-any" data-a="any"' + (what ? ' data-v="' + what + '"' : "") + ' aria-label="Any colour"><i>+</i></button>';
       const dot = (a, v, css, label) => '<button type="button" class="ied-c" data-a="' + a + '" data-v="' + v + '" style="background:' + css + '" aria-label="' + label + '"></button>';
-      const colours = () => '<div class="iex-colours"><div class="iex-chips">' + COLS.map(c => dot("c", c, c, "Colour " + c)).join("") + anyDot() + "</div></div>";
+      const colours = () => '<div class="iex-colours"><div class="iex-chips iex-nine">' + ROW_COLS.map(c => dot("c", c, c, "Colour " + c)).join("") + anyDot() + "</div></div>";
       const grid = SHAPES.map((p, i) => '<button type="button" class="iex-bdg' + (i >= 12 ? " iex-extra" : "") + '" data-a="shape" data-v="' + p[0] + '" aria-label="' + p[1] + '"><canvas width="220" height="150"></canvas></button>').join("");
       const thumb = (k, i) => { const c = k.startsWith("cut/") ? CUTS[i % CUTS.length] : ""; return '<button type="button" data-a="sticker" data-v="' + k + '" data-c="' + c + '" aria-label="' + k.split("/")[1].replace(/-fill$/, "").replace(/-/g, " ") + '"><img alt="" loading="lazy" src="' + stickerUrl(k, c) + '"></button>'; };
       const packed = (p, from, to) => Object.keys(p.items).slice(from, to).map((n, i) => thumb(p.id + "/" + n, from + i)).join("");
       const more = what => '<button class="btn sm iex-more" type="button" data-a="more" data-v="' + what + '" aria-expanded="false">+ More ' + what + "</button>";
-      const swatches = (list, kind) => '<div class="iex-chips cw-row">' + (kind === "solid" && !(o.blank && !o.clear) ? b("bg", o.blank ? "See-through" : "Picture", -1) : "") +
+      const swatches = (list, kind) => '<div class="iex-chips cw-row">' + (kind !== "solid" ? "" : !o.blank || o.clear ? '<button type="button" class="ied-c ' + (o.blank ? "iex-clear" : "iex-own") + '" data-a="bg" data-v="-1" aria-label="' + (o.blank ? "See-through" : "Your photo") + '"></button>' : dot("bg", 16, BGS[16][0], "Light grey")) +
         list.map((n, i) => dot("bg", n, BGS[n].length > 1 ? "linear-gradient(135deg," + BGS[n].join(",") + ")" : BGS[n][0], (kind === "solid" ? "Colour " : "Gradient ") + (i + 1))).join("") +
         '<button type="button" class="ied-c cw-add" data-a="cw" data-v="' + kind + '" aria-label="' + (kind === "solid" ? "Custom colour" : "Custom gradient") + '"><i>+</i></button></div>';
       const words = () => '<span class="iex-lab">Text colour</span>' + row(b("tc", "Auto", "") + ["#ffffff", "#111318", "#ffb224", "#ff5a5f", "#4cc9f0", "#7bd88f"].map(c => dot("tc", c, c, "Text colour " + c)).join(""));
@@ -811,7 +815,7 @@ function openImageEditor(o){
           '<div class="iex-photo">' + head("Hide something") + row(b("blur", "+ Blur an area")) +
           '<div class="iex-sel" data-for="blur">' + row(b("mode", "Blocks", "blocks"), b("mode", "Frosted", "frost"), b("mode", "Solid cover", "solid")) +
           row(b("shape2", "Box", "box"), b("shape2", "Oval", "oval")) + sl("str", "Strength", 1, 10) +
-          '<div class="iex-chips" data-row="bc">' + COLS.map(c => dot("bc", c, c, "Cover colour " + c)).join("") + anyDot("bc") + "</div>" +  "</div></div>",
+          '<div class="iex-chips iex-nine" data-row="bc">' + ROW_COLS.map(c => dot("bc", c, c, "Cover colour " + c)).join("") + anyDot("bc") + "</div>" +  "</div></div>",
         Text: '<div class="iex-sel" data-for="text">' + sayAdd +
           sl("size", "Size", 8, Math.round(H0 * 0.7)) + sl("rot", "Rotate", -180, 180) + colours() +
           head("Font") + '<div class="iex-chips iex-fonts">' + [["Default", "def"], ["Serif", "serif"], ["Mono", "mono"], ["Narrow", "cond"], ["Casual", "casual"], ["Rounded", "round"], ["Script", "script"], ["Poster", "poster"]].map(f => b("font", '<span style="font-family:' + FONTS[f[1]] + '">' + f[0] + "</span>", f[1])).join("") + "</div>" +
@@ -845,6 +849,10 @@ function openImageEditor(o){
       w.el.classList.add("iex-wrap");
       // starting from nothing, the background is the first thing to choose
       if (o.blank) { const hs = [...w.body.querySelectorAll('[data-tab="Picture"] h4')].filter(x => /^(Solid|Gradient)/.test(x.textContent)); hs[0].parentNode.prepend(...hs.flatMap(h => [h, h.nextElementSibling])); }
+      // the first background square is the photo itself
+      const own = w.body.querySelector(".iex-own");
+      if (own) { const c = document.createElement("canvas"), k = Math.max(92 / im.naturalWidth, 92 / im.naturalHeight); c.width = c.height = 92;
+        try { c.getContext("2d").drawImage(im, 46 - im.naturalWidth * k / 2, 46 - im.naturalHeight * k / 2, im.naturalWidth * k, im.naturalHeight * k); own.style.backgroundImage = "url(" + c.toDataURL("image/jpeg", 0.8) + ")"; } catch (e) {} }
       // each heading and what belongs to it sits in its own card
       w.body.querySelectorAll(".iex-panel h4").forEach(h => {
         const card = document.createElement("div"); card.className = "iex-grp";

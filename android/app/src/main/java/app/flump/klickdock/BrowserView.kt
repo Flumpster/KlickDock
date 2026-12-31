@@ -544,21 +544,23 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     // colours follow the library's light and dark switch
     // private mode has its own violet look, in light and dark
-    private val bgC: Int get() = if (priv) (if (light) 0xFFE4DCF3.toInt() else 0xFF1D1630.toInt()) else if (light) 0xFFE8E4DA.toInt() else 0xFF0F1115.toInt()
-    private val barC: Int get() = if (priv) (if (light) 0xFFDDD3F2.toInt() else 0xFF2A2140.toInt()) else if (light) 0xFFDCD6C8.toInt() else 0xFF171A21.toInt()
-    private val chipC: Int get() = if (priv) (if (light) 0xFFEAE4F7.toInt() else 0xFF3A2F57.toInt()) else if (light) 0xFFF7F5F0.toInt() else 0xFF1E222B.toInt()
+    /** The chosen theme, or none for the standard look and in private mode. */
+    private val skin: Skin? get() = if (priv) null else Skin.now?.takeIf { it.light == light }
+    private val bgC: Int get() = skin?.bg ?: (if (priv) (if (light) 0xFFE4DCF3.toInt() else 0xFF1D1630.toInt()) else if (light) 0xFFE8E4DA.toInt() else 0xFF0F1115.toInt())
+    private val barC: Int get() = skin?.bar ?: (if (priv) (if (light) 0xFFDDD3F2.toInt() else 0xFF2A2140.toInt()) else if (light) 0xFFDCD6C8.toInt() else 0xFF171A21.toInt())
+    private val chipC: Int get() = skin?.chip ?: (if (priv) (if (light) 0xFFEAE4F7.toInt() else 0xFF3A2F57.toInt()) else if (light) 0xFFF7F5F0.toInt() else 0xFF1E222B.toInt())
     /** Cards and chips in the Shield windows: light beige in the light theme, like the cards in the app's pages. */
     private val cardC: Int get() = if (priv) chipC else if (light) 0xFFF7F5F0.toInt() else chipC
     /** The Shield windows themselves: the same beige as the dialogs in the app's pages. */
-    private val sheetC: Int get() = if (priv) (if (light) 0xFFF0ECFA.toInt() else barC) else if (light) 0xFFF2EFE8.toInt() else barC
-    private val chipOnC: Int get() = if (priv) (if (light) 0xFFDDD3F2.toInt() else 0xFF4A3D6E.toInt()) else if (light) 0xFFEDE8DC.toInt() else 0xFF2B303C.toInt()
-    private val inkC: Int get() = if (priv) (if (light) 0xFF1E1633.toInt() else 0xFFEAE6F7.toInt()) else if (light) 0xFF14161C.toInt() else 0xFFEEF1F6.toInt()
-    private val mutedC: Int get() = if (priv) (if (light) 0xFF6A5F8C.toInt() else 0xFFB9AEDB.toInt()) else if (light) 0xFF3A4050.toInt() else 0xFF98A1B3.toInt()
-    private val lineC: Int get() = if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF3F3460.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF2A2F3A.toInt()
-    private val pillC: Int get() = if (!priv && !light) 0xFF272C37.toInt() else chipOnC   // inside the address bar and the home button, a touch darker than the selected tab in dark
-    private val edgeC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFF857D69.toInt() else 0xFF495061.toInt()   // the brighter outline of the address bar
-    private val splitC: Int get() = if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF7565A8.toInt()) else if (light) lineC else 0xFF59617A.toInt()   // the line between the Shield button and the site's icon
-    val accent: Int get() = if (priv) (if (light) 0xFF7C4DFF.toInt() else 0xFFB79CFF.toInt()) else if (light) 0xFFD17F00.toInt() else 0xFFFFB224.toInt()
+    private val sheetC: Int get() = skin?.sheet ?: (if (priv) (if (light) 0xFFF0ECFA.toInt() else barC) else if (light) 0xFFF2EFE8.toInt() else barC)
+    private val chipOnC: Int get() = skin?.chipOn ?: (if (priv) (if (light) 0xFFDDD3F2.toInt() else 0xFF4A3D6E.toInt()) else if (light) 0xFFEDE8DC.toInt() else 0xFF2B303C.toInt())
+    private val inkC: Int get() = skin?.ink ?: (if (priv) (if (light) 0xFF1E1633.toInt() else 0xFFEAE6F7.toInt()) else if (light) 0xFF14161C.toInt() else 0xFFEEF1F6.toInt())
+    private val mutedC: Int get() = skin?.muted ?: (if (priv) (if (light) 0xFF6A5F8C.toInt() else 0xFFB9AEDB.toInt()) else if (light) 0xFF3A4050.toInt() else 0xFF98A1B3.toInt())
+    private val lineC: Int get() = skin?.line ?: (if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF3F3460.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF2A2F3A.toInt())
+    private val pillC: Int get() = skin?.pill ?: (if (!priv && !light) 0xFF272C37.toInt() else chipOnC)   // inside the address bar and the home button, a touch darker than the selected tab in dark
+    private val edgeC: Int get() = skin?.edge ?: (if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFF857D69.toInt() else 0xFF495061.toInt())   // the brighter outline of the address bar
+    private val splitC: Int get() = skin?.split ?: (if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF7565A8.toInt()) else if (light) lineC else 0xFF59617A.toInt())   // the line between the Shield button and the site's icon
+    val accent: Int get() = skin?.accent ?: (if (priv) (if (light) 0xFF7C4DFF.toInt() else 0xFFB79CFF.toInt()) else if (light) 0xFFD17F00.toInt() else 0xFFFFB224.toInt())
 
     // the little app logo follows the light and dark switch too
     private val brandIcons = mutableListOf<android.widget.ImageView>()
@@ -913,9 +915,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         post { barsFitSoon(60L) }
     }
 
+    private var skinSeen: Skin? = null
     fun setLight(on: Boolean) {
-        val changed = light != on
-        light = on
+        val changed = light != on || skinSeen !== Skin.now
+        light = on; skinSeen = Skin.now
         applyColors()
         if (changed) {
             // a page can change colour with the theme without loading again, so the colour read from it before is out of date
@@ -2382,8 +2385,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 d.cornerRadius = dp(if (side) 16 else 20).toFloat()
                 // side tabs in dark get a lighter box, so each one stands out from the rail
                 val lift = side && !light && !priv
-                d.setColor(if (on) chipOnC else if (lift) 0xFF2B303C.toInt() else chipC)
-                if (on) d.setStroke(dp(2), accent) else if (lift) d.setStroke(dp(3) / 2, 0xFF59617A.toInt()) else d.setStroke(dp(1), ctlC)
+                d.setColor(if (on) chipOnC else if (lift) (if (skin != null) chipOnC else 0xFF2B303C.toInt()) else chipC)
+                if (on) d.setStroke(dp(2), accent) else if (lift) d.setStroke(dp(3) / 2, splitC) else d.setStroke(dp(1), ctlC)
                 t.chip?.background = d
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
@@ -3742,7 +3745,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     // ---------- address bar ----------
 
     /** The saved star: the accent, a little softer in light mode where the full amber is harsh. */
-    private val starC: Int get() = if (light && !priv) 0xFFE3A94A.toInt() else accent
+    private val starC: Int get() = if (light && !priv && skin == null) 0xFFE3A94A.toInt() else accent
 
     private fun paintStar() {
         starBtn.setImageResource(if (starSaved) R.drawable.ic_star_on else R.drawable.ic_star)
@@ -4124,7 +4127,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         engBtn.setTextColor(accent)
         engBtn.background = GradientDrawable().also {   // rounded and outlined to sit inside the address bar's end, a shade lighter than the bar so it can be seen
             it.cornerRadius = dp(100).toFloat()
-            it.setColor(if (priv) (if (light) 0xFFF4F1FC.toInt() else 0xFF57487F.toInt()) else if (light) 0xFFF9F7F2.toInt() else 0xFF353B49.toInt())
+            it.setColor(if (priv) (if (light) 0xFFF4F1FC.toInt() else 0xFF57487F.toInt()) else skin?.lifted ?: (if (light) 0xFFF9F7F2.toInt() else 0xFF353B49.toInt()))
             it.setStroke(dp(3) / 2, if (priv && !light) 0xFF705CA8.toInt() else edgeC)
         }
         address.setPadding(if (blank || typing) dp(66) else if (siteIcon.visibility == View.VISIBLE) dp(if (siteIcon.background != null) 79 else 73) else dp(14), 0, if (typing) dp(40) else if (translateBtn.visibility == View.VISIBLE) dp(60) else if (starBtn.visibility == View.VISIBLE) dp(20) else dp(14), 0)   // under a button the text runs on into its fade
@@ -4684,7 +4687,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         p.showAtLocation(act.window.decorView, Gravity.NO_GRAVITY, x, y)
     }
 
-    private fun dangerC() = if (light) 0xFFD33A3A.toInt() else 0xFFFF7A7A.toInt()
+    private fun dangerC() = skin?.danger ?: if (light) 0xFFD33A3A.toInt() else 0xFFFF7A7A.toInt()
 
     // ---------- menu ----------
 
@@ -4754,7 +4757,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (it0.label.startsWith("#")) {
                 tileRow = null
                 if (boxed) { newGroup = true; groupName = it0.label.removePrefix("#").trim(); return@forEach }
-                if (col.childCount > 0) col.addView(View(context).also { it.setBackgroundColor(if (!priv && !light) 0xFF474E5E.toInt() else splitC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
+                if (col.childCount > 0) col.addView(View(context).also { it.setBackgroundColor(if (!priv && !light && skin == null) 0xFF474E5E.toInt() else splitC) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).also { it.setMargins(dp(14), dp(5), dp(14), dp(5)) })
                 return@forEach
             }
             if (mid) {
@@ -5720,13 +5723,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun errPal(): Map<String, String> = mapOf(
-        "ink" to (if (light) "#181a20" else "#eef1f6"),
-        "muted" to (if (light) "#5f6676" else "#98a1b3"),
-        "bg" to (if (light) "#f5f3ef" else "#0f1115"),
-        "card" to (if (light) "rgba(255,255,255,.86)" else "rgba(23,26,33,.84)"),
-        "line" to (if (light) "#d8d2c4" else "#2a2f3a"),
-        "edge" to (if (light) "#6f6753" else "#8a93a8"),
-        "acc" to (if (light) "#c27800" else "#ffb224"),
+        "ink" to (skin?.let { hex(it.ink) } ?: if (light) "#181a20" else "#eef1f6"),
+        "muted" to (skin?.let { hex(it.muted) } ?: if (light) "#5f6676" else "#98a1b3"),
+        "bg" to (skin?.let { hex(it.bg) } ?: if (light) "#f5f3ef" else "#0f1115"),
+        "card" to (skin?.let { "rgba(" + Color.red(it.chip) + "," + Color.green(it.chip) + "," + Color.blue(it.chip) + ",.86)" } ?: if (light) "rgba(255,255,255,.86)" else "rgba(23,26,33,.84)"),
+        "line" to (skin?.let { hex(it.line) } ?: if (light) "#d8d2c4" else "#2a2f3a"),
+        "edge" to (skin?.let { hex(it.edge) } ?: if (light) "#6f6753" else "#8a93a8"),
+        "acc" to (skin?.let { hex(it.accent) } ?: if (light) "#c27800" else "#ffb224"),
         "orb" to (if (light) "0.45" else "0.3"))
 
     /** Switches an open error page to the current theme in place, so the orbs keep floating and the colours fade. */
@@ -6062,7 +6065,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     private val badC = 0xFFFF6B6F.toInt()
 
     private fun tint(c: Int, a: Int): Int = (c and 0x00FFFFFF) or (a shl 24)
-    private val fieldC: Int get() = if (priv) (if (light) 0xFFF3EEFB.toInt() else 0xFF211A36.toInt()) else if (light) 0xFFF4F0E6.toInt() else 0xFF11141A.toInt()
+    private val fieldC: Int get() = skin?.field ?: (if (priv) (if (light) 0xFFF3EEFB.toInt() else 0xFF211A36.toInt()) else if (light) 0xFFF4F0E6.toInt() else 0xFF11141A.toInt())
     private fun roundBg(fill: Int, r: Int, stroke: Int = 0): GradientDrawable = GradientDrawable().also { it.cornerRadius = dp(r).toFloat(); it.setColor(fill); if (stroke != 0) it.setStroke(dp(1), stroke) }
     private fun lineSoft(): Int = if (light) tint(lineC, 0x88) else edgeC   // round the cards in a window
     /** Round buttons, chips, fields and switches, which keep the address bar's brighter outline in the dark. */
@@ -6167,8 +6170,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
 
     /** The accent colour for small text and outlines. In the light theme it is a deeper shade so it can be read on white. */
     /** Text and marks that sit on a filled accent colour: white on the violet of the private light look, near black on the others. */
-    private val onAccent: Int get() = if (priv && light) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
-    private val accentInk: Int get() = if (light) (if (priv) 0xFF5B34D6.toInt() else 0xFFC27800.toInt()) else accent
+    private val onAccent: Int get() = skin?.onAccent ?: (if (priv && light) 0xFFFFFFFF.toInt() else 0xFF000000.toInt())
+    private val accentInk: Int get() = skin?.accent ?: (if (light) (if (priv) 0xFF5B34D6.toInt() else 0xFFC27800.toInt()) else accent)
 
     private fun pill(ctx: Context, label: String, filled: Boolean, small: Boolean = false, onClick: () -> Unit): TextView {
         val v = TextView(ctx)
@@ -6311,7 +6314,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             box.set(0f, 0f, w, h)
             c.drawRoundRect(box, h / 2, h / 2, paint)
             val r = h / 2 - dp(4)
-            paint.color = if (checked) (if (light) 0xFFFFFFFF.toInt() else onAccent) else (if (light) 0xFFFFFFFF.toInt() else 0xFFB8BFCC.toInt())
+            paint.color = if (checked) (if (light) 0xFFFFFFFF.toInt() else onAccent) else (if (light) 0xFFFFFFFF.toInt() else skin?.ink ?: 0xFFB8BFCC.toInt())
             c.drawCircle(if (checked) w - h / 2 else h / 2, h / 2, r, paint)
         }
     }
@@ -6378,7 +6381,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
 
     private fun styleSwitch(sw: Switch) {
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else 0xFFB8BFCC.toInt()))
+        sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else skin?.muted ?: 0xFFB8BFCC.toInt()))
         sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(tint(accent, 0x66), ctlC))
     }
 
@@ -7642,7 +7645,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             r.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val sw = Switch(ctx)
             sw.isChecked = isOn
-            sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else 0xFFB8BFCC.toInt()))
+            sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else skin?.muted ?: 0xFFB8BFCC.toInt()))
             sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf((accent and 0x00FFFFFF) or 0x66000000, ctlC))
             sw.setOnCheckedChangeListener { _, v -> change(v) }
             r.addView(sw)
@@ -7669,7 +7672,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             fun paint(sel: String) {
                 views.forEachIndexed { i, v ->
                     val on = opts[i].first == sel
-                    v.setTextColor(if (on) (if (light) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()) else inkC)
+                    v.setTextColor(if (on) (skin?.onAccent ?: if (light) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()) else inkC)
                     v.background = rounded(if (on) accent else ctlC, 14)
                 }
             }
