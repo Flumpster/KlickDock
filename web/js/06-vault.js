@@ -347,9 +347,45 @@ function vHost(u){
 }
 // the address to open, or nothing for one that isn't a web page, such as an Android app's
 const vWeb = u => { u = String(u || "").trim(); return !u ? "" : /^https?:/i.test(u) ? u : /^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? "" : "https://" + u.replace(/^\/+/, ""); };
-function vHostMatch(page, item){
-  const p = vHost(page); if (!p) return false;
-  return ((item.login && item.login.uris) || []).some(u => { const h = vHost(u); return h && (p === h || p.endsWith("." + h)); });
+// The part of an address that belongs to one owner: accounts.shop.co.uk gives shop.co.uk. "" when nobody else shares it (a number address, or a
+// shared ending such as github.io itself), null when the list doesn't know the ending, as with names on a home network. SiteNames.kt does the same.
+let vEnds = null;
+function vSite(h){
+  if (!h || h.includes(":") || /^[\d.]+$/.test(h)) return "";
+  if (!vEnds) vEnds = new Set(SITE_ENDS.split(" "));
+  const p = h.split(".");
+  for (let i = 0; i < p.length; i++) {
+    const r = p.slice(i).join("."), up = p.slice(i + 1).join(".");
+    if (vEnds.has("!" + r)) return r;
+    if (vEnds.has(r) || (up && vEnds.has("*." + up))) return i ? p.slice(i - 1).join(".") : "";
+  }
+  return null;
+}
+// How near a login saved for host h is to page p: 0 the same address, 1 under it, 2 another address of the same site, 9 not the same site
+function vNear(p, h, mode){
+  if (!p || !h) return 9;
+  if (p === h) return 0;
+  if (mode === "host") return 9;
+  const s = vSite(p), under = p.endsWith("." + h);
+  if (s === null) return under && h.includes(".") ? 1 : 9;
+  return s && s === vSite(h) ? (under ? 1 : 2) : 9;
+}
+function vItemNear(page, item){
+  const p = vHost(page), mode = db.settings.vaultMatch || "base";
+  return Math.min(9, ...((item.login && item.login.uris) || []).map(u => vNear(p, vHost(u), mode)));
+}
+const vHostMatch = (page, item) => vItemNear(page, item) < 9;
+// The login a password typed on this page belongs to, or nothing when it is a new one. old is the one it replaces, when the page asked for it.
+// Vault.place in the app does the same, so the button there can say what will happen.
+function vPlace(url, user, pass, old){
+  user = String(user || "").toLowerCase();
+  let l = vLogins().map(i => ({ i, n: vItemNear(url, i) })).filter(x => x.n < 9);
+  l = !user && old ? l.filter(x => x.i.login.password === old) : l.filter(x => (x.i.login.username || "").toLowerCase() === user);
+  const best = Math.min(...l.map(x => x.n)); l = l.filter(x => x.n === best).map(x => x.i);
+  const same = l.find(i => i.login.password === pass); if (same) return same;
+  const was = old ? l.filter(i => i.login.password === old) : []; if (was.length) l = was;
+  // several that fit equally well: only certain when they are for this very address and name, anything else is saved as a new one
+  return l.length > 1 && (best === 2 || !user) ? null : l[0] || null;
 }
 // a login still named after its web address goes by the bookmark's name instead. A name typed by hand stays
 function vShown(i){
@@ -568,11 +604,11 @@ async function vaultImportText(text, askPw){
 }
 
 // ---- saving a login the browser saw ----
-function vaultSaveLogin(url, user, pass){
+function vaultSaveLogin(url, user, pass, old, apart){
   if (!VAULT.open) return "locked";
   const host = vHost(url); if (!host || !pass) return "bad";
   const D = VAULT.data;
-  const have = vLogins().find(i => vHostMatch(url, i) && (i.login.username || "").toLowerCase() === String(user || "").toLowerCase());
+  const have = apart ? null : vPlace(url, user, pass, old);
   if (have) {
     if (have.login.password === pass) return "same";
     have.login.password = pass; have.updated = now(); vaultSave(); vaultDraw(); return "updated";
@@ -598,7 +634,7 @@ window.KD = window.KD || {};
 window.KD.vaultState = () => VAULT.open ? "open" : (vaultExists() ? "locked" : "none");
 window.KD.vaultUnlockPw = (pw, id) => { vaultUnlockPw(String(pw)).then(ok => nat("vaultResult", String(id), !!ok)); return "pending"; };
 window.KD.vaultUnlockQuick = id => { vaultUnlockQuick().then(ok => nat("vaultResult", String(id), !!ok)); return "pending"; };
-window.KD.vaultSaveLogin = (u, n, p) => vaultSaveLogin(String(u), String(n), String(p));
+window.KD.vaultSaveLogin = (u, n, p, old, apart) => vaultSaveLogin(String(u), String(n), String(p), String(old || ""), !!apart);
 window.KD.vaultAddSite = (id, u) => vaultAddSite(String(id), String(u));
 window.KD.vaultShow = id => { vaultShow(String(id)); };
 

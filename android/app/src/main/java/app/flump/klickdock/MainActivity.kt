@@ -1513,7 +1513,10 @@ class MainActivity : Activity() {
 
         /** The open vault's logins, kept in memory only so the browser can fill them. */
         @JavascriptInterface
-        fun vaultPush(json: String) { Vault.set(json) }
+        fun vaultPush(json: String) {
+            if (!SiteNames.ready) try { SiteNames.read(assets.open("js/00-sites.js").use { it.readBytes().toString(Charsets.UTF_8) }) } catch (e: Exception) { }
+            Vault.set(json)
+        }
 
         @JavascriptInterface
         fun vaultClear() { Vault.clear(); runOnUiThread { browser.vaultLocked() } }

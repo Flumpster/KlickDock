@@ -1620,7 +1620,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             @JavascriptInterface
             fun focus(key: String, kind: String) { if (key == afKey) act.runOnUiThread { onFormFocus(t, kind) } }
             @JavascriptInterface
-            fun submit(key: String, user: String, pass: String) { if (key == afKey) act.runOnUiThread { onFormSubmit(t, user.take(300), pass.take(300)) } }
+            fun submit(key: String, user: String, pass: String, old: String) { if (key == afKey) act.runOnUiThread { onFormSubmit(t, user.take(300), pass.take(300), old.take(300)) } }
             // whether login boxes get the key icon
             @JavascriptInterface
             fun can(key: String): Boolean { if (key != afKey || !afOn || t.priv) return false; val u = Uri.parse(t.url); return u.scheme == "https" && !afBlocked(u.host ?: return false) && Vault.exists(act) }
@@ -7864,7 +7864,10 @@ function follow(){if(!mv&&!hid)mv=setTimeout(function(){mv=0;if(!hid)stick()},80
 function stick(){var e=document.activeElement;if(isLogin(e)){var p=where(e);P.move(K,p[0],p[1],p[2],p[3],p[4])}}
 function scrolled(){if(!hid){if(!isLogin(document.activeElement))return;hid=1;P.move(K,0,0,0,0,0)}clearTimeout(st);st=setTimeout(function(){hid=0;stick()},160)}
 window.addEventListener('scroll',scrolled,true);window.addEventListener('resize',follow);if(window.visualViewport){visualViewport.addEventListener('resize',follow);visualViewport.addEventListener('scroll',scrolled)}
-function grab(form){var fs=form&&form.querySelectorAll?[].slice.call(form.querySelectorAll('input[type=password]')):pwFields(),p=null,i;for(i=0;i<fs.length;i++){if(fs[i].value){p=fs[i];break}}if(!p)return;var u=userFor(p);P.submit(K,u?u.value:'',p.value)}
+function acIs(e,s){return (e.autocomplete||'').toLowerCase().indexOf(s)>=0}
+function newOne(f){var a=f.filter(function(e){return acIs(e,'new-password')}),o=f.filter(function(e){return acIs(e,'current-password')})[0]||null;if(a.length){if(a.length>1&&a[0].value!==a[1].value)return null;return [a[0],o||f.filter(function(e){return a.indexOf(e)<0})[0]||null]}if(f.length<2)return [f[0],null];var x=f[0].value,y=f[1].value;if(f.length===2)return x===y?[f[0],null]:[f[1],f[0]];var z=f[2].value;if(y===z)return x===y?[f[0],null]:[f[1],f[0]];if(x===y)return [f[0],f[2]];return null}
+function hiddenUser(form){var l=[].filter.call((form||document).querySelectorAll('input'),function(e){var t=ty(e);return e.value&&(t==='text'||t==='email'||t==='hidden')&&acIs(e,'username')});return l.length?l[0].value:''}
+function grab(form){var fs=(form&&form.querySelectorAll?[].slice.call(form.querySelectorAll('input[type=password]')):pwFields()).filter(function(e){return !!e.value});if(!fs.length)return;var w=newOne(fs);if(!w)return;var u=userFor(fs[0]);P.submit(K,u?u.value:hiddenUser(form),w[0].value,w[1]?w[1].value:'')}
 document.addEventListener('submit',function(ev){try{grab(ev.target)}catch(x){}},true);
 document.addEventListener('click',function(ev){try{var b=ev.target.closest&&ev.target.closest('button,input[type=submit],input[type=button],[role=button]');if(!b)return;var tx=(b.innerText||b.value||'');if(b.type==='submit'||/log|sign|continue|submit|register|create|join|enter|next/i.test(tx))grab(b.form||null)}catch(x){}},true);
 document.addEventListener('keydown',function(ev){try{if(ev.key==='Enter'&&isPw(ev.target)&&ev.target.value)grab(ev.target.form||null)}catch(x){}},true);
@@ -7955,14 +7958,22 @@ else setv(ae,c);
         v.layoutParams = lp
     }
 
-    private fun showSaveChip(url: String, host: String, user: String, pass: String) {
+    private fun showSaveChip(url: String, host: String, user: String, pass: String, old: String) {
         hideSave()
-        val v = pill(context, "Save password?", true, true) { }
+        val at = if (Vault.open) Vault.place(host, user, pass, old, afMatch) else null
+        val had = at?.login   // the login this one will change
+        val v = pill(context, if (had != null) "Update password?" else "Save password?", true, true) { }
         val r = Runnable { hideSave() }
         v.setOnClickListener {
             removeCallbacks(r)   // once it has been tapped it waits for the answer
-            showThemedMenu(v, false, listOf(
-                MItem("Save to Passwords", sub = if (user.isNotEmpty()) user else host, icon = R.drawable.ic_key) { saveLogin(url, user, pass) },
+            val items = ArrayList<MItem>()
+            if (had != null) {
+                val who = listOf(had.user, if (at.far) Vault.from(host, had) ?: "" else "").filter { it.isNotEmpty() }.joinToString(" · ")
+                items.add(MItem("Update password", sub = who.ifEmpty { host }, icon = R.drawable.ic_key) { saveLogin(url, host, user, pass, old, false) })
+                // the same name on another address can be another account
+                if (at.far) items.add(MItem("Save as a new login", sub = host, icon = R.drawable.ic_key) { saveLogin(url, host, user, pass, old, true) })
+            } else items.add(MItem("Save to Passwords", sub = if (user.isNotEmpty()) user else host, icon = R.drawable.ic_key) { saveLogin(url, host, user, pass, old, false) })
+            showThemedMenu(v, false, items + listOf(
                 MItem("Not now", icon = R.drawable.ic_menu_later) { hideSave() },
                 MItem("Never for this site", icon = R.drawable.ic_menu_block) { neverSave(host); hideSave() }
             ), keepFocus = true, tiles = true)
@@ -8070,7 +8081,12 @@ else setv(ae,c);
         }
         if (!Vault.open) row("Unlock passwords", "", R.drawable.ic_lock) { askUnlock { showList(t, kind, at, true) } }
         else {
-            m.forEach { l -> val name = savedName(l, t.web.url); row(l.user.ifEmpty { name }, if (l.user.isNotEmpty()) name else "", R.drawable.ic_key) { fillLogin(t, l) } }
+            m.forEach { l ->
+                val name = savedName(l, t.web.url)
+                // one saved on another address of this site says which
+                val from = Vault.from(host, l)?.takeIf { !name.contains(it, true) } ?: ""
+                row(l.user.ifEmpty { name }, listOf(if (l.user.isNotEmpty()) name else "", from).filter { it.isNotEmpty() }.joinToString(" · "), R.drawable.ic_key) { fillLogin(t, l) }
+            }
             if (strong) row("Use a strong password", "", R.drawable.ic_key) { fillStrong(t) }
             row("Go to my passwords", "", R.drawable.ic_search) { searchLogins(t, host) }
         }
@@ -8193,18 +8209,18 @@ else setv(ae,c);
         act.toast("Strong password filled in")
     }
 
-    private fun onFormSubmit(t: Tab, user: String, pass: String) {
+    private fun onFormSubmit(t: Tab, user: String, pass: String, old: String) {
         val nowMs = System.currentTimeMillis()
         if (!afOn || !afAsk || t.priv || pass.isEmpty() || nowMs - lastSubmit < 3000L || t !== current) return
         val host = afHost(t) ?: return
         if (!Vault.exists(act)) return
         if (afBlocked(host)) return
-        if (Vault.open && Vault.match(host, afMatch).any { it.user.equals(user, true) && it.pass == pass }) return
+        if (Vault.open && Vault.place(host, user, pass, old, afMatch).same) return
         lastSubmit = nowMs
         val url = t.web.url ?: return
         postDelayed({
             // a sign-in window may have closed itself by now, the offer still shows
-            if (isOpen && current?.priv != true) showSaveChip(url, host, user, pass)
+            if (isOpen && current?.priv != true) showSaveChip(url, host, user, pass, old)
         }, 1200L)
     }
 
@@ -8216,14 +8232,16 @@ else setv(ae,c);
         act.toast("Won’t ask again for this site")
     }
 
-    private fun saveLogin(url: String, user: String, pass: String) {
+    private fun saveLogin(url: String, host: String, user: String, pass: String, old: String, apart: Boolean) {
         hideSave()
         val go = {
-            act.evalJs("(function(){try{return KD.vaultSaveLogin(" + JSONObject.quote(url) + "," + JSONObject.quote(user) + "," + JSONObject.quote(pass) + ")}catch(e){return 'bad'}})()") { r ->
+            act.evalJs("(function(){try{return KD.vaultSaveLogin(" + JSONObject.quote(url) + "," + JSONObject.quote(user) + "," + JSONObject.quote(pass) + "," + JSONObject.quote(old) + "," + apart + ")}catch(e){return 'bad'}})()") { r ->
                 act.toast(when (r) { "added" -> "Password saved"; "updated" -> "Password updated"; "same" -> "Already saved"; else -> "Couldn’t save it" })
             }
         }
-        if (Vault.open) go() else askUnlock { go() }
+        if (Vault.open) go()
+        // now that the passwords are open, one that would change a login from another address asks first
+        else askUnlock { val at = Vault.place(host, user, pass, old, afMatch); if (at.far && !at.same) showSaveChip(url, host, user, pass, old) else go() }
     }
 
     /** Opens the vault from the browser: with the phone's lock if that is on, otherwise with a box for the master password. */

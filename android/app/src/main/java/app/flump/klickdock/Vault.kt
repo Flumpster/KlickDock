@@ -45,11 +45,36 @@ object Vault {
 
     fun clear() { logins = emptyList(); open = false }
 
-    /** The logins whose saved sites are this host or a parent of it (mail.example.com matches example.com, evil-example.com doesn't). */
+    private fun bare(host: String) = host.lowercase().removePrefix("www.")
+    private fun near(h: String, l: Login, mode: String): Int = l.hosts.minOfOrNull { SiteNames.near(h, it, mode) } ?: SiteNames.FAR
+
+    /** The logins of this host's site, the ones saved for this very address first. evil-example.com never gets those of example.com. */
     fun match(host: String, mode: String = "base"): List<Login> {
-        val h = host.lowercase().removePrefix("www.")
+        val h = bare(host)
         if (h.isEmpty() || mode == "never") return emptyList()
-        return logins.filter { l -> l.hosts.any { x -> h == x || (mode != "host" && h.endsWith(".$x")) } }
+        return logins.map { it to near(h, it, mode) }.filter { it.second < SiteNames.FAR }.sortedBy { it.second }.map { it.first }
+    }
+
+    /** The address a login was saved for when it isn't the page's own, to show where it comes from. */
+    fun from(host: String, l: Login): String? {
+        val h = bare(host)
+        if (near(h, l, "base") < 2) return null
+        return l.hosts.minByOrNull { SiteNames.near(h, it, "base") }
+    }
+
+    /** Where a password typed on a page belongs: login null for a new one, same when it is already saved like this, far when it was saved on another address. */
+    class Place(val login: Login?, val same: Boolean, val far: Boolean)
+
+    /** The same choice as vPlace in 06-vault.js, so the button can say what will happen. */
+    fun place(host: String, user: String, pass: String, old: String, mode: String): Place {
+        val h = bare(host)
+        val all = logins.map { it to near(h, it, mode) }.filter { it.second < SiteNames.FAR }
+            .filter { (l, _) -> if (user.isEmpty() && old.isNotEmpty()) l.pass == old else l.user.equals(user, true) }
+        val best = all.minOfOrNull { it.second } ?: return Place(null, false, false)
+        var l = all.filter { it.second == best }.map { it.first }
+        l.firstOrNull { it.pass == pass }?.let { return Place(it, true, best == 2) }
+        if (old.isNotEmpty()) l.filter { it.pass == old }.let { if (it.isNotEmpty()) l = it }
+        return if (l.size > 1 && (best == 2 || user.isEmpty())) Place(null, false, false) else Place(l[0], false, best == 2)
     }
 
     fun wait(id: String, cb: (Boolean) -> Unit) { synchronized(waiters) { waiters[id] = cb } }

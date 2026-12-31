@@ -19,6 +19,11 @@ https://developer.android.com/studio/terms
 The ad and tracker filter lists (uBlock Origin uAssets, EasyList and EasyPrivacy) are not included in the app.
 The app downloads them from their own sites when it runs, and they keep their own licences.
 
+## Public Suffix List
+
+`web/js/00-sites.js` is made from the Public Suffix List, copyright its contributors, Mozilla Public License 2.0.
+The list is at https://publicsuffix.org/list and the licence at https://mozilla.org/MPL/2.0/
+
 ## Sticker packs in the picture editor
 
 Stickies color icons and Freehand color icons by Streamline, used under CC BY 4.0, shown with a white edge added.
