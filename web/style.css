@@ -24,6 +24,9 @@
 [data-theme="light"] .side-item.on { box-shadow: inset 0 0 0 1px rgba(224,142,0,.55); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html.pre #app { visibility: hidden; }
+html.kq-wait #content { opacity: 0; }
+html.kq-in #content { animation: kqIn .2s ease-out; }
+@keyframes kqIn { from { opacity: 0; } }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
 body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }

@@ -82,7 +82,7 @@ window.__tabList = list => {
   const m = menuSheet("Tabs", [
     { icon: IC.plus, label: "New tab", fn: () => nat("newTab", false) },
     { icon: IC.lock, label: "New private tab", fn: () => nat("newTab", true) },
-    n ? { icon: IC.x, label: "Close all tabs", danger: true, fn: () => confirmBox("Close all tabs?", n === 1 ? "1 tab will be closed." : n + " tabs will be closed.", "Close all", true).then(ok => { if (ok) nat("closeAllTabs"); }) } : null,
+    n ? { icon: IC.x, label: "Close all tabs", danger: true, fn: () => confirmBox("Close all tabs?", n === 1 ? "1 tab will be closed." : n + " tabs will be closed.", "Close all", true).then(ok => { if (ok) setTimeout(() => nat("closeAllTabs"), 230); }) } : null,
     n ? "-" : null
   ], "", $("tabsBtn"));
   if (!n) return;
@@ -119,6 +119,24 @@ window.addEventListener("keydown", e => {
   else if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !modals.length) { e.preventDefault(); $("q").focus(); }
 });
 
+// With no launch animation to cover it, the cards would be seen being drawn one picture at a time. They are held back until the pictures on
+// the first screen are ready (0.9s at most) and then fade in together. The bars and the side menu show at once.
+function softStart(){
+  const root = document.documentElement, end = now() + 900;
+  root.classList.add("kq-wait");
+  const show = () => { if (!root.classList.contains("kq-wait")) return; root.classList.replace("kq-wait", "kq-in"); setTimeout(() => root.classList.remove("kq-in"), 260); };
+  setTimeout(show, 900);
+  requestAnimationFrame(async () => {
+    for (let calm = 0; calm < 2 && now() < end; ) {   // looked at twice, as the list can be drawn again just after the start
+      const waiting = [...document.querySelectorAll("#content img")].filter(i => { const r = i.getBoundingClientRect(); return r.width && r.top < innerHeight && r.bottom > 0 && !i.dataset.kq; });
+      waiting.forEach(i => { i.dataset.kq = 1; });
+      calm = waiting.length ? 0 : calm + 1;
+      await Promise.all(waiting.map(i => i.decode().catch(() => {})));
+      await sleep(40);
+    }
+    show();
+  });
+}
 function boot(){
   loadDb();
   dbLoaded = true;
@@ -139,6 +157,7 @@ function boot(){
   // the very first start has the welcome slides, so it plays the launch sound on its own without the animation
   if (!window.__DEMO) { if (window.__quick) { } else if (db.settings.introDone || db.links.length) { if (splashWanted()) showSplash(); } else if (splashWanted() && db.settings.splashSound !== false) splashLoadSound().then(s => { if (s) splashPlay(s); }); maybeIntro(); }
   document.documentElement.classList.remove("pre");   // a first run goes straight to the welcome slides, with no flash of the empty library
+  if (db.links.length && !window.__DEMO && (window.__quick || !splashWanted())) softStart();
   render();
   setTimeout(warmPictures, 600);
   syncStart();

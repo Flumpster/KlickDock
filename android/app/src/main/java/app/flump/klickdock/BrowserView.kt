@@ -1959,9 +1959,21 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             .setNegativeButton("Cancel", null).create().also { it.show(); themeDialog(it) }
     }
 
-    private fun closeAll() {
+    private val leaving = ArrayList<WebView>()   // pages of closed tabs that are still to be shut down
+    /** Shutting a page down takes a moment, and forty at once would hold the screen up. They go one by one, a frame or two apart. */
+    private fun shutNext() {
+        if (leaving.isEmpty()) return
+        val w = leaving.removeAt(0)
+        content.removeView(w); w.stopLoading(); w.destroy()
+        if (leaving.isNotEmpty()) postDelayed({ shutNext() }, 25L)
+    }
+
+    private fun closeAll(atOnce: Boolean = false) {
         if (priv) { leavePrivate(true); return }
-        tabs.toList().forEach { content.removeView(it.web); it.web.stopLoading(); it.web.destroy() }
+        val busy = leaving.isNotEmpty()
+        tabs.toList().forEach { it.closing = true; it.web.visibility = View.GONE; leaving.add(it.web) }
+        if (atOnce) { leaving.toList().forEach { content.removeView(it); it.stopLoading(); it.destroy() }; leaving.clear() }
+        else if (!busy) postDelayed({ shutNext() }, 25L)
         tabs.clear()
         current = null
         row.removeAllViews()
@@ -1974,7 +1986,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Closes every tab, normal and private, for "Delete everything". */
     fun wipeTabs() {
         leavePrivate()
-        closeAll()
+        closeAll(true)   // nothing may still be running when the data is deleted
     }
 
     // ---------- private mode ----------
@@ -8355,6 +8367,8 @@ else setv(ae,c);
     fun onResume() { if (isOpen) current?.web?.onResume(); post { askWaiting() } }
 
     fun destroy() {
+        leaving.forEach { it.destroy() }
+        leaving.clear()
         (normalTabs + privateTabs).forEach { it.web.destroy() }
         normalTabs.clear(); privateTabs.clear()
     }
