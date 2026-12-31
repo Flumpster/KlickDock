@@ -2424,7 +2424,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** Each site's own icon, remembered so a tab has it from the start of a load and not only once the page hands it over. */
     private val siteIcons = HashMap<String, Bitmap?>()
-    private fun siteIconFile(host: String) = java.io.File(java.io.File(act.cacheDir, "siteicons"), Uri.encode(host) + ".png")
+    /** With the app's own files. They used to be in its cache, which the device may empty whenever it likes, and then every tab had to wait for its page again. */
+    private val iconDir: java.io.File by lazy {
+        val dir = java.io.File(act.filesDir, "siteicons")
+        try {
+            val old = java.io.File(act.cacheDir, "siteicons")
+            if (old.isDirectory && !dir.exists() && !old.renameTo(dir)) { old.copyRecursively(dir, true); old.deleteRecursively() }
+        } catch (e: Exception) { }
+        // nothing else tidies this folder, so the ones not renewed for longest go once there are a lot
+        Thread {
+            try { dir.listFiles()?.takeIf { it.size > 900 }?.sortedBy { it.lastModified() }?.let { all -> all.take(all.size - 600).forEach { it.delete() } } } catch (e: Exception) { }
+        }.start()
+        dir
+    }
+    private fun siteIconFile(host: String) = java.io.File(iconDir, Uri.encode(host) + ".png")
     private fun iconOf(t: Tab?, host: String): Bitmap? = ownIcon(t, host)?.let { b ->
         // on the dark colours a site's white icon stands in for its dark one, so its tabs all match
         if ((light && !priv) || toneOf(b) != DARK_ICON) b else paleOf(host) ?: b
@@ -2438,7 +2451,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
     // sites that were asked and have no icon. They are remembered like the icons are, so their tabs show the letter at once instead of a ring
     private val bareSites = HashMap<String, Boolean>()
-    private fun bareFile(host: String) = java.io.File(java.io.File(act.cacheDir, "siteicons"), Uri.encode(host) + ".none")
+    private fun bareFile(host: String) = java.io.File(iconDir, Uri.encode(host) + ".none")
     private fun isBare(host: String): Boolean = host.isNotEmpty() && bareSites.getOrPut(host) { try { bareFile(host).exists() } catch (e: Exception) { false } }
     private fun setBare(host: String, on: Boolean) {
         if (host.isEmpty() || isBare(host) == on) return
@@ -2458,7 +2471,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
     /** The white version of a site's icon, kept beside the other once the site has handed one over. */
     private val paleIcons = HashMap<String, Bitmap?>()
-    private fun paleIconFile(host: String) = java.io.File(java.io.File(act.cacheDir, "siteicons"), Uri.encode(host) + ".pale.png")
+    private fun paleIconFile(host: String) = java.io.File(iconDir, Uri.encode(host) + ".pale.png")
     private fun paleOf(host: String): Bitmap? {
         if (host.isEmpty()) return null
         if (!paleIcons.containsKey(host)) paleIcons[host] = try { android.graphics.BitmapFactory.decodeFile(paleIconFile(host).path) } catch (e: Exception) { null }
@@ -2479,7 +2492,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         siteIcons.clear()
         paleIcons.clear()
         bareSites.clear()
-        try { java.io.File(act.cacheDir, "siteicons").deleteRecursively() } catch (e: Exception) { }
+        try { iconDir.deleteRecursively() } catch (e: Exception) { }
     }
 
     private val DARK_ICON = 1
