@@ -64,7 +64,7 @@ function updBar(row, pct){
   bar.firstElementChild.style.width = pct != null && pct >= 0 ? Math.min(100, pct) + "%" : "";
 }
 function updView(o){
-  if (!updM || updM.closed) updM = modal({ title: "", sticky: true, focus: false, body: UPD_BODY, actions: [] });
+  if (!updM || updM.closed) { updM = modal({ title: "", sticky: true, focus: false, body: UPD_BODY, actions: [] }); updM.el.classList.add("upb-win"); }
   const m = updM;
   m.el.querySelector("h2").textContent = o.title;
   m.body.querySelector("#uText").textContent = o.text;
@@ -253,10 +253,17 @@ async function atStart(attempt){
   if (modals.length) return;
   if (updBusy()) return;
   nat("hideBrowser");   // the box lives in the library, so a browser covering it steps aside (its tabs stay)
+  updOffer(rel);
+}
+// The box that says a new version is there. Phones get it as a sentence, wide screens as the two versions side by side (upb- in the styles).
+function updOffer(rel){
+  const ver = (l, v, c) => '<div class="upb-ver' + c + '"><span>' + l + '</span><b>' + esc(v) + '</b></div>';
+  const body = '<p class="muted upb-say" style="margin:6px 0 8px">' + esc("Version " + rel.version + " is ready. You have " + appVersion + ". Download it now?") + '</p>' +
+    '<div class="upb-row">' + ver("You have", appVersion, "") + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' + ver("New version", rel.version, " upb-new") + '</div>';
   // only tapping Later snoozes it, so a box that gets closed by something else doesn't hide the update
   // pressing Download turns this same box into the progress bar
-  modal({ title: "Update available", sticky: true, body: '<p class="muted" style="margin:6px 0 8px">' + esc("Version " + rel.version + " is ready. You have " + appVersion + ". Download it now?") + '</p>',
-    actions: [{ label: "Later", fn: () => lsSet(LATER, JSON.stringify({ v: rel.version, t: now() })) }, { label: "Download", cls: "pri", keep: true, fn: m => { m.body.innerHTML = UPD_BODY; m.setActions([]); m._sig = undefined; updM = m; runUpdate(rel); } }] });
+  modal({ title: "Update available", sticky: true, body,
+    actions: [{ label: "Later", fn: () => lsSet(LATER, JSON.stringify({ v: rel.version, t: now() })) }, { label: "Download", cls: "pri", keep: true, fn: m => { m.body.innerHTML = UPD_BODY; m.setActions([]); m._sig = undefined; updM = m; runUpdate(rel); } }] }).el.classList.add("upb-win");
 }
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {

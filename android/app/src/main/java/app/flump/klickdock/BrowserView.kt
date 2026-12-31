@@ -2399,8 +2399,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (!siteIcons.containsKey(host)) siteIcons[host] = try { android.graphics.BitmapFactory.decodeFile(siteIconFile(host).path) } catch (e: Exception) { null }
         return siteIcons[host]
     }
+    // sites that were asked and have no icon. They are remembered like the icons are, so their tabs show the letter at once instead of a ring
+    private val bareSites = HashMap<String, Boolean>()
+    private fun bareFile(host: String) = java.io.File(java.io.File(act.cacheDir, "siteicons"), Uri.encode(host) + ".none")
+    private fun isBare(host: String): Boolean = host.isNotEmpty() && bareSites.getOrPut(host) { try { bareFile(host).exists() } catch (e: Exception) { false } }
+    private fun setBare(host: String, on: Boolean) {
+        if (host.isEmpty() || isBare(host) == on) return
+        bareSites[host] = on
+        try { val f = bareFile(host); if (on) { f.parentFile?.mkdirs(); f.createNewFile() } else f.delete() } catch (e: Exception) { }
+    }
     /** Nothing seen in a private tab is kept. */
     private fun keepIcon(host: String, icon: Bitmap, priv: Boolean) {
+        if (!priv) setBare(host, false)
         if (priv || host.isEmpty() || siteIcons[host]?.sameAs(icon) == true) return
         siteIcons[host] = icon
         try {
@@ -2431,6 +2441,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun forgetIcons() {
         siteIcons.clear()
         paleIcons.clear()
+        bareSites.clear()
         try { java.io.File(act.cacheDir, "siteicons").deleteRecursively() } catch (e: Exception) { }
     }
 
@@ -2539,10 +2550,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         tabMark(t, sideMode())
     }
     /** The load is over. An icon can arrive just after the page does, so the letter is held back a moment. */
-    private fun settleIcon(t: Tab) {
+    private fun settleIcon(t: Tab, wait: Long = 800L) {
         if (!t.iconWait) return
         val run = t.iconRun
-        t.web.postDelayed({ if (run == t.iconRun && t.iconWait) { t.iconWait = false; tabMark(t, sideMode()) } }, 800)
+        t.web.postDelayed({ if (run == t.iconRun && t.iconWait) { t.iconWait = false; tabMark(t, sideMode()) } }, wait)
     }
 
     /**
@@ -2562,8 +2573,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (t === current) updateNav()
             redrawChips()
         }
+        fun none() { if (!t.priv && !t.errorShown && !t.httpFail && wanted()) { setBare(host, true); redrawChips() } }
         fun fetchSaved() {
-            if (saved.isEmpty() || t.priv) return
+            if (saved.isEmpty() || t.priv) { none(); return }
             Thread {
                 val icon = try {
                     val bytes = android.util.Base64.decode(org.json.JSONObject(Net.image(saved)).optString("data").substringAfter(','), android.util.Base64.DEFAULT)
@@ -2572,8 +2584,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     size.inSampleSize = maxOf(1, maxOf(size.outWidth, size.outHeight) / 96)
                     size.inJustDecodeBounds = false
                     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
-                } catch (e: Throwable) { null } ?: return@Thread
-                post { if (wanted()) show(icon) }
+                } catch (e: Throwable) { null }
+                post { if (icon == null) none() else if (wanted()) show(icon) }
             }.start()
         }
         fun take(left: Int) {
@@ -2604,8 +2616,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             // the chosen picture, or else the site's own icon at the same size. A letter only while there is neither
             val own = iconOf(t, hostOf(t.url))
             val pic = chosen ?: own
-            val spin = pic == null && t.iconWait
-            val idle = pic == null && !t.loaded && t.url.startsWith("http")   // not opened yet, so no letter
+            val spin = pic == null && t.iconWait && !isBare(hostOf(t.url))
+            val idle = pic == null && !t.loaded && t.url.startsWith("http") && !isBare(hostOf(t.url))   // not opened yet, so no letter unless that is all it ever has
             val text = if (pic != null || spin || idle) "" else hostOf(t.url).take(1).uppercase()   // a new tab has the logo
             if (label.text?.toString() != text) label.text = text
             label.background = if (spin) t.spinner ?: spinRing(dp(22)).also { t.spinner = it } else if (idle) spinRing(dp(22), false) else if (pic != null) sideMark(backed(pic)) else if (text.isEmpty()) logoMark(dp(48)) else null
@@ -2616,8 +2628,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val icon = chosen ?: iconOf(t, host)
         val letter = host.take(1).uppercase()
         val tint = tabColor(t)
-        val spin = icon == null && t.iconWait
-        val idle = icon == null && !t.loaded && t.url.startsWith("http")
+        val spin = icon == null && t.iconWait && !isBare(host)
+        val idle = icon == null && !t.loaded && t.url.startsWith("http") && !isBare(host)
         val key = "${icon?.generationId} $letter $tint $spin $idle ${light && !priv}"
         if (t.markKey == key && label.compoundDrawables[0] != null) return
         t.markKey = key
@@ -5268,6 +5280,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         override fun onPageCommitVisible(view: WebView, url: String) {
             if (t === current && switchPic != null) switchDone()   // the picture is of the page before
             t.painted = true; view.tag = Color.WHITE; view.setBackgroundColor(Color.WHITE)
+            settleIcon(t, 3000L)   // a page can go on loading for long after it shows. An icon that comes later still takes the letter's place
             if (t === current) shell.invalidate()
             if (adsOn) view.evaluateJavascript(AD_JS, null)
             view.postDelayed({
