@@ -2705,6 +2705,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             // the old width goes on being drawn until the page has been laid out again, so the page is asked when it has the new one
             fun ready() {
                 if (going || switchPic !== v) return
+                // not laid out in its new place yet, so the page would be compared with its old width
+                if (isLayoutRequested || w.isLayoutRequested || (w is PullWeb && w.width != content.width)) { v.postDelayed({ ready() }, 16); return }
                 w.evaluateJavascript(SEEN_WIDE_JS) { r ->
                     val wide = r?.toFloatOrNull() ?: 0f
                     if (going || switchPic !== v) return@evaluateJavascript
@@ -5387,6 +5389,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (t === current && customView != null) leaveFullscreen()
         if (covering === t) covering = null
         val shown = t === current
+        if (shown && switchPic != null) switchDone()
         val seen = dead.visibility
         content.removeView(dead)
         dead.destroy()

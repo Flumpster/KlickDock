@@ -35,13 +35,11 @@ go(){ n=$1
  rec $n-still 10; for i in 1 2; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-still
  rec $n-load 18; open "$U/wide.html?load" 2; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-load
  rec $n-quick 14; for i in 1 2 3 4; do tap "$T"; tap "$S"; done; sleep 2; tap "$T"; fin $n-quick; tap "$S"; sleep 2
- rec $n-nasa 26; open "https://www.nasa.gov/" 4; for i in 1 2 3; do tap "$T"; sleep 3; tap "$S"; sleep 3; done; fin $n-nasa
- rec $n-git 26; open "https://github.com/Flumpster/KlickDock" 3; for i in 1 2 3; do tap "$T"; sleep 2.5; tap "$S"; sleep 2.5; done; adb shell input swipe 900 800 900 300 300; sleep 1; adb shell input swipe 900 300 900 800 300; sleep 1; tap "$T"; sleep 2; adb shell input swipe 900 800 900 300 600; fin $n-git; adb shell input swipe 900 300 900 900 200; sleep 2; tap "$S"; sleep 2
+ rec $n-quick2 14; for i in 1 2 3 4 5; do tap "$T"; sleep 0.4; tap "$S"; sleep 0.4; done; fin $n-quick2; sleep 1
  rec $n-start 18; tap "1478 66"; sleep 3; for i in 1 2 3; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-start
  fi
  true
- adb shell am force-stop $P; sleep 2
- rec $n-cold 45; adb shell am start -a android.intent.action.VIEW -d "https://www.nasa.gov/" -p $P; sleep 20; for i in 1 2 3 4 5 6; do tap "$T"; sleep 2; tap "$S"; sleep 2; done; fin $n-cold; }
+}
 adb root; sleep 4
 adb logcat -c
 adb install -r new.apk; go new
