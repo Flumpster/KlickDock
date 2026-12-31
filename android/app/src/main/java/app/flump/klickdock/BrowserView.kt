@@ -1121,8 +1121,30 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val bgTimeout = Runnable { bgNext() }
     private var loadRest = false   // saved tabs that are waiting for the browser to be opened
 
+    private var calm = false   // nothing loads while the app asks about closing all tabs
+    private val stopped = ArrayList<Tab>()   // the ones it stopped, which carry on if the answer is no
+    /** Pages that are still loading keep the device so busy that the question can't slide away smoothly, and they are most likely about to be closed. */
+    fun calmTabs(on: Boolean) {
+        if (on == calm) return
+        calm = on
+        if (on) {
+            removeCallbacks(bgTimeout)
+            stopped.clear()
+            normalTabs.forEach { if (it.loaded && it.web.progress < 100) stopped.add(it) }
+            stopped.forEach { it.web.stopLoading() }
+        } else {
+            val again = stopped.filter { normalTabs.contains(it) }
+            stopped.clear()
+            again.forEach { it.loaded = false }
+            bgQueue.removeAll(again.toSet())
+            bgQueue.addAll(0, again)
+            bgNext()
+        }
+    }
+
     private fun bgNext() {
         removeCallbacks(bgTimeout)
+        if (calm) return
         if (switchPic != null) { postDelayed(bgTimeout, 300); return }   // the page on screen is being laid out again, so the next one waits
         bgWait = null
         while (bgQueue.isNotEmpty()) {
@@ -1953,9 +1975,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun askCloseAll() {
         val ctx = ContextThemeWrapper(act, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        if (!priv) calmTabs(true)
         AlertDialog.Builder(ctx).setTitle("Close all " + tabs.size + " tabs?")
             .setMessage(if (priv) "Your private tabs are closed and what they left is cleared." else "They can’t be brought back.")
             .setPositiveButton("Close all") { _, _ -> closeAll() }
+            .setOnDismissListener { calmTabs(false) }
             .setNegativeButton("Cancel", null).create().also { it.show(); themeDialog(it) }
     }
 
@@ -1971,6 +1995,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun closeAll(atOnce: Boolean = false) {
         if (priv) { leavePrivate(true); return }
         val busy = leaving.isNotEmpty()
+        calm = false; stopped.clear(); bgQueue.clear(); bgWait = null
         tabs.toList().forEach { it.closing = true; it.web.visibility = View.GONE; leaving.add(it.web) }
         if (atOnce) { leaving.toList().forEach { content.removeView(it); it.stopLoading(); it.destroy() }; leaving.clear() }
         else if (!busy) postDelayed({ shutNext() }, 25L)

@@ -27,6 +27,8 @@ html.pre #app { visibility: hidden; }
 html.kq-wait #content { opacity: 0; }
 html.kq-in #content { animation: kqIn .2s ease-out; }
 @keyframes kqIn { from { opacity: 0; } }
+img.kq-late { opacity: 0; }
+img.kq-lit { animation: kqIn .3s ease-out; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
 body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }

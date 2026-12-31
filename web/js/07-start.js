@@ -82,7 +82,7 @@ window.__tabList = list => {
   const m = menuSheet("Tabs", [
     { icon: IC.plus, label: "New tab", fn: () => nat("newTab", false) },
     { icon: IC.lock, label: "New private tab", fn: () => nat("newTab", true) },
-    n ? { icon: IC.x, label: "Close all tabs", danger: true, fn: () => confirmBox("Close all tabs?", n === 1 ? "1 tab will be closed." : n + " tabs will be closed.", "Close all", true).then(ok => { if (ok) setTimeout(() => nat("closeAllTabs"), 230); }) } : null,
+    n ? { icon: IC.x, label: "Close all tabs", danger: true, fn: () => { nat("calmTabs", true); confirmBox("Close all tabs?", n === 1 ? "1 tab will be closed." : n + " tabs will be closed.", "Close all", true).then(ok => { if (ok) setTimeout(() => nat("closeAllTabs"), 230); else nat("calmTabs", false); }); } } : null,
     n ? "-" : null
   ], "", $("tabsBtn"));
   if (!n) return;
@@ -124,14 +124,22 @@ window.addEventListener("keydown", e => {
 function softStart(){
   const root = document.documentElement, end = now() + 900;
   root.classList.add("kq-wait");
-  const show = () => { if (!root.classList.contains("kq-wait")) return; root.classList.replace("kq-wait", "kq-in"); setTimeout(() => root.classList.remove("kq-in"), 260); };
+  // a picture that takes longer than that fades in on its own card instead of popping up
+  const late = () => document.querySelectorAll("#content img").forEach(i => {
+    if (i.complete) return;
+    i.classList.add("kq-late");
+    const done = () => { i.classList.remove("kq-late"); i.classList.add("kq-lit"); setTimeout(() => i.classList.remove("kq-lit"), 400); };
+    i.addEventListener("load", () => i.decode().then(done, done), { once: true });
+    i.addEventListener("error", done, { once: true });
+  });
+  const show = () => { if (!root.classList.contains("kq-wait")) return; late(); root.classList.replace("kq-wait", "kq-in"); setTimeout(() => root.classList.remove("kq-in"), 260); };
   setTimeout(show, 900);
   requestAnimationFrame(async () => {
     for (let calm = 0; calm < 2 && now() < end; ) {   // looked at twice, as the list can be drawn again just after the start
       const waiting = [...document.querySelectorAll("#content img")].filter(i => { const r = i.getBoundingClientRect(); return r.width && r.top < innerHeight && r.bottom > 0 && !i.dataset.kq; });
       waiting.forEach(i => { i.dataset.kq = 1; });
       calm = waiting.length ? 0 : calm + 1;
-      await Promise.all(waiting.map(i => i.decode().catch(() => {})));
+      await Promise.all(waiting.map(async i => { if (!i.complete) await new Promise(r => { i.addEventListener("load", r, { once: true }); i.addEventListener("error", r, { once: true }); }); await i.decode().catch(() => {}); }));
       await sleep(40);
     }
     show();

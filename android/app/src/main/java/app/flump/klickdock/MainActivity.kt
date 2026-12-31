@@ -1395,6 +1395,9 @@ class MainActivity : Activity() {
         fun closeAllTabs() { runOnUiThread { browser.closeNormalTabs() } }
 
         @JavascriptInterface
+        fun calmTabs(on: Boolean) { runOnUiThread { browser.calmTabs(on) } }
+
+        @JavascriptInterface
         fun newTab(privately: Boolean) { runOnUiThread { browser.newFromLibrary(privately) } }
 
         /** The library asks the browser to step aside (its tabs stay) so a box it wants to show, like the update prompt, is seen. */
