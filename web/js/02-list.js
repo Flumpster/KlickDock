@@ -523,45 +523,130 @@ function tileHtml(l){
     (l.ico ? '<img class="fb" decoding="sync" src="' + esc(l.ico) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : (l.pic || l.img) ? '<img class="fb" decoding="sync" src="' + esc(l.pic || l.img) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:var(--surface);width:100%;height:100%;padding:11px">' : "") + '</div><span class="nm">' + mark(l.title || d) + '</span><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
 
-function dayLabel(t){ try { const d = new Date(t), now = new Date(); return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" }); } catch (e) { return ""; } }
+// today, yesterday, or the date, with the year when it isn't this one
+function dayLabel(t){
+  try {
+    const d = new Date(t), n = new Date(), ago = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+    return ago === 0 ? "today" : ago === 1 ? "yesterday" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === n.getFullYear() ? undefined : "numeric" });
+  } catch (e) { return ""; }
+}
+// ---- Trash ----
+// Trash is what is on screen, not the library's own results of a search begun there.
+const trashOn = () => view.t === "trash" && (!query || hereOnly());
+const trashItem = id => (db.trash || []).find(x => x.l.id === id);
+// the folder it goes back to: the one it was in, or one of the same name if that has gone
+function trashPlace(x){ const id = fids(x.l)[0]; return folderById(id) ? folderName(id) : x.f && x.f[0] && x.f[0].length ? x.f[0][x.f[0].length - 1] : ""; }
+function trashRow(x){
+  const l = x.l, d = domain(l.url), to = trashPlace(x);
+  return '<div class="row trow' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + esc(l.id) + '" style="--h:' + linkHue(l) + '"><div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" loading="lazy" decoding="async" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
+    '<div class="rb"><div class="ttl">' + mark(l.title || d) + '</div><div class="meta"><span class="dm">' + mark(d) + '</span><span class="dot"></span><span class="trs-at">' + esc(dayLabel(x.at)) + '</span>' + (to ? '<span class="dot"></span><span class="fold">' + IC.folder + '<span class="fnm">' + mark(to) + '</span></span>' : "") + '</div>' + whyHtml(l) + '</div>' +
+    '<button class="btn sm trs-back" data-tact="restore" aria-label="Restore">' + IC.undo + '<span>Restore</span></button><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
+}
 function renderTrash(){
-  const T = trashFound();
+  const T = trashFound(), all = (db.trash || []).length, away = selecting ? awayN(T.map(x => x.l)) : 0;
   if (query) visibleLinks();   // for the number beside Everywhere
-  let h = '<div class="head thead"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length, "result") + ' for “' + esc(query.trim()) + '”' : T.length ? plural(T.length, "link") + (T.length >= 1000 ? ', full: the oldest drop off as new links are deleted' : ', the last 1,000 deleted links are kept') : "Nothing deleted") + '</div></div><div class="grow"></div>';
-  if (T.length && !query) h += '<button class="btn openall" data-tact="restoreAll">' + IC.refresh + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Delete all</button>';
+  let h = '<div class="head thead"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length, "result") + ' for “' + esc(query.trim()) + '”' : !all ? "Nothing deleted" : plural(all, "link") + (all >= 1000 ? " · full, the oldest drop off" : " · the last 1,000 are kept")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
+  if (T.length) h += '<button class="btn openall" data-act="select">' + IC.select + 'Select</button>';
+  if (T.length && !query) h += '<button class="btn openall" data-tact="restoreAll">' + IC.undo + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Empty</button>';
   h += '</div>' + (query ? searchBar() : "") + '<div id="clipHost"></div>';
   if (!T.length && query) h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing matches</h2><p>No deleted link fits this search.</p>' + noneActs() + '</div>';
   else if (!T.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links you delete wait here until you restore them or delete them for good.</p></div>';
-  else h += '<div class="rows">' + T.map(x => { const l = x.l, d = domain(l.url); return '<div class="row trow" data-tid="' + esc(l.id) + '" style="--h:' + linkHue(l) + '"><div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div><div class="rb"><div class="ttl">' + mark(l.title || d) + '</div><div class="meta"><span class="dm">' + mark(d) + '</span><span class="dot"></span><span class="dm">Deleted ' + esc(dayLabel(x.at)) + '</span></div></div><div class="rt"><button class="btn sm" data-tact="restore" data-tid="' + esc(l.id) + '">Restore</button><button class="btn sm danger" data-tact="del" data-tid="' + esc(l.id) + '">Delete</button></div></div>'; }).join("") + '</div>';
-  $("content").innerHTML = h; lastPinSig = "";
+  else h += '<div id="items" class="rows">' + T.map(trashRow).join("") + '</div>';
+  // like the other lists: the same place on screen after one has gone from it
+  const top = $("content").scrollTop, drawing = "trash|" + query, spot = drawing === drawnAs && top > 0 ? screenSpot() : [], tall = spot.length ? heights() : new Map();
+  $("content").innerHTML = h; lastPinSig = ""; drawnAs = drawing;
+  tall.forEach((t, id) => { const el = t > 0 && document.querySelector('#items > [data-id="' + id + '"]'); if (el) el.style.containIntrinsicBlockSize = "auto " + t + "px"; });
+  $("content").scrollTo({ top, behavior: "instant" });
+  const again = n => { if (drawnAs !== drawing || view.t !== "trash") return; backToSpot(spot); if (n) requestAnimationFrame(() => again(n - 1)); };
+  if (spot.length) again(3);   // and for a few frames, as the rows on screen get their real height
   document.body.classList.remove("reordering");
 }
-async function trashAct(a, id){
-  const T = db.trash || [];
-  if (a === "restore") {
-    const i = T.findIndex(x => x.l.id === id); if (i < 0) return;
-    const l = T[i].l;
-    if (findByUrl(l.url) && !(await confirmBox("Already in your library", "A link to this address is already saved. Restore this one as well?", "Restore", false))) return;
-    withUndo("Restored", () => {
-      const j = (db.trash || []).findIndex(x => x.l.id === id); if (j < 0) return;
-      setFolders(l, fids(l).filter(folderById));
-      db.links.push(l); db.trash.splice(j, 1);
-    });
-  } else if (a === "restoreAll") {
-    const all = T.slice(), dup = all.filter(x => findByUrl(x.l.url)).length;
-    if (!(await confirmBox("Restore " + plural(all.length, "link") + "?", dup ? dup + " of them " + (dup === 1 ? "has" : "have") + " an address already in your library. Those come back as copies." : "They go back to your library.", "Restore all", false))) return;
-    withUndo("Restored " + plural(all.length, "link"), () => {
-      all.forEach(x => { setFolders(x.l, fids(x.l).filter(folderById)); db.links.push(x.l); });
-      db.trash = [];
-    });
-  } else if (a === "del") {
-    if (!(await confirmBox("Delete this link for good?", "It can’t be restored after this.", "Delete", true))) return;
-    db.trash = T.filter(x => x.l.id !== id);
-  } else if (a === "emptyAll") {
-    if (!(await confirmBox("Delete everything in the trash?", plural(T.length, "link") + " will be gone for good.", "Delete all", true))) return;
-    db.trash = [];
+// Puts these back in the library, in the folders they were in. A folder that has gone since is made again.
+async function trashBack(ids, many){
+  const get = () => ids.map(trashItem).filter(Boolean);
+  let T = get(); if (!T.length) return;
+  // one that sync or an Undo has brought back already only leaves Trash, or the library would hold it twice
+  const keys = new Set(db.links.filter(l => !isPrivLink(l)).map(l => normKey(l.url)));
+  const back = T.filter(x => !byId(x.l.id)), dup = back.filter(x => keys.has(normKey(x.l.url))).length;
+  if (many || dup) {
+    const one = T.length === 1;
+    const say = !dup ? "" : one ? "A link to this address is in your library already. This one comes back beside it." : (dup === back.length ? "All of them have" : dup === 1 ? "1 of them has" : dup + " of them have") + " an address that is in your library already. " + (dup === 1 ? "It comes back as a second copy." : "Those come back as second copies.");
+    if (!(await confirmBox(one ? "Restore this link?" : "Restore " + plural(T.length, "link") + "?", say || "They go back to the folders they were in.", "Restore", false))) return;
+    T = get(); if (!T.length) return;
   }
+  clearSel();
+  const names = new Set(); let n = 0, l0 = null;
+  const doIt = () => {
+    const out = new Set(T);
+    T.forEach(x => {
+      if (byId(x.l.id)) return;
+      const l = x.l;
+      setFolders(l, fids(l).map((id, i) => folderById(id) ? id : folderAgain(x.f && x.f[i])));
+      names.add(l.folder ? folderName(l.folder) : ""); n++; l0 = l;
+      db.links.push(l);
+    });
+    db.trash = db.trash.filter(x => !out.has(x));
+  };
+  // worked out first, as the message says where they went
+  const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash });
+  doIt();
+  const undo = undoer(before);
   persist(); render();
+  const where = names.size === 1 ? [...names][0] : "";
+  toast(!n ? "Already back in your library" : (n === 1 ? "Restored" : "Restored " + plural(n, "link")) + (where ? " to " + where : ""), { action: "Undo", fn: () => { undo(); persist(); render(); } });
+}
+// the folder with these names, one inside the other, made where it is missing
+function folderAgain(path){
+  let up = null;
+  (path || []).forEach(name => { let f = folderTwin(name, up); if (!f) { f = { id: uid(), name, parent: up }; db.folders.push(f); } up = f.id; });
+  return up;
+}
+async function trashKill(ids, title, text, btn){
+  if (!ids.length || !(await confirmBox(title, text, btn, true))) return;
+  const out = new Set(ids);   // only what was asked about, not what sync put there meanwhile
+  clearSel(); db.trash = (db.trash || []).filter(x => !out.has(x.l.id));
+  persist(); render();
+}
+function trashAct(a, id){
+  const all = (db.trash || []).map(x => x.l.id), x = id && trashItem(id);
+  if (a === "restore") return trashBack([id]);
+  if (a === "restoreAll") return trashBack(all, true);
+  if (a === "del" && x) return trashKill([id], "Delete this link for good?", "“" + (x.l.title || domain(x.l.url)) + "” can’t be brought back after this.", "Delete");
+  if (a === "emptyAll") return trashKill(all, "Empty Trash?", (all.length === 1 ? "The link in it is" : "All " + all.length + " links in it are") + " deleted for good.", "Empty");
+}
+// a look at the page before restoring it, which counts as nothing
+const trashPeek = l => (effectiveMode(l) === "external" ? openExternal(l.url) : openInternal(l.url, l.title));
+function trashMenu(x, btn){
+  const l = x.l, to = trashPlace(x);
+  const m = menuSheet(l.title || domain(l.url), [
+    { icon: IC.undo, label: "Restore", small: to || "No folder", fn: () => trashBack([l.id]) },
+    { icon: IC.ext, label: "Open page", fn: () => trashPeek(l) },
+    { icon: IC.copy, label: "Copy link", fn: () => copyText(l.url, "Link copied") },
+    "-",
+    { icon: IC.trash, label: "Delete for good", danger: true, fn: () => trashAct("del", l.id) }
+  ], l.url, null, btn);
+  m.el.classList.add("lt-menu");
+  const pic = l.ico || l.icon;
+  m.el.querySelector(".kw-tile").innerHTML = "<b>" + esc(letter(l)) + "</b>" + (pic ? '<img class="fb' + (l.ico ? " lt-own" : "") + '" src="' + esc(pic) + '" alt="" referrerpolicy="no-referrer">' : "");
+}
+// the bar while selecting in Trash
+function trashBar(bar){
+  const there = new Set((db.trash || []).map(x => x.l.id)), gone = [...sel].filter(id => !there.has(id));
+  gone.forEach(id => sel.delete(id));
+  if (gone.length && !sel.size && !selManual) selecting = false;
+  document.body.classList.toggle("selecting", selecting);
+  document.querySelectorAll('[data-act="select"]').forEach(b => b.classList.toggle("on", selecting));
+  bar.hidden = !selecting; if (!selecting) return;
+  const vis = trashFound(), all = vis.length > 0 && vis.every(x => sel.has(x.l.id));
+  const b = (act, ic, nm) => '<button class="icon-btn" data-sel="' + act + '" aria-label="' + nm + '"' + (act !== "all" && !sel.size ? " disabled" : "") + '>' + ic + '<span>' + nm + '</span></button>';
+  bar.innerHTML = '<button class="icon-btn" data-sel="cancel" aria-label="Cancel">' + IC.x + '</button><span class="cnt">' + sel.size + '<span class="w"> selected</span></span>' + b("all", IC.select, all ? "None" : "All") + b("back", IC.undo, "Restore") + b("kill", IC.trash, "Delete");
+}
+function trashSel(a){
+  const vis = trashFound().map(x => x.l), ids = (db.trash || []).filter(x => sel.has(x.l.id)).map(x => x.l.id);
+  if (a === "cancel") { clearSel(); render(); }
+  else if (a === "all") { const on = !vis.every(l => sel.has(l.id)); vis.forEach(l => sel[on ? "add" : "delete"](l.id)); syncSel(); }
+  else if (a === "back") return trashBack(ids, ids.length > 1);
+  else if (a === "kill") { const away = awayN(vis); return trashKill(ids, "Delete " + plural(ids.length, "link") + " for good?", (ids.length === 1 ? "It" : "They") + " can’t be brought back after this." + (away ? " " + (away === 1 ? "1 of them isn’t" : away + " of them aren’t") + " in the list on screen." : ""), "Delete"); }
 }
 
 // Above the reading list: its two halves, and the one thing to do with all of what is shown.
@@ -613,7 +698,7 @@ function renderMain(){
   kzApply();   // each section has its own pinched size
   if (view.t === "vault") { renderVaultMain(); return; }
   lit = searchTerms(query).map(x => x.t); whyPaths = lit.length ? folderPaths() : null;
-  if (view.t === "trash" && (!query || hereOnly())) { renderTrash(); return; }
+  if (trashOn()) { renderTrash(); return; }
   const list = visibleLinks();
   const total = db.links.filter(l => !isPrivLink(l)).length;
   const mode = layoutMode();
@@ -700,6 +785,8 @@ function watchMore(){ if (!moreWatch) return; moreWatch.disconnect(); const b = 
 function renderSel(){
   // here rather than in syncSel only, because a redraw keeps the old Pinned row with whatever marks it had
   document.querySelectorAll("#content .tile[data-id], #content .card[data-id], #content .row[data-id]").forEach(el => el.classList.toggle("sel", sel.has(el.dataset.id)));
+  $("selbar").classList.toggle("trs-bar", trashOn());
+  if (trashOn()) { trashBar($("selbar")); return; }
   const bar = $("selbar"), selL = db.links.filter(l => sel.has(l.id));
   // a ticked link that has gone since, deleted from its own menu say, no longer counts
   if (selL.length < sel.size) { const there = new Set(selL.map(l => l.id)); [...sel].forEach(id => there.has(id) || sel.delete(id)); if (!sel.size && !selManual) selecting = false; }
@@ -741,6 +828,7 @@ function selected(){
   return db.links.filter(l => sel.has(l.id)).sort((a, b) => n(a) - n(b));
 }
 async function selAction(a){
+  if (trashOn()) return trashSel(a);
   const L = selected();
   if (a === "cancel") { clearSel(); render(); return; }
   if (a === "all") { const vis = visibleLinks(true); if (vis.length && vis.every(l => sel.has(l.id))) vis.forEach(l => sel.delete(l.id)); else vis.forEach(l => sel.add(l.id)); syncSel(); return; }
@@ -942,7 +1030,7 @@ function bindList(){
   initReorder(); initFolderReorder(); initPinch(); initSwipeSel();
   c.addEventListener("click", e => {
     if (swallow) { swallow = false; return; }
-    const tb = e.target.closest("[data-tact]"); if (tb) { trashAct(tb.dataset.tact, tb.dataset.tid); return; }
+    const tb = e.target.closest("[data-tact]"); if (tb && !(selecting && tb.closest(".row"))) { const r = tb.closest("[data-id]"); trashAct(tb.dataset.tact, r && r.dataset.id); return; }
     const act = e.target.closest("[data-act]");
     const item = e.target.closest("[data-id]");
     if (act && act.dataset.act !== "menu") { listAct(act.dataset.act); return; }
@@ -952,18 +1040,19 @@ function bindList(){
     if (!item || reordering) return;
     if (!selecting && e.target.closest(".flags")) return;   // a tap on the badges, or the space between them, doesn't open the link
     if (!selecting && item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;   // launcher tiles: only a little room around the icon and name counts
+    if (trashOn()) { const x = trashItem(item.dataset.id); if (!x) return; if (selecting) toggleSel(x.l.id); else if (act) trashMenu(x, act); else trashPeek(x.l); return; }
     const l = byId(item.dataset.id); if (!l) return;
     if (act && act.dataset.act === "menu" && !selecting) { linkMenu(l, act); return; }   // while selecting the menu button is the tick
     if (selecting) toggleSel(l.id); else openLink(l);
   });
   c.addEventListener("change", e => { if (e.target.id === "sortSel") { setSort(e.target.value); toTop(); persist(); render(); } });
-  c.addEventListener("contextmenu", e => { if (reordering) { e.preventDefault(); return; } const item = e.target.closest("[data-id]"); if (item) { e.preventDefault(); if (lastPointer === "touch" || swallow) return; const l = byId(item.dataset.id); if (l) linkMenu(l); } });
+  c.addEventListener("contextmenu", e => { if (reordering) { e.preventDefault(); return; } const item = e.target.closest("[data-id]"); if (item) { e.preventDefault(); if (lastPointer === "touch" || swallow) return; if (trashOn()) { const x = trashItem(item.dataset.id); if (x) trashMenu(x); return; } const l = byId(item.dataset.id); if (l) linkMenu(l); } });
   let lastPointer = "";
   c.addEventListener("pointerdown", e => {
     lastPointer = e.pointerType;
     swallow = false;   // a new touch is never the tail of a long press, even when Android ended that one without lifting
     if (reordering) return;
-    const item = e.target.closest("[data-id]"); if (!item || e.target.closest("[data-act]") || e.button > 0) return;
+    const item = e.target.closest("[data-id]"); if (!item || e.target.closest("[data-act], [data-tact]") || e.button > 0) return;
     if (item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;
     pressId = item.dataset.id; pressX = e.clientX; pressY = e.clientY;
     clearTimeout(pressT);
@@ -1636,7 +1725,7 @@ function initReorder(){
   });
 }
 function listAct(a){
-  if (a === "searchAll" || a === "searchHere") { searchHere = a === "searchHere"; shown = 120; toTop(); render(); return; }
+  if (a === "searchAll" || a === "searchHere") { if (view.t === "trash") clearSel(); searchHere = a === "searchHere"; shown = 120; toTop(); render(); return; }
   if (a === "searchWeb") { const e = ENGINES[db.settings.engine] || ENGINES.ddg, q = query.trim(); openInternal(e[1].replace("%s", () => encodeURIComponent(q)), q); return; }
   if (a === "searchSave") { openEditor(null, { url: cleanUrl(query.trim()) }); return; }
   if (a === "gsRestore") return syncDialog();

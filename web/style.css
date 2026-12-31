@@ -668,12 +668,9 @@ textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
 .meta .fold { min-width: 0; }
 .meta .fold svg { flex: none; }
 .meta .fold .fnm { overflow: hidden; text-overflow: ellipsis; }
-/* Trash on a phone: Restore and Delete go under the name so the name and date can be read */
 @media (max-width: 480px) {
   .row .meta .rtg { display: none; }   /* a phone row has no room for tags, they only squeezed the site name */
-  .head.thead > div:first-child { flex-basis: 100%; max-width: 100%; }   /* so both buttons sit side by side under it */
-  .row.trow { flex-wrap: wrap; padding-right: 12px; row-gap: 8px; }
-  .row.trow .rt { width: 100%; justify-content: flex-end; }
+  .head.thead > div:first-child { flex-basis: 100%; max-width: 100%; }   /* so the buttons sit side by side under it */
 }
 .card .meta .dm { flex: 0 1 auto; min-width: 4ch; }
 .card .meta .fold { flex: 0 1 auto; min-width: 0; }
@@ -2261,3 +2258,17 @@ body.selecting #content .row > .more { position: relative; top: 0; right: 0; }
 .rlb-bar { align-items: center; }
 .rlb-bar .sq-in[disabled] { opacity: .5; }
 .rlb-all { flex: none; margin-left: auto; height: 34px; }
+/* ---------- Trash (trs-) ---------- */
+.trow > .trs-back { flex: none; height: 32px; border-radius: 16px; }
+.trow > .more { margin-right: 6px; }
+.trow .meta .trs-at { flex: none; }
+body.selecting .trow > .trs-back { visibility: hidden; }
+#content .head.thead .btn.openall { order: 0; align-self: auto; top: 0; margin: 0; }
+@media (max-width: 640px) {
+  .trow > .trs-back { width: 32px; padding: 0; justify-content: center; }
+  .trow > .trs-back span { display: none; }
+  .trow .meta .trs-at ~ * { display: none; }   /* no room for the folder, its menu says it */
+  #selbar.trs-bar { grid-template-columns: repeat(3, 1fr); }
+  #selbar.trs-bar [data-sel="cancel"] { justify-self: start; width: 44px; }
+  #selbar.trs-bar .cnt { grid-column: 1 / -1; margin-left: 46px; }
+}

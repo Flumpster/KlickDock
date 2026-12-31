@@ -43,6 +43,7 @@ const IC = {
   edit: svg('<path d="M4 20h4L19 9a2.8 2.8 0 00-4-4L4 16v4zM13.5 6.5l4 4"/>'),
   copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>'),
   share: svg('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>'),
+  undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>'),
   refresh: svg('<path d="M20 11a8 8 0 10-2.3 6M20 4v7h-7"/>'),
   alert: svg('<path d="M12 4l9.5 16h-19L12 4zM12 10v4.5M12 17.2v.2"/>'),
   download: svg('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
@@ -200,6 +201,8 @@ function fixLink(l){
     added: +l.added || now(), mt: +l.mt || 0, opened: +l.opened || 0, n: +l.n || 0, st, ...(l.later && +l.rl && l.folder !== PRIV ? { rl: +l.rl } : {})
   };
 }
+// what is in Trash: when it was deleted, the link, and the names of the folders it was in (f), so they can be made again if they have gone since
+const fixTrash = list => (Array.isArray(list) ? list : []).map(x => { const l = x && fixLink(x.l); return l ? { at: +x.at || Date.now(), l, ...(Array.isArray(x.f) ? { f: x.f.slice(0, 60).map(p => (Array.isArray(p) ? p : []).slice(0, 20).map(n => String(n).slice(0, 80))) } : {}) } : null; }).filter(Boolean);
 function fixData(j){
   // a folder or link listed twice (an old dragging fault did this) is kept once
   const once = (list, key) => { const seen = new Set(); return list.filter(x => { const k = key(x); return !seen.has(k) && seen.add(k); }); };
@@ -236,7 +239,7 @@ function loadDb(){
       const j = JSON.parse(raw);
       if (j && Array.isArray(j.links)) {
         const d = fixData(j);
-        db = { v: 1, links: d.links, folders: d.folders, settings: { ...DEFAULTS, ...(j.settings || {}) }, trash: Array.isArray(j.trash) ? j.trash.map(x => { const l = x && fixLink(x.l); return l ? { at: +x.at || Date.now(), l } : null; }).filter(Boolean) : [] };
+        db = { v: 1, links: d.links, folders: d.folders, settings: { ...DEFAULTS, ...(j.settings || {}) }, trash: fixTrash(j.trash) };
         if (!inFile && d.links.length && raw.length < 1500000 && rawGet(BAK) !== raw) lsSet(BAK, raw);
       } else dbUnsafe = true;
     } catch (e) { dbUnsafe = true; }
@@ -266,7 +269,7 @@ function restoreCopy(raw){
     }
     const d = fixData(j);
     db.links = d.links.concat(db.links.filter(isPrivLink)); db.folders = d.folders.concat(db.folders.filter(f => f.id === PRIV)); db.settings = { ...DEFAULTS, ...(j.settings || {}) };
-    db.trash = Array.isArray(j.trash) ? j.trash.map(x => { const l = x && fixLink(x.l); return l ? { at: +x.at || Date.now(), l } : null; }).filter(Boolean) : [];
+    db.trash = fixTrash(j.trash);
     persist(); render(); keptWrite(""); toast("Links restored");
     return true;
   } catch (e) { toast("The safety copy couldn’t be read"); return false; }
@@ -409,7 +412,8 @@ const folderPad = depth => 10 + Math.min(depth, 3) * 18 + Math.max(0, Math.min(d
 // another folder with this name in the same place, whichever way it is written
 const folderTwin = (name, parent, own) => db.folders.find(f => f.id !== own && f.id !== PRIV && (f.parent || null) === (parent || null) && fold(f.name) === fold(name));
 function folderIds(id){ const s = new Set([id]); let grew = true; while (grew) { grew = false; db.folders.forEach(f => { if (f.parent && s.has(f.parent) && !s.has(f.id)) { s.add(f.id); grew = true; } }); } return s; }
-function folderPath(id){ const out = []; let f = folderById(id), n = 0; while (f && n++ < 20) { out.unshift(f.name); f = f.parent ? folderById(f.parent) : null; } return out.join(" / "); }
+function folderNames(id){ const out = []; let f = folderById(id), n = 0; while (f && n++ < 20) { out.unshift(f.name); f = f.parent ? folderById(f.parent) : null; } return out; }
+const folderPath = id => folderNames(id).join(" / ");
 function allTags(){ const m = new Map(); db.links.forEach(l => isPrivLink(l) || l.tags.forEach(t => { const k = t.toLowerCase(); const e = m.get(k); if (e) e.n++; else m.set(k, { name: t, n: 1 }); })); return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)); }
 // a tag as it is saved: no # in front, no commas, no double spaces. One that is on a link already keeps the way it was first written
 function canonTag(t){
@@ -425,7 +429,7 @@ function findByUrl(url){ const k = normKey(url); return db.links.find(l => normK
 // Undo for bigger changes: keeps the data from before and puts it back.
 // Deleted links wait in the trash (the last 1,000) until they are restored or deleted for good. The private folder's links never go there.
 function trashLinks(list){
-  const t = (list || []).filter(l => l && !isPrivLink(l)).map(l => ({ at: Date.now(), l }));
+  const t = (list || []).filter(l => l && !isPrivLink(l)).map(l => ({ at: Date.now(), l, ...(l.folder ? { f: fids(l).map(folderNames) } : {}) }));
   if (!t.length) return;
   db.trash = t.concat(db.trash || []).slice(0, 1000);
 }
@@ -601,7 +605,7 @@ function toast(msg, o){
 const modals = [];
 // every popup window has a tile beside its title with an icon to suit it
 function kwIcon(t){
-  const rules = [[/^(delete|wipe)/i,"trash"], [/^move/i,"moveto"], [/^“/,"link"], [/couldn|can.t|failed|not ready|discard|^reset/i,"alert"], [/password|vault|recovery|private|one more step/i,"lock"],
+  const rules = [[/^(delete|wipe)/i,"trash"], [/^restore (\d|this)/i,"undo"], [/^move/i,"moveto"], [/^“/,"link"], [/couldn|can.t|failed|not ready|discard|^reset/i,"alert"], [/password|vault|recovery|private|one more step/i,"lock"],
     [/^new (sub)?folder/i,"folderPlus"], [/folder/i,"folder"], [/tag/i,"tag"], [/^add a link/i,"plus"], [/^edit/i,"edit"], [/position/i,"edit"], [/settings/i,"gear"], [/about/i,"info"],
     [/import/i,"upload"], [/^update \d/i,"refresh"], [/^send a backup/i,"upload"], [/sync|cloud/i,"refresh"], [/restore|backup|download|install|update available|^$/i,"download"], [/check links/i,"refresh"], [/updated/i,"check"],
     [/duplicates/i,"merge"], [/tabs/i,"tabs"], [/^open/i,"ext"]];

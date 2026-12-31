@@ -299,7 +299,7 @@ function syPath(id){
 // puts the merged result into the app, keeping the same link objects so nothing that holds one is left behind
 function syApply(out, mine){
   const was = new Map(db.links.map(l => [l.id, l]));
-  const own = l => was.has(l.id) ? Object.assign(was.get(l.id), l) : l;
+  const own = l => { const o = was.get(l.id); if (!o) return l; delete o.rl; return Object.assign(o, l); };   // rl is left out when empty, so an old one would stay
   const stays = new Set(out.links.map(l => l.id)), privStays = new Set((out.priv || []).map(l => l.id));
   trashLinks(mine.links.filter(l => !stays.has(l.id) && !privStays.has(l.id) && !(out.same && out.same.has(l.id))));
   let priv = db.links.filter(isPrivLink), saved = true;
@@ -308,6 +308,7 @@ function syApply(out, mine){
     else saved = privWrite(out.priv);
   }
   db.links = out.links.map(own).concat(privOpen ? priv : []);
+  db.trash = (db.trash || []).filter(x => !stays.has(x.l.id));   // one the other device has brought back is no longer deleted
   const at = view.t === "folder" && view.id !== PRIV ? syPath(view.id) : null;
   db.folders = out.folders.concat(db.folders.filter(f => f.id === PRIV));
   // the folder on screen may have been joined with the same one from the other device, or deleted there

@@ -5,9 +5,10 @@ function toolsMenu(){
   const m = menuSheet("KlickDock", [
     "# Links",
     { icon: IC.select, label: "Select links", fn: () => { 
-      // Trash, the passwords and an empty section have nothing to tick
-      if (view.t === "vault" || view.t === "trash" || !visibleLinks().length) setView("all");
-      if (!visibleLinks().length) return toast("Nothing to select yet");
+      // the passwords and an empty section have nothing to tick
+      const L = () => trashOn() ? trashFound() : visibleLinks();
+      if (view.t === "vault" || !L().length) setView("all");
+      if (!L().length) return toast("Nothing to select yet");
       startSel(""); render();
     } },
     { icon: IC.refresh, label: "Check links", small: dead ? dead + " dead" : "", fn: () => checkDialog() },

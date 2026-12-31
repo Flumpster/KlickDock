@@ -195,7 +195,7 @@ function settingsDialog(start){
     else if (b.dataset.s === "dverr") dvErrorDialog();
     else if (b.dataset.s === "shield") clearDataDialog(true);
     else if (b.dataset.s === "trash") {
-      if (!(db.trash || []).length) return toast("The trash is already empty");
+      if (!(db.trash || []).length) return toast("Trash is empty already");
       await trashAct("emptyAll"); b.querySelector("i").textContent = inTrash(); b.disabled = !(db.trash || []).length;
     }
     else if (b.dataset.s === "pwexp") vaultExportAsk();
