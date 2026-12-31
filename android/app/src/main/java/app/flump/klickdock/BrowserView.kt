@@ -243,32 +243,54 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val content = FrameLayout(act)
     private val pullSpin = PullSpinner(act)   // shown while a page is pulled down to load it again
     private val body = LinearLayout(act)
-    // the side list is only as tall as its tabs, and never so tall that the new tab button after it is pushed off
-    private val rail = object : android.widget.ScrollView(act) {
+    // the side list is only as tall as its tabs, and never so tall that the new tab button after it is pushed off. It is always a
+    // whole number of tabs and comes to rest on one, so none is left half behind a button
+    private inner class Rail : android.widget.ScrollView(act) {
+        private val pitch get() = dp(48) + dp(10)   // a tab and the space after it (chipParams)
+        private val ends get() = dp(34) + dp(21)    // the room before the first and after the last (applyTabLayout)
         override fun onMeasure(w: Int, h: Int) {
             val room = (View.MeasureSpec.getSize(h) - dp(46)).coerceAtLeast(0)
-            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.getMode(h)))
+            val whole = if (room >= ends + pitch) ends + (room - ends) / pitch * pitch else room
+            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(whole, View.MeasureSpec.getMode(h)))
         }
 
-        // as along the top: tabs slide under the house and the new tab button and fade along their curve
-        private val curve = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private var curveFor = 0
-        override fun dispatchDraw(c: android.graphics.Canvas) {
+        /** The nearest place to rest, with whole tabs from top to bottom. */
+        fun rest(y: Int): Int = Math.round(y / pitch.toFloat()) * pitch
+
+        private var touched = false
+        private val settle = Runnable { val to = rest(scrollY); if (!touched && isShown && to != scrollY) smoothScrollTo(0, to) }
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) { touched = true; removeCallbacks(settle) }
+            val used = super.dispatchTouchEvent(e)
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { touched = false; postDelayed(settle, 70L) }
+            return used
+        }
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+            super.onScrollChanged(l, t, oldl, oldt)
+            removeCallbacks(settle)   // once it has stopped moving
+            if (!touched) postDelayed(settle, 70L)
+        }
+
+        // tabs on their way under the house or the new tab button fade out just before it, so the button always stands clear
+        private val fade = Paint()
+        private var fadeFor = 0
+        override fun dispatchDraw(c: Canvas) {
             super.dispatchDraw(c)
-            val r = dp(31).toFloat()   // solid to 24, which is half a tab, and faded out by 31
-            if (curve.shader == null || curveFor != barC) {
-                curveFor = barC
-                curve.shader = android.graphics.RadialGradient(0f, 0f, r, intArrayOf(barC, barC, barC and 0x00FFFFFF), floatArrayOf(0f, dp(24) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
+            val clear = dp(31).toFloat()   // from the middle of the button, which is the end of the list
+            if (fade.shader == null || fadeFor != barC) {
+                fadeFor = barC
+                fade.shader = android.graphics.LinearGradient(0f, 0f, 0f, clear, intArrayOf(barC, barC, barC and 0x00FFFFFF), floatArrayOf(0f, dp(24) / clear, 1f), android.graphics.Shader.TileMode.CLAMP)
             }
-            // the list's two ends are the middles of the buttons
-            for (y in floatArrayOf(scrollY.toFloat(), (scrollY + height).toFloat())) {
-                c.save()
-                c.translate(width / 2f, y)
-                c.drawCircle(0f, 0f, r, curve)
-                c.restore()
-            }
+            c.save()
+            c.translate(0f, scrollY.toFloat())
+            c.drawRect(0f, 0f, width.toFloat(), clear, fade)
+            c.translate(0f, height.toFloat())
+            c.scale(1f, -1f)
+            c.drawRect(0f, 0f, width.toFloat(), clear, fade)
+            c.restore()
         }
     }
+    private val rail = Rail()
     private val railMid = LinearLayout(act)   // the side list with its new tab button
     private val railBox = LinearLayout(act)
     private val railDiv = View(act)
@@ -2289,7 +2311,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // not laid out yet means there is nowhere to scroll to, so it is left for the next redraw
                 if (c !== chipShown && holder.isShown && c.width > 0) {
                     chipShown = c
-                    if (side) rail.smoothScrollTo(0, inView(c.top, c.bottom, rail.scrollY, rail.height, dp(34), 0))
+                    if (side) rail.smoothScrollTo(0, rail.rest(inView(c.top, c.bottom, rail.scrollY, rail.height, dp(34), 0)))
                     else strip.smoothScrollTo(inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(6 + UNDER_END), 0), 0)
                 }
             }
