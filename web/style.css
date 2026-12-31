@@ -2218,3 +2218,18 @@ body.freordering .side-h .addbtn.fdx-az:disabled { opacity: .45; pointer-events:
 .fdx-more { flex: none; width: 36px; height: 36px; margin: -8px 0; color: var(--muted); }
 .fdx-more svg { width: 20px; height: 20px; }
 .fdx-line.fdx-bad { color: var(--bad); }
+
+/* ---------- search ---------- */
+.search input::-webkit-search-cancel-button { display: none; }   /* the box has its own cross */
+.sq-m { background: #6b4a10; color: inherit; border-radius: 3px; box-shadow: 0 0 0 1px #6b4a10; }
+[data-theme="light"] .sq-m { background: #ffe2a8; box-shadow: 0 0 0 1px #ffe2a8; }
+.sq-bar { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 0 18px 12px; }
+@media (max-width: 720px) { .sq-bar { margin: 0 -12px; padding: 0 12px 12px; } }
+.sq-bar::-webkit-scrollbar { display: none; }
+.sq-bar .tagpill { flex: none; height: 34px; padding: 0 12px; border-radius: 17px; max-width: 240px; font-size: 14px; }
+.sq-bar .tagpill svg { width: 15px; height: 15px; flex: none; }
+.sq-bar .sq-in + .sq-go { margin-left: 9px; position: relative; overflow: visible; }
+.sq-bar .sq-in + .sq-go::before { content: ""; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 1px; background: var(--edge); }
+.sq-why { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.sq-why b { font-weight: 600; color: var(--faint); }
+html[data-ts] #content .tg .sq-m { background: none; box-shadow: none; text-decoration: underline; text-underline-offset: 2px; }   /* solid tags have a colour of their own */

@@ -7,18 +7,19 @@ const sel = new Set();
 let selecting = false, selManual = false;
 
 const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Last opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder" };
-const SORTS = { new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Last opened", mine: "My order" };
+const SORTS = { best: "Best match", new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Last opened", mine: "My order" };
 let reordering = false, folderReordering = false;
 const SIDE_TAGS = 40;   // the rest are in the Tags window
 const GRIP = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>';
-const byName = new Intl.Collator(undefined, { sensitivity: "base" });   // one sorter for the lot, far quicker than asking each time
+const byName = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });   // one sorter for the lot, far quicker than asking each time
 const sortFns = {
   new: (a, b) => b.added - a.added,
   old: (a, b) => a.added - b.added,
   az: (a, b) => byName.compare(a.title || domain(a.url), b.title || domain(b.url)),
   most: (a, b) => (b.n - a.n) || (b.added - a.added),
   recent: (a, b) => (b.opened - a.opened) || (b.added - a.added),
-  mine: () => 0
+  mine: () => 0,
+  best: () => 0   // worked out while searching
 };
 // an address on your own network only answers while you are on it, so no answer there says nothing about the link
 const isDead = l => !!(l.st && !l.st.ok && !homeOnly(l.url));
@@ -77,18 +78,144 @@ function inView(l){
     default: return true;
   }
 }
-function matches(l, terms, paths){
-  if (!terms.length) return true;
-  const hay = (l.title + " " + l.url + " " + l.desc + " " + l.note + " " + l.tags.join(" ") + " " + fids(l).map(i => paths.get(i) || "").join(" "));
-  const h = fold(hay);
-  return terms.every(t => h.includes(t));
+// ---- search ----
+// While searching: true looks only in the section you are in, false everywhere. Null is where a search starts: everywhere, but the Private folder and Trash search themselves.
+let searchHere = null;
+const inPriv = () => view.t === "folder" && view.id === PRIV;
+const hereOnly = () => view.t !== "all" && (searchHere === null ? view.t === "trash" || inPriv() : searchHere);
+// like fold, and the quote marks and joined letters keyboards and pages write in different ways are made the same too
+const SEEK = { "\u2018": "'", "\u2019": "'", "\u00b4": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2010": "-", "\u2011": "-", "\u2013": "-", "\u2014": "-", "\u00df": "ss", "\u00f8": "o", "\u00e6": "ae", "\u0153": "oe", "\u0142": "l", "\u0111": "d", "\u0131": "i" };
+const seek = s => { s = fold(s); return /[^\x00-\x7f]/.test(s) ? s.replace(/[\u2018\u2019\u00b4\u02bc\u201c-\u201e\u2010\u2011\u2013\u2014\u00df\u00f8\u00e6\u0153\u0142\u0111\u0131]/g, c => SEEK[c] || c) : s; };
+// an address the way people type it: no http, no www, and %20 and the like written out
+function plainUrl(u){ u = String(u).replace(/^https?:\/\//i, "").replace(/^www\./i, ""); try { u = decodeURIComponent(u); } catch (e) {} return seek(u); }
+// "two words" in quotes stay together, #word looks at tags only, and a whole address is looked for as one
+function searchTerms(text){
+  const q = seek(text).trim();
+  if (/^https?:\/\/\S+$/.test(q)) { const t = plainUrl(text.trim()).replace(/\/$/, ""); return t ? [{ t, key: normKey(text.trim()) }] : []; }
+  return [...q.matchAll(/"([^"]+)"?|(\S+)/g)].map(m => {
+    if (m[1]) return { t: m[1].trim() };
+    let t = m[2];
+    if (/^#./.test(t)) return { t: t.slice(1), tag: true };
+    if (/^www\../.test(t)) t = t.slice(4);
+    return { t: /\.\S*\/$/.test(t) ? t.slice(0, -1) : t };
+  }).filter(x => x.t);
 }
+// what a link is searched by, kept until the link changes, so each letter typed only has to look
+const seekWas = new WeakMap();
+function seekText(l, paths){
+  const f = fids(l).map(i => paths.get(i) || "").join("\n"), raw = [l.title, l.url, l.desc, l.note, l.tags.join("\n"), f].join("\u0001"), had = seekWas.get(l);
+  if (had && had.raw === raw) return had;
+  const url = plainUrl(l.url), at = url.search(/[\/?#]/);
+  const x = { raw, title: seek(l.title || domain(l.url)), url, host: at < 0 ? url : url.slice(0, at), tags: l.tags.map(seek), folders: seek(f), note: seek(l.note), desc: seek(l.desc) };
+  seekWas.set(l, x);
+  return x;
+}
+// where a word starts in a text: 2 at the start of a word, 1 inside one, 0 not there
+function wordAt(text, t){
+  let i = text.indexOf(t); if (i < 0) return 0;
+  for (; i >= 0; i = text.indexOf(t, i + 1)) if (!i || !/[\p{L}\p{N}]/u.test(text[i - 1])) return 2;
+  return 1;
+}
+// How well a link fits: every word has to be somewhere, and a name counts for more than a note. 0 is no match. unseen gets the words that are only in the note, the description or the address.
+function fits(l, terms, paths, unseen){
+  const x = seekText(l, paths);
+  let sum = 0;
+  for (const { t, tag, key } of terms) {
+    if (key) { if (normKey(l.url) === key) { sum += 200; continue; } if (!x.url.includes(t)) return 0; sum += 40; continue; }
+    const tg = x.tags.reduce((n, g) => Math.max(n, g === t ? 36 : g.startsWith(t) ? 28 : !tag && g.includes(t) ? 16 : 0), 0);
+    if (tag) { if (!tg) return 0; sum += tg; continue; }
+    const w = wordAt(x.title, t), h = wordAt(x.host, t), f = wordAt(x.folders, t);
+    const n = Math.max(x.title === t ? 100 : x.title.startsWith(t) ? 60 : w === 2 ? 44 : w ? 24 : 0, h === 2 ? 34 : h ? 18 : 0, tg, f === 2 ? 20 : f ? 12 : 0);
+    if (n) { sum += n; continue; }
+    const p = wordAt(x.url, t), o = Math.max(wordAt(x.note, t), wordAt(x.desc, t));
+    if (!p && !o) return 0;
+    if (unseen) unseen.push(t);
+    sum += p ? 6 + p : 2 + o;
+  }
+  if (terms.length > 1 && x.title.includes(terms.map(z => z.t).join(" "))) sum += 40;
+  return sum;
+}
+const folderPaths = () => new Map(db.folders.map(f => [f.id, folderPath(f.id)]));   // worked out once, not once per link
+// each section and folder has its own order, like its own layout. The one everything used to share is still the start for any not yet picked
+const sortSection = () => query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t;
+function sortNow(){ const k = sortSection(), v = (db.settings.sorts || {})[k]; return SORTS[v] ? v : k === "search" ? "best" : k === "recent" ? db.settings.recentSort || "recent" : db.settings.sort; }
+function setSort(v){ db.settings.sorts = { ...(db.settings.sorts || {}), [sortSection()]: v }; }
+const sortChoices = () => Object.keys(SORTS).filter(k => k === "best" ? query : k !== "mine" || !query && view.t !== "recent");
+let found = { all: 0, here: 0 };   // how many the last search found, for the two buttons above the results
 function visibleLinks(anyOrder){
-  const terms = fold(query).split(/\s+/).filter(Boolean);
+  const terms = searchTerms(query);
   if (view.t === "folder") view.set = folderIds(view.id);
-  const sortKey = view.t === "recent" ? (db.settings.recentSort || "recent") : db.settings.sort;
-  const paths = terms.length ? new Map(db.folders.map(f => [f.id, folderPath(f.id)])) : null;   // worked out once, not once per link
-  return db.links.filter(l => (terms.length ? true : inView(l)) && matches(l, terms, paths)).sort(anyOrder === true ? sortFns.mine : sortFns[sortKey] || sortFns.new);
+  const by = anyOrder === true ? sortFns.mine : sortFns[sortNow()] || sortFns.new;
+  if (!terms.length) return db.links.filter(inView).sort(by);
+  const paths = folderPaths(), score = new Map(), trash = view.t === "trash", priv = inPriv(), only = hereOnly();
+  // the Private folder's links are only ever found from inside it
+  const all = db.links.filter(l => { if (isPrivLink(l) && !priv) return false; const n = fits(l, terms, paths); if (n) score.set(l, n); return n; });
+  const here = view.t === "all" ? all : trash ? [] : all.filter(inView);
+  found = { all: all.length, here: trash ? trashFound().length : here.length };
+  return (only ? here : all).sort(by === sortFns.best ? (a, b) => score.get(b) - score.get(a) || b.n - a.n || b.added - a.added : by);
+}
+function trashFound(){
+  const T = (db.trash || []).slice().sort((a, b) => b.at - a.at), terms = searchTerms(query);
+  if (!terms.length) return T;
+  const paths = folderPaths();
+  return T.filter(x => fits(x.l, terms, paths));
+}
+// the searched words marked in a text, which comes back ready for the page
+let lit = [];
+function mark(text, only){
+  text = String(text || "");
+  const words = only || lit; if (!words.length || !text) return esc(text);
+  let s = ""; const at = [];
+  let i = 0; for (const c of text) { const k = seek(c); for (let n = 0; n < k.length; n++) at.push(i); s += k; i += c.length; }
+  at.push(text.length);
+  const on = new Uint8Array(text.length); let any = false;
+  words.forEach(t => { for (let p = s.indexOf(t); p >= 0; p = s.indexOf(t, p + t.length)) { let z = p + t.length; while (z < s.length && at[z] === at[z - 1]) z++; on.fill(1, at[p], at[z]); any = true; } });
+  if (!any) return esc(text);
+  let h = "";
+  for (let a = 0, b; a < text.length; a = b) { for (b = a + 1; b < text.length && on[b] === on[a]; b++); const e = esc(text.slice(a, b)); h += on[a] ? '<mark class="sq-m">' + e + '</mark>' : e; }
+  return h;
+}
+// Found by something the card doesn't show: a line says what, with the words around it.
+let whyPaths = null;
+function whyHtml(l){
+  if (!lit.length) return "";
+  const un = [], x = seekText(l, whyPaths); fits(l, searchTerms(query), whyPaths, un);
+  if (!un.length) return "";
+  const t = un[0], [name, text] = x.note.includes(t) ? ["Note", l.note] : x.desc.includes(t) ? ["About", l.desc] : ["Address", l.url.replace(/^https?:\/\/(www\.)?/i, "")];
+  const flat = (() => { try { return name === "Address" ? decodeURIComponent(text) : text; } catch (e) { return text; } })().replace(/\s+/g, " "), p = Math.max(0, seek(flat).indexOf(t));
+  let from = p > 24 ? p - 16 : 0; if (from) { const sp = flat.indexOf(" ", from); if (sp >= 0 && sp < p) from = sp + 1; }
+  return '<div class="sq-why"><b>' + name + '</b> ' + (from ? "…" : "") + mark(flat.slice(from, from + 160)) + '</div>';
+}
+// Above the results: where to look, with how many are in each, then folders and tags with a name that fits.
+function searchBar(){
+  const terms = searchTerms(query), only = hereOnly(); let h = "";
+  const pick = (v, ic, nm, n) => '<button type="button" class="tagpill sq-in' + (only === v ? " on" : "") + '" data-act="' + (v ? "searchHere" : "searchAll") + '" aria-pressed="' + (only === v) + '">' + ic + '<span>' + esc(nm) + '</span><i>' + n + '</i></button>';
+  if (view.t !== "all" && (found.all || found.here)) h += pick(false, IC.layers, "Everywhere", found.all) + pick(true, view.t === "folder" ? inPriv() ? IC.lock : IC.folder : view.t === "tag" ? IC.tag : view.t === "trash" ? IC.trash : IC.link, view.t === "folder" ? folderName(view.id) : view.t === "tag" ? view.id : VIEW_NAMES[view.t], found.here);
+  const go = (t, id, ic, nm, n) => '<button type="button" class="tagpill sq-go" data-go="' + t + '" data-id="' + esc(id) + '">' + ic + '<span>' + esc(nm) + '</span><i>' + n + '</i></button>';
+  if (terms.length && !terms[0].key && !only) {
+    const fit = s => { s = seek(s); return terms.every(x => s.includes(x.t)); }, start = s => +seek(s).startsWith(terms[0].t);
+    if (!terms.some(x => x.tag)) db.folders.filter(f => f.id !== PRIV && !(view.t === "folder" && view.id === f.id) && fit(f.name)).sort((a, b) => start(b.name) - start(a.name) || byName.compare(a.name, b.name)).slice(0, 6)
+      .forEach(f => { const set = folderIds(f.id); h += go("folder", f.id, IC.folder, f.name, db.links.filter(l => !isPrivLink(l) && inFolders(l, set)).length); });
+    allTags().filter(t => !(view.t === "tag" && view.id.toLowerCase() === t.name.toLowerCase()) && fit(t.name)).sort((a, b) => start(b.name) - start(a.name)).slice(0, 6).forEach(t => { h += go("tag", t.name, IC.tag, t.name, t.n); });
+  }
+  return h ? '<div class="sq-bar">' + h + '</div>' : "";
+}
+// Where the list was when a search began, to go back to when it ends.
+let searchFrom = null;
+function searchBegins(){ searchFrom = { shown, key: view.t + ":" + view.id, spot: $("content").scrollTop > 0 ? screenSpot() : [], top: $("content").scrollTop, tall: $("content").scrollTop > 0 ? heights() : null, mode: layoutMode() }; searchHere = null; }
+const toTop = () => $("content").scrollTo({ top: 0, behavior: "instant" });
+function endSearch(){
+  const f = searchFrom, same = f && f.key === view.t + ":" + view.id; query = ""; searchHere = null; searchFrom = null;
+  toTop();
+  shown = same ? f.shown : 120;
+  tallFrom = same && f.mode === layoutMode() ? f.tall : null;
+  render();
+  tallFrom = null;
+  if (!same || !f.top) return;
+  $("content").scrollTo({ top: f.top, behavior: "instant" });
+  // and again for a few frames, as the cards on screen get their real height
+  const again = n => { backToSpot(f.spot); if (n) requestAnimationFrame(() => { if (!query) again(n - 1); }); };
+  again(4);
 }
 function viewTitle(){
   if (query) return "Search";
@@ -103,6 +230,7 @@ function layoutMode(){ const k = layoutKey(), v = db.settings.views || {}; retur
 function setLayout(mode){ if (mode !== layoutMode()) kzForget(layoutKey()); db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
 function setView(t, id){
   const came = view.t;
+  query = ""; searchHere = searchFrom = null;
   view = { t, id: id || "" };
   shown = 120; clearSel(); reordering = false; VAULT.forPriv = false;
   closeDrawer();
@@ -119,7 +247,7 @@ function toggleShut(id, open){
   db.settings.shut = s; persist();
 }
 function sideItem(t, id, icon, name, count, extra){
-  const on = !query && view.t === t && (t !== "folder" && t !== "tag" || view.id === id);
+  const on = (!query || hereOnly()) && view.t === t && (t !== "folder" && t !== "tag" || view.id === id);
   return '<button class="side-item' + (on ? " on" : "") + (extra || "") + '" data-view="' + t + '" data-id="' + esc(id || "") + '">' + icon + '<span class="nm">' + esc(name) + '</span>' + (count != null ? '<span class="ct">' + count + '</span>' : "") + '</button>';
 }
 // While a card or folder is being carried the lists are not redrawn. A redraw under the finger (details arriving after a restore, say)
@@ -127,8 +255,11 @@ function sideItem(t, id, icon, name, count, extra){
 let dragEnd = null, dragMissed = false;
 const held = () => dragEnd ? (dragMissed = true) : false;
 function dragOver(){ dragEnd = null; setTimeout(() => { if (dragMissed && !dragEnd) { dragMissed = false; render(); } }, 500); }
+const searchKey = () => query ? "on" + hereOnly() : "";
+let drawnSearch = "";
 function renderSide(){
   if (held()) return;
+  drawnSearch = searchKey();
   const L = db.links.filter(l => !isPrivLink(l));   // private links never count here, the lists don’t show them
   const unread = L.filter(l => l.later && !l.read).length;
   const dead = L.filter(isDead).length, moved = L.filter(isMoved).length;
@@ -171,7 +302,7 @@ function renderSide(){
   if (tags.length) {
     h += '<div class="side-h"><span>Tags</span><span class="side-btns"><button class="addbtn" data-act="editTags" aria-label="Edit tags">' + IC.edit + '<span>Edit</span></button></span></div><div class="tagcloud">';
     // the one being looked at is always among them
-    const mine = t => !query && view.t === "tag" && view.id.toLowerCase() === t.name.toLowerCase();
+    const mine = t => (!query || hereOnly()) && view.t === "tag" && view.id.toLowerCase() === t.name.toLowerCase();
     tags.filter((t, i) => i < SIDE_TAGS || mine(t)).forEach(t => { h += '<button class="tagpill' + (mine(t) ? " on" : "") + '" data-view="tag" data-id="' + esc(t.name) + '"><span>' + esc(t.name) + '</span> <i>' + t.n + '</i></button>'; });
     if (tags.length > SIDE_TAGS) h += '<button class="tagpill fdx-all" data-act="editTags">All ' + tags.length + '</button>';
     h += '</div>';
@@ -345,11 +476,11 @@ function flagsHtml(l){
 function foldHtml(l){
   if (!l.folder) return "";
   const n = (l.xf || []).length;
-  return '<span class="dot"></span><span class="fold">' + IC.folder + '<span class="fnm">' + esc(folderName(l.folder)) + '</span></span>' + (n ? '<span class="foldx" role="button" tabindex="0" data-fx="' + esc(l.id) + '" aria-label="' + n + ' more folders">+' + n + '</span>' : "");
+  return '<span class="dot"></span><span class="fold">' + IC.folder + '<span class="fnm">' + mark(folderName(l.folder)) + '</span></span>' + (n ? '<span class="foldx" role="button" tabindex="0" data-fx="' + esc(l.id) + '" aria-label="' + n + ' more folders">+' + n + '</span>' : "");
 }
 function cardHtml(l, i){
   const d = domain(l.url), h = linkHue(l);
-  const fold = foldHtml(l);
+  const fold = foldHtml(l), why = whyHtml(l);
   const st = isDead(l) || isMoved(l) || isShaky(l) ? "" : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<article class="card' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '">' +
     '<div class="prev" style="--h:' + h + '"><div class="ph"><span>' + esc(letter(l)) + '</span></div>' +
@@ -358,19 +489,19 @@ function cardHtml(l, i){
     (st ? '<span class="cst">' + st + '</span>' : "") +
     '<div class="fav"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:#fff;width:100%;height:100%;padding:5px">' : "") + '</div>' +
     '<button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>' +
-    '<div class="cbody"><div class="ttl">' + esc(l.title || d) + '</div>' +
-    '<div class="meta"><span class="dm">' + esc(d) + '</span>' + fold + '</div>' +
-    (l.tags.length ? '<div class="tags">' + l.tags.map(t => '<span class="tg">' + esc(t) + '</span>').join("") + '</div>' : "") +
-    (l.note ? '<div class="note">' + esc(l.note) + '</div>' : "") + '</div></article>';
+    '<div class="cbody"><div class="ttl">' + mark(l.title || d) + '</div>' +
+    '<div class="meta"><span class="dm">' + mark(d) + '</span>' + fold + '</div>' +
+    (l.tags.length ? '<div class="tags">' + l.tags.map(t => '<span class="tg">' + mark(t) + '</span>').join("") + '</div>' : "") +
+    (why || (l.note ? '<div class="note">' + mark(l.note) + '</div>' : "")) + '</div></article>';
 }
 function rowHtml(l){
   const d = domain(l.url), h = linkHue(l);
   const st = isDead(l) ? '<span class="dotst bad" title="Offline"></span>' : isMoved(l) ? '<span class="dotst moved" title="New address"></span>' : isShaky(l) ? '<span class="dotst moved" title="Not sure"></span>' : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<div class="row' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '" style="--h:' + h + '">' +
     '<div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
-    '<div class="rb"><div class="ttl">' + (st || '<span class="dotst none" title="Not checked yet"></span>') + esc(l.title || d) + '</div><div class="meta"><span class="dm">' + esc(d) + '</span>' +
+    '<div class="rb"><div class="ttl">' + (st || '<span class="dotst none" title="Not checked yet"></span>') + mark(l.title || d) + '</div><div class="meta"><span class="dm">' + mark(d) + '</span>' +
     foldHtml(l) +
-    (l.tags.length ? '<span class="dot rtg"></span><span class="dm rtg">' + esc(l.tags.slice(0, 3).join(", ")) + '</span>' : "") + '</div></div>' +
+    (l.tags.length ? '<span class="dot rtg"></span><span class="dm rtg">' + mark(l.tags.slice(0, 3).join(", ")) + '</span>' : "") + '</div>' + whyHtml(l) + '</div>' +
     '<div class="rt">' + (l.pin ? '<span style="color:var(--accent)">' + IC.pin.replace('<svg', '<svg width="17" height="17"') + '</span>' : "") + (l.later && !l.read ? '<span style="color:var(--accent)">' + IC.later.replace('<svg', '<svg width="17" height="17"') + '</span>' : "") + '</div>' +
     '<button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
@@ -386,17 +517,19 @@ function nearTileContent(e, tile){
 function tileHtml(l){
   const d = domain(l.url);
   return '<div class="tile' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '" style="--h:' + linkHue(l) + '" role="button" tabindex="0"><div class="ic' + ((l.ico || l.pic || l.img || l.icon) ? " hasimg" : "") + '"><span class="ltr">' + esc(letter(l)) + '</span>' +
-    (l.ico ? '<img class="fb" decoding="sync" src="' + esc(l.ico) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : (l.pic || l.img) ? '<img class="fb" decoding="sync" src="' + esc(l.pic || l.img) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:var(--surface);width:100%;height:100%;padding:11px">' : "") + '</div><span class="nm">' + esc(l.title || d) + '</span><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
+    (l.ico ? '<img class="fb" decoding="sync" src="' + esc(l.ico) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : (l.pic || l.img) ? '<img class="fb" decoding="sync" src="' + esc(l.pic || l.img) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:var(--surface);width:100%;height:100%;padding:11px">' : "") + '</div><span class="nm">' + mark(l.title || d) + '</span><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
 
 function dayLabel(t){ try { return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" }); } catch (e) { return ""; } }
 function renderTrash(){
-  const T = (db.trash || []).slice().sort((a, b) => b.at - a.at);
-  let h = '<div class="head thead"><div><h1>Trash</h1><div class="sub">' + (T.length ? plural(T.length, "link") + ', the last 1,000 deleted links are kept' : "Nothing deleted") + '</div></div><div class="grow"></div>';
-  if (T.length) h += '<button class="btn openall" data-tact="restoreAll">' + IC.refresh + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Delete all</button>';
-  h += '</div><div id="clipHost"></div>';
-  if (!T.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links you delete wait here until you restore them or delete them for good.</p></div>';
-  else h += '<div class="rows">' + T.map(x => { const l = x.l, d = domain(l.url); return '<div class="row trow" data-tid="' + esc(l.id) + '" style="--h:' + linkHue(l) + '"><div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div><div class="rb"><div class="ttl">' + esc(l.title || d) + '</div><div class="meta"><span class="dm">' + esc(d) + '</span><span class="dot"></span><span class="dm">Deleted ' + esc(dayLabel(x.at)) + '</span></div></div><div class="rt"><button class="btn sm" data-tact="restore" data-tid="' + esc(l.id) + '">Restore</button><button class="btn sm danger" data-tact="del" data-tid="' + esc(l.id) + '">Delete</button></div></div>'; }).join("") + '</div>';
+  const T = trashFound();
+  if (query) visibleLinks();   // for the number beside Everywhere
+  let h = '<div class="head thead"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length, "result") + ' for “' + esc(query.trim()) + '”' : T.length ? plural(T.length, "link") + ', the last 1,000 deleted links are kept' : "Nothing deleted") + '</div></div><div class="grow"></div>';
+  if (T.length && !query) h += '<button class="btn openall" data-tact="restoreAll">' + IC.refresh + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Delete all</button>';
+  h += '</div>' + (query ? searchBar() : "") + '<div id="clipHost"></div>';
+  if (!T.length && query) h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing matches</h2><p>No deleted link fits this search.</p>' + noneActs() + '</div>';
+  else if (!T.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links you delete wait here until you restore them or delete them for good.</p></div>';
+  else h += '<div class="rows">' + T.map(x => { const l = x.l, d = domain(l.url); return '<div class="row trow" data-tid="' + esc(l.id) + '" style="--h:' + linkHue(l) + '"><div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div><div class="rb"><div class="ttl">' + mark(l.title || d) + '</div><div class="meta"><span class="dm">' + mark(d) + '</span><span class="dot"></span><span class="dm">Deleted ' + esc(dayLabel(x.at)) + '</span></div></div><div class="rt"><button class="btn sm" data-tact="restore" data-tid="' + esc(l.id) + '">Restore</button><button class="btn sm danger" data-tact="del" data-tid="' + esc(l.id) + '">Delete</button></div></div>'; }).join("") + '</div>';
   $("content").innerHTML = h; lastPinSig = "";
   document.body.classList.remove("reordering");
 }
@@ -419,6 +552,15 @@ async function trashAct(a, id){
   persist(); render();
 }
 
+// nothing found: the other place when it has some, and the ways on from here
+function noneActs(){
+  const u = /\./.test(query) && cleanUrl(query.trim()), only = hereOnly(), b = (act, ic, t, pri) => '<button class="btn' + (pri ? " pri" : "") + '" data-act="' + act + '">' + ic + t + '</button>';
+  let h = "";
+  if (only && found.all) h += b("searchAll", IC.layers, "Search everywhere", true);
+  if (u && !inPriv() && !findByUrl(u)) h += b("searchSave", IC.plus, "Save this link", !h);
+  if (!inPriv()) h += b("searchWeb", IC.search, "Search the web", !h);   // not from the Private folder, the browser would keep what was typed
+  return h ? '<div class="acts">' + h + '</div>' : "";
+}
 let lastPinSig = "";
 // Cards off screen are only given a guessed height, so the same scroll number after a redraw can show a different place.
 // The links on screen are noted first and the list is moved until they sit where they were.
@@ -426,6 +568,13 @@ let drawnAs = "";
 function screenSpot(){
   const c = $("content"), top = c.getBoundingClientRect().top;
   return [...c.querySelectorAll("#items > [data-id]")].filter(el => el.getBoundingClientRect().bottom > top + 1).slice(0, 8).map(el => [el.dataset.id, el.getBoundingClientRect().top - top]);
+}
+let tallFrom = null;
+function heights(){
+  const old = [...document.querySelectorAll("#items > [data-id]")], m = new Map(); if (!old.length) return m;
+  const cs = getComputedStyle(old[0]), pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  old.forEach(el => m.set(el.dataset.id, el.clientHeight - pad));
+  return m;
 }
 function backToSpot(spot){
   const c = $("content"), top = c.getBoundingClientRect().top;
@@ -440,28 +589,30 @@ function renderMain(){
   if (held()) return;
   kzApply();   // each section has its own pinched size
   if (view.t === "vault") { renderVaultMain(); return; }
-  if (view.t === "trash" && !query) { renderTrash(); return; }
+  lit = searchTerms(query).map(x => x.t); whyPaths = lit.length ? folderPaths() : null;
+  if (view.t === "trash" && (!query || hereOnly())) { renderTrash(); return; }
   const list = visibleLinks();
   const total = db.links.filter(l => !isPrivLink(l)).length;
   const mode = layoutMode();
   // a folder deleted on another device takes its page with it
   if (view.t === "folder" && view.id !== PRIV && !folderById(view.id)) { view = { t: "all", id: "" }; render(); return; }
   const own = !query && (view.t === "tag" || view.t === "folder" && view.id !== PRIV), up = own && view.t === "folder" ? folderById(folderById(view.id).parent) : null;
-  let h = '<div class="head"><div' + (own ? ' class="fdx-own"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query) + '”' : plural(list.length, "link") + (up ? " · in " + esc(up.name) : "")) + '</div></div><div class="grow"></div>';
+  const away = selecting ? awayN(list) : 0;
+  let h = '<div class="head"><div' + (own ? ' class="fdx-own"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query.trim()) + '”' : plural(list.length, "link") + (up ? " · in " + esc(up.name) : "")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
   if (query || view.t === "recent" || list.length < 2) reordering = false;
   if (list.length > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder">' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
   if (list.length) h += '<button class="btn openall" data-act="select"' + (reordering ? ' disabled' : '') + '>' + IC.select + 'Select</button>';
   if (view.t === "recent" && list.length && !query) h += '<button class="btn openall" data-act="clearRecent">' + IC.x + 'Clear</button>';
   if (view.t === "moved" && list.length && !query) h += '<button class="btn openall" data-act="updateAll"' + (reordering ? ' disabled' : '') + '>' + IC.refresh + 'Update all</button>';
   if (view.t === "folder" && list.length) h += '<button class="btn openall" data-act="openAll"' + (reordering ? ' disabled' : '') + '>' + IC.tabs + 'Open all</button>';
-  if (list.length > 1) { const rv = view.t === "recent", cur = rv ? (db.settings.recentSort || "recent") : db.settings.sort; h += '<select class="sortsel" id="sortSel" aria-label="Sort"' + (reordering ? ' disabled' : '') + '>' + Object.keys(SORTS).filter(k => !rv || k !== "mine").map(k => '<option value="' + k + '"' + (cur === k ? " selected" : "") + '>' + SORTS[k] + '</option>').join("") + '</select>'; }
+  if (list.length > 1) { const cur = sortNow(); h += '<select class="sortsel" id="sortSel" aria-label="Sort"' + (reordering ? ' disabled' : '') + '>' + sortChoices().map(k => '<option value="' + k + '"' + (cur === k ? " selected" : "") + '>' + SORTS[k] + '</option>').join("") + '</select>'; }
   h += '<div class="seg" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"], ["grid", IC.grid, "Launcher"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + (mode === k ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div></div>';
-  h += '<div id="clipHost"></div>';
-  if (!total) {
+  h += (query ? searchBar() : "") + '<div id="clipHost"></div>';
+  if (!total && !query && !list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button>' + (SHOW_NAT && window.syncDialog && !syOn() ? '<button class="btn" data-act="gsRestore">' + IC.refresh + 'Restore from Google Drive</button>' : '') + '</div></div>';
   } else if (!list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : view.t === "dead" ? "No dead links" : view.t === "moved" ? "No changed addresses" : "Nothing here yet") + '</h2><p>' +
-      (query ? "Try a different word, or search by tag, folder or domain." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? "Add links to your reading list from the ⋯ menu on any link." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : view.t === "tag" ? "No link has this tag now." : "Links you add or move here will show up in this list.") + '</p></div>';
+      (query ? "Try fewer words, or a tag, a folder or part of the address." : view.t === "dead" ? "Run the link checker from the menu to look for links that no longer work." : view.t === "moved" ? "These are links that still work but now send you to a different address. Run the link checker to find them." : view.t === "later" ? "Add links to your reading list from the ⋯ menu on any link." : view.t === "pinned" ? "Pin a link from its ⋯ menu to keep it at the top." : view.t === "tag" ? "No link has this tag now." : "Links you add or move here will show up in this list.") + '</p>' + (query ? noneActs() : "") + '</div>';
   } else {
     const canPin = !query && (view.t === "all" || view.t === "folder" || view.t === "inbox");
     const pinned = canPin ? list.filter(l => l.pin) : [];
@@ -478,10 +629,8 @@ function renderMain(){
   drawnAs = drawing;
   // a redraw of the same list keeps the heights already seen, so what is off screen doesn't fall back to a guess and move your place
   const tall = new Map();
-  if (spot.length) {
-    const old = [...document.querySelectorAll("#items > [data-id]")];
-    if (old.length) { const cs = getComputedStyle(old[0]), pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom); old.forEach(el => tall.set(el.dataset.id, el.clientHeight - pad)); }
-  }
+  if (spot.length) heights().forEach((t, id) => tall.set(id, t));
+  else if (tallFrom) tallFrom.forEach((t, id) => tall.set(id, t));   // back from a search
   // the Pinned row is kept as it is when nothing in it changed, so its icons don't flash when the layout is switched
   const oldStrip = $("pinStrip"), pm = h.match(/<div class="strip[^"]*" id="pinStrip">[\s\S]*?<\/div><div class="sec-t">/);
   const pinSig = pm ? pm[0] + "|" + reordering : "";
@@ -542,7 +691,8 @@ function renderSel(){
 function render(){
   const q = $("q"); if (q.value !== query) q.value = query;
   $("qClear").hidden = !query;
-  $("q").placeholder = view.t === "vault" ? "Search passwords" : "Search links, tags and notes";
+  if (!query) searchHere = null;
+  $("q").placeholder = view.t === "vault" ? "Search passwords" : view.t === "trash" ? "Search Trash" : inPriv() ? "Search Private" : innerWidth < 560 ? "Search links" : "Search links, tags and notes";
   document.body.classList.toggle("vaultview", view.t === "vault");
   renderSide(); renderMain(); renderSel();
 }
@@ -553,11 +703,13 @@ function clearSel(){ sel.clear(); selecting = false; selManual = false; }
 function syncSel(){ renderSel(); }
 function startSel(id){ selecting = true; selManual = !id; if (id) sel.add(id); syncSel(); try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
 function toggleSel(id){ if (sel.has(id)) sel.delete(id); else sel.add(id); if (!sel.size && !selManual) selecting = false; syncSel(); }
+// ticked, but not in the list on screen, because of a search made since
+function awayN(list){ const on = new Set(list.map(l => l.id)); return [...sel].filter(id => !on.has(id)).length; }
 function selected(){ return db.links.filter(l => sel.has(l.id)); }
 async function selAction(a){
   const L = selected();
   if (a === "cancel") { clearSel(); render(); return; }
-  if (a === "all") { const vis = visibleLinks(); if (vis.length && vis.every(l => sel.has(l.id))) vis.forEach(l => sel.delete(l.id)); else vis.forEach(l => sel.add(l.id)); syncSel(); return; }
+  if (a === "all") { const vis = visibleLinks(true); if (vis.length && vis.every(l => sel.has(l.id))) vis.forEach(l => sel.delete(l.id)); else vis.forEach(l => sel.add(l.id)); syncSel(); return; }
   if (!L.length) return;
   if (a === "open") {
     await openMany(L);
@@ -574,7 +726,8 @@ async function selAction(a){
     const on = !(L.filter(l => l.pin).length * 2 > L.length);   // same rule as the button label
     const ch = L.filter(l => !!l.pin !== on); ch.forEach(l => { l.pin = on; }); persist(); clearSel(); render(); toast((on ? "Pinned " : "Unpinned ") + plural(ch.length, "link"));
   } else if (a === "del") {
-    if (!(await confirmBox("Delete " + plural(L.length, "link") + "?", "They are removed from your library. You can undo right after.", "Delete", true))) return;
+    const away = awayN(visibleLinks(true));
+    if (!(await confirmBox("Delete " + plural(L.length, "link") + "?", (L.length === 1 ? "It goes" : "They go") + " to Trash. You can undo right after." + (away ? " " + (away === 1 ? "1 of them isn’t" : away + " of them aren’t") + " in the list on screen." : ""), "Delete", true))) return;
     withUndo("Deleted " + plural(L.length, "link"), () => { trashLinks(db.links.filter(l => sel.has(l.id))); db.links = db.links.filter(l => !sel.has(l.id)); }); clearSel(); render();
   }
 }
@@ -750,6 +903,7 @@ function bindList(){
     const act = e.target.closest("[data-act]");
     const item = e.target.closest("[data-id]");
     if (act && act.dataset.act !== "menu") { listAct(act.dataset.act); return; }
+    const go = e.target.closest("[data-go]"); if (go) { setView(go.dataset.go, go.dataset.id); return; }
     const lay = e.target.closest("[data-layout]");
     if (lay) { setLayout(lay.dataset.layout); persist(); render(); return; }
     if (!item || reordering) return;
@@ -759,7 +913,7 @@ function bindList(){
     if (act && act.dataset.act === "menu") { linkMenu(l, act); return; }
     if (selecting) toggleSel(l.id); else openLink(l);
   });
-  c.addEventListener("change", e => { if (e.target.id === "sortSel") { if (view.t === "recent") db.settings.recentSort = e.target.value; else db.settings.sort = e.target.value; persist(); render(); } });
+  c.addEventListener("change", e => { if (e.target.id === "sortSel") { setSort(e.target.value); toTop(); persist(); render(); } });
   c.addEventListener("contextmenu", e => { if (reordering) { e.preventDefault(); return; } const item = e.target.closest("[data-id]"); if (item) { e.preventDefault(); if (lastPointer === "touch" || swallow) return; const l = byId(item.dataset.id); if (l) linkMenu(l); } });
   let lastPointer = "";
   c.addEventListener("pointerdown", e => {
@@ -811,13 +965,18 @@ function bindList(){
   });
   $("selbar").addEventListener("click", e => { const b = e.target.closest("[data-sel]"); if (b) selAction(b.dataset.sel); });
   // The side list only changes when a search starts or ends. While typing fast, letters that pile up are searched once.
-  let typed = 0, searching = false;
+  let typed = 0;
   $("q").addEventListener("input", e => {
-    query = e.target.value; shown = 120; $("qClear").hidden = !query;
+    const text = e.target.value.trim() ? e.target.value : "";   // spaces alone are not a search
     cancelAnimationFrame(typed);
-    typed = requestAnimationFrame(() => { if (!!query !== searching) { searching = !!query; renderSide(); } renderMain(); });
+    if (!text) { if (query) endSearch(); return; }
+    if (!query) searchBegins();
+    query = text; shown = 120; $("qClear").hidden = false;
+    typed = requestAnimationFrame(() => { if (drawnSearch !== searchKey()) renderSide(); toTop(); renderMain(); if (selecting) renderSel(); });
   });
-  $("qClear").addEventListener("click", () => { query = ""; $("q").value = ""; render(); });
+  // the search key puts the keyboard away, so the results can be seen
+  $("q").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (query) $("q").blur(); } });
+  $("qClear").addEventListener("click", () => { $("q").value = ""; endSearch(); });
   $("fab").addEventListener("click", () => openEditor(null));
   $("menuBtn").addEventListener("click", openDrawer);
   $("scrim").addEventListener("click", closeDrawer);
@@ -829,13 +988,29 @@ function applyOrder(ids){
   ids = [...set].filter(id => byId.has(id));
   slots.forEach((slot, k) => { db.links[slot] = byId.get(ids[k]); });
 }
+// Going in to move links changes nothing by itself. The order on screen becomes My order once a card has really been moved.
+let orderWas = null;
+function ownOrder(){
+  const sort = sortNow(); if (sort === "mine") return;
+  orderWas = { ids: db.links.map(l => l.id), key: sortSection(), sort };
+  applyOrder(visibleLinks().map(l => l.id)); setSort("mine");
+  const s = $("sortSel"); if (s) s.value = "mine";
+}
 function toggleReorder(){
   if (dragEnd) dragEnd();
   if (!reordering) {
     clearSel();
-    if (db.settings.sort !== "mine") { applyOrder(visibleLinks().map(l => l.id)); db.settings.sort = "mine"; persist(); }
-    reordering = true;
-  } else reordering = false;
+    reordering = true; orderWas = null;
+  } else {
+    reordering = false;
+    const was = orderWas; orderWas = null;
+    // the first card moved while on another sort put a new order over the one made by hand before
+    if (was) toast("Saved as My order", { action: "Undo", fn: () => {
+      const at = new Map(was.ids.map((id, i) => [id, i])), n = l => at.has(l.id) ? at.get(l.id) : -1;
+      db.links.sort((a, b) => n(a) - n(b)); db.settings.sorts = { ...(db.settings.sorts || {}), [was.key]: was.sort };
+      persist(); render();
+    } });
+  }
   render();
 }
 // Going in to move folders changes nothing by itself. The order only becomes your own once one has been moved.
@@ -1224,6 +1399,8 @@ function initReorder(){
     e.preventDefault();
     const strip = $("pinStrip"), items = $("items"), cross = !!(strip && items);
     const startPin = box === strip;
+    const idsOf = b => b ? [...b.children].filter(k => k.dataset && k.dataset.id).map(k => k.dataset.id) : [];
+    const orderNow = () => idsOf(strip).join() + "|" + idsOf(items).join(), before = orderNow(), moved = () => orderNow() !== before;
     // the finger is tied to the list area, because the item underneath gets swapped when it changes section
     try { c.setPointerCapture(e.pointerId); } catch (x) {}
     let x = e.clientX, y = e.clientY, raf = 0, lock = 0, over = false;   // over: the card was let go, nothing may run after that
@@ -1368,7 +1545,6 @@ function initReorder(){
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", done); window.removeEventListener("pointercancel", done);
       cancelAnimationFrame(raf); c.style.scrollBehavior = ""; c.style.overflowAnchor = ""; $("side").style.scrollBehavior = "";
       try { c.releasePointerCapture(e.pointerId); } catch (x) {}
-      const idsOf = b => b ? [...b.children].filter(k => k.dataset && k.dataset.id).map(k => k.dataset.id) : [];
       // the private folder only takes links while it is unlocked
       if (dropEl && !privOpen && (dropEl.dataset.id === PRIV || dropEl.dataset.act === "openPrivate")) {
         dropEl.classList.remove("nodrop"); chip.remove(); if (tray) tray.remove();
@@ -1380,8 +1556,8 @@ function initReorder(){
       else if (cross) {
         const nowPin = box === strip;
         l0.pin = nowPin;
-        applyOrder(idsOf(strip)); applyOrder(idsOf(items));
-      } else applyOrder(idsOf(box));
+        if (moved()) { ownOrder(); applyOrder(idsOf(strip)); applyOrder(idsOf(items)); }
+      } else if (moved()) { ownOrder(); applyOrder(idsOf(box)); }
       persist();
       if (tray) { tray.remove(); }
       if (dropEl) {
@@ -1415,6 +1591,9 @@ function initReorder(){
   });
 }
 function listAct(a){
+  if (a === "searchAll" || a === "searchHere") { searchHere = a === "searchHere"; shown = 120; toTop(); render(); return; }
+  if (a === "searchWeb") { const e = ENGINES[db.settings.engine] || ENGINES.ddg, q = query.trim(); openInternal(e[1].replace("%s", () => encodeURIComponent(q)), q); return; }
+  if (a === "searchSave") { openEditor(null, { url: cleanUrl(query.trim()) }); return; }
   if (a === "gsRestore") return syncDialog();
   if (a === "add") openEditor(null);
   else if (a === "import") importDialog();

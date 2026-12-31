@@ -7,7 +7,7 @@ const SKEY = "kdsync", SFILE = "klickdock-sync.json", SMARK = "same-install";
 // settings that belong to one device only
 const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone"];
 // How the library looks (cards or a list, the order, the app text) is kept for each device too, but unlike those above it is in backups
-const syOwnLook = k => k === "view" || k === "sort" || /^t[A-Z]/.test(k);
+const syOwnLook = k => ["view", "views", "sort", "sorts", "recentSort"].includes(k) || /^t[A-Z]/.test(k);
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }
 function sySave(s){ lsKeep(SKEY, JSON.stringify(s)); }
 const syOn = () => !!syState().on;

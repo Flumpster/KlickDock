@@ -40,7 +40,7 @@ function onBack(){
   if (document.body.classList.contains("drawer")) { closeDrawer(); return true; }
   if (selecting) { clearSel(); render(); return true; }
   if (reordering) { toggleReorder(); return true; }
-  if (query) { query = ""; render(); return true; }
+  if (query) { endSearch(); return true; }
   // the generator is a tab of the password pages without a back button of its own, so Back returns to My vault
   if (view.t === "vault" && VAULT.open && VAULT.page === "gen") { VAULT.page = "home"; vaultDraw(); return true; }
   if (view.t !== "all") { setView("all"); return true; }

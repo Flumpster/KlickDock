@@ -851,19 +851,19 @@ function bindLocked(c){
   if (q) q.onclick = async () => { if (await vaultUnlockQuick()) render(); else fail("Couldn’t unlock that way. Type your KlickDock password."); };
 }
 function vfilter(tab){
-  const D = VAULT.data, q = fold((typeof query === "string" ? query : "").trim());
+  const D = VAULT.data, q = seek(query).split(/\s+/).filter(Boolean);
   tab = tab || VAULT.tab;
   return D.items.filter(i => {
     if (tab === "fav" && !i.fav) return false;
     if (/^t[1-4]$/.test(tab) && i.type !== +tab.slice(1)) return false;
     if (tab === "nf" && i.folder) return false;
     if (tab.startsWith("f:") && i.folder !== tab.slice(2)) return false;
-    if (!q) return true;
+    if (!q.length) return true;
     const hay = [i.name, vShown(i), i.login && i.login.username, i.login && i.login.uris.join(" "), i.notes,
       i.card && [i.card.holder, i.card.brand, String(i.card.number || "").slice(-4)].join(" "),
       i.identity && V_IDENT.filter(x => !["ssn", "passportNumber", "licenseNumber"].includes(x[0])).map(x => i.identity[x[0]] || "").join(" "),
-      (i.fields || []).map(f => f.name + " " + (f.type === 0 ? f.value : "")).join(" "), vFolderName(i)].join(" "); return fold(hay).includes(q);
-  }).sort((a, b) => (b.fav - a.fav) || vShown(a).localeCompare(vShown(b), undefined, { sensitivity: "base" }));
+      (i.fields || []).map(f => f.name + " " + (f.type === 0 ? f.value : "")).join(" "), vFolderName(i)].join(" "); const h = seek(hay); return q.every(t => h.includes(t));
+  }).sort((a, b) => (b.fav - a.fav) || byName.compare(vShown(a), vShown(b)));
 }
 const vSub = i => i.type === 1 ? i.login.username : i.type === 3 ? (i.card.brand || "Card") + (i.card.number ? " •••• " + i.card.number.slice(-4) : "") : V_TYPES[i.type];
 const vTypeIc = t => t === 1 ? VIC.key : t === 3 ? VIC.card : VIC.noteIc;
