@@ -181,9 +181,6 @@ object DevTools {
     /** Full screen is on, which on a forced phone is the phone's to answer and not the tablet's. */
     var full = false
 
-    /** The app is being tried as a phone on a tablet. */
-    fun fakePhone(c: Context): Boolean = layout(c) == "phone" && onTablet()
-
     /** Any screen being tried on a tablet, phone or tablet. Full screen stays inside it. */
     fun fakeScreen(c: Context): Boolean = layout(c).isNotEmpty() && onTablet()
 

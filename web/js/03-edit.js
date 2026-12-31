@@ -77,11 +77,6 @@ window.KD = {
 };
 
 // ---- the editor ----
-function folderOptions(selected, withNone, noneLabel){
-  let h = withNone ? '<option value="">' + esc(noneLabel || "No folder") + '</option>' : "";
-  folderTree().forEach(({ f, depth }) => { h += '<option value="' + esc(f.id) + '"' + (f.id === selected ? " selected" : "") + '>' + "  ".repeat(depth) + esc(f.name) + '</option>'; });
-  return h;
-}
 // copy and paste icons at the end of a row in the edit box
 function clipBtns(id){
   return '<span class="cpb"><button class="icon-btn" type="button" data-cp="copy" data-for="' + id + '" aria-label="Copy">' + IC.copy + '</button><button class="icon-btn" type="button" data-cp="paste" data-for="' + id + '" aria-label="Paste">' + IC.clip + '</button></span>';

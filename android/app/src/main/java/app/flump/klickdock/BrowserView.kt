@@ -52,7 +52,6 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.Switch
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -511,7 +510,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     // the little app logo follows the light and dark switch too
     private val brandIcons = mutableListOf<android.widget.ImageView>()
-    private val brandRes: Int get() = if (light) R.drawable.ic_brand_light else R.drawable.ic_brand
+    private val brandRes: Int get() = R.drawable.ic_brand
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -2594,14 +2593,6 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         override fun setAlpha(a: Int) { logo.alpha = a }
         override fun setColorFilter(f: android.graphics.ColorFilter?) { logo.colorFilter = f }
         @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-    }
-
-    private fun ringBg(): GradientDrawable {
-        val d = GradientDrawable()
-        d.shape = GradientDrawable.OVAL
-        d.setColor(0)
-        d.setStroke(dp(2), inkC)
-        return d
     }
 
     private val SEEN_WIDE_JS = "window.__kdFit&&__kdFit(),window.visualViewport?visualViewport.width*visualViewport.scale:0"

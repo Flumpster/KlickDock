@@ -717,14 +717,6 @@ class MainActivity : Activity() {
         window.statusBarColor = c ?: barColour()
     }
 
-    private var navOverride: Int? = null
-    /** With the tab rail on the left the rail runs to the bottom of the screen, so the phone's bottom bar takes the rail's colour. */
-    fun setNavBar(c: Int?) {
-        if (navOverride == c) return
-        navOverride = c
-        paintNav()
-    }
-
     private var pageUnder = false
     private var libUnder = 0
     /** With gesture navigation the bottom bar stays, so Back keeps working with one swipe, and what is on screen runs underneath
@@ -762,7 +754,7 @@ class MainActivity : Activity() {
     }
 
     private fun paintNav() {
-        window.navigationBarColor = if (pageUnder) android.graphics.Color.TRANSPARENT else previewNav ?: navOverride ?: barColour()
+        window.navigationBarColor = if (pageUnder) android.graphics.Color.TRANSPARENT else previewNav ?: barColour()
     }
 
     private var previewNav: Int? = null
@@ -1479,9 +1471,6 @@ class MainActivity : Activity() {
         /** The padlock was tapped, so the next way in asks for the phone's lock again. */
         @JavascriptInterface
         fun privForget() { runOnUiThread { unlockedAt = 0L } }
-
-        @JavascriptInterface
-        fun setSecure(on: Boolean) { this@MainActivity.setSecure(on) }
 
         @JavascriptInterface
         fun setPhoneUnlock(on: Boolean) { phoneUnlock = on }

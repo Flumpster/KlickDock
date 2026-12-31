@@ -753,7 +753,6 @@ function initFolderReorder(){
     const blockEnd = n => { let last = n, k = n.nextElementSibling; while (k && k.dataset && k.dataset.view === "folder" && depthOf(k) > depthOf(n)) { last = k; k = k.nextElementSibling; } return last; };
     // the folder's own subfolders stay with it, tucked away while it is carried
     const carried = []; { let k = el.nextElementSibling; while (k && k.dataset && k.dataset.view === "folder" && depthOf(k) > dep) { carried.push(k); k = k.nextElementSibling; } }
-    const carryBlock = [el, ...carried];
     const r0 = el.getBoundingClientRect(), grab = { x: e.clientX - r0.left, y: e.clientY - r0.top };
     let x = e.clientX, y = e.clientY, raf = 0, lock = 0, into = null, dwellEl = null, dwellSince = 0, denyEl = null, over = false;
     carried.forEach(k => { k.style.display = "none"; });
