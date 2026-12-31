@@ -306,9 +306,32 @@ textarea.field { min-height: 84px; resize: vertical; }
 .pill.bad { background: rgba(255,107,107,.16); color: var(--bad); }
 .pill.moved { background: rgba(255,200,87,.18); color: var(--warn); }
 .pill.ok { background: rgba(76,214,160,.16); color: var(--ok); }
-.group { border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; margin: 10px 0; }
-.group .gh { display: flex; align-items: center; gap: 10px; padding: 10px 0 4px; font-size: 13px; color: var(--muted); }
-.group .gh span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ckd-what { margin: 6px 0 14px; }
+.ckd-what button:disabled { opacity: .55; }
+.ckd-top { display: flex; align-items: baseline; gap: 12px; margin-top: 4px; }
+.ckd-top b { flex: 1; min-width: 0; font-weight: 700; }
+.ckd-top span { flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ckd-bar { margin: 10px 0 14px; }
+.ckd-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ckd-tiles[hidden] { display: none; }
+.ckd-t { display: grid; justify-items: center; gap: 2px; padding: 12px 6px 10px; border: 1px solid var(--edge); border-radius: 14px; background: var(--surface2); color: var(--muted); font-size: 13px; font-weight: 600; }
+.ckd-n { display: flex; align-items: center; gap: 7px; font-size: 22px; line-height: 28px; font-variant-numeric: tabular-nums; }
+.ckd-n svg { width: 18px; height: 18px; }
+.ckd-t.has b { color: var(--ink); }
+.ckd-dead.has svg { color: var(--bad); } .ckd-moved.has svg { color: #4cc9f0; } .ckd-shaky.has svg { color: var(--warn); }
+html[data-theme="light"] .ckd-moved.has svg { color: #0b7fa8; }
+.ckd-t.on { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+.ckd-say { margin: 12px 0 0; }
+.ckd-g { border: 1px solid var(--edge); border-radius: 14px; padding: 2px 14px; margin: 10px 0; }
+.res.ckd-c { width: 100%; text-align: left; }
+.res.ckd-c:last-of-type { border-bottom: 1px solid var(--line); }
+.ckd-k { width: 22px; height: 22px; flex: none; color: var(--accent); }
+.ckd-k svg { width: 22px; height: 22px; }
+.ckd-f { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 0 10px; }
+.ckd-bad { font-style: normal; color: var(--bad); }
+.ckd-more { display: flex; margin: 12px auto 4px; }
+.ckd-tabs button:disabled { opacity: .5; }
+.res .rb[data-open] { cursor: pointer; }
 .seg.full { display: flex; width: 100%; }
 .seg.full button { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 400px) { .seg.full button { font-size: 13px; padding: 0 3px; } }

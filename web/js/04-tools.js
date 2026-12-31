@@ -1,11 +1,11 @@
 "use strict";
 // ---- tools: menu, backup and import, link checker, duplicates ----
 function toolsMenu(){
-  const dead = db.links.filter(l => isDead(l)).length;
+  const dead = db.links.filter(l => isDead(l) && !isPrivLink(l)).length;
   const m = menuSheet("KlickDock", [
     "# Links",
     { icon: IC.select, label: "Select links", fn: () => { if (!db.links.length) return toast("Nothing to select yet"); startSel(""); selecting = true; render(); } },
-    { icon: IC.refresh, label: "Check links", small: dead ? dead + " dead" : "", fn: () => checkDialog(visibleLinks()) },
+    { icon: IC.refresh, label: "Check links", small: dead ? dead + " dead" : "", fn: () => checkDialog() },
     { icon: IC.merge, label: "Find duplicates", fn: dupesDialog },
     "# Passwords",
     { icon: VIC.key, label: "Passwords", small: VAULT.open ? "" : vaultExists() ? "Locked" : "", fn: openVault },
@@ -578,21 +578,32 @@ async function webCheck(url){
 // These turn automated checks away or send them to a sign-in page, so only "not there" counts against them.
 const WALLED = /(^|\.)(facebook\.com|fb\.com|instagram\.com|x\.com|twitter\.com|linkedin\.com|tiktok\.com)$/i;
 // Turns the app's answer into the saved status. A page that answers 401, 403 or 429 is alive, it just won't talk to a robot.
+// "Not there" and "no such site" are the only answers that mean dead at once. Anything else (too slow, a server error, a dropped connection)
+// is often over by tomorrow, so a saved link is only Dead once it still fails on a later day. Until then e says what was wrong.
 function applyCheck(l, r){
   const code = +r.code || 0;
   let walled = false;
   try { walled = WALLED.test(new URL(l.url).hostname); } catch (e) {}
   const alive = !!r.cert || (walled && code > 0 && code !== 404 && code !== 410) || (code >= 200 && code < 400) || code === 401 || code === 403 || code === 429 || code === 405 || code === 999;
-  const st = { ok: alive, c: code, t: now(), to: "", e: alive ? "" : (r.err || (code ? "Answered " + code : "No answer")) };
-  // a server error is often over by tomorrow, so a saved link is only Dead once it is still erroring on a later day
-  if (!alive && l.id && code >= 500 && code < 600) { st.down = (l.st && l.st.down) || st.t; if (st.t - st.down < 20 * 3600000) { st.ok = true; st.e = ""; } }
-  if (alive && !walled && r.final && normKey(r.final) !== normKey(l.url) && /^https?:/i.test(r.final)) {
-    const a = new URL(l.url), b = new URL(r.final);
-    // sign-in pages and the like count as a move only when the site itself stays the same
-    if (a.hostname.replace(/^www\./, "") !== b.hostname.replace(/^www\./, "") || a.pathname.replace(/\/$/, "") !== b.pathname.replace(/\/$/, "")) st.to = r.final;
+  const st = { ok: alive, c: code, t: now(), to: "", e: alive ? (r.cert ? "Certificate problem" : "") : (r.err || (code ? "Answered " + code : "No answer")) };
+  if (!alive && l.id && code !== 404 && code !== 410 && r.err !== "No such site") { st.down = (l.st && l.st.down) || st.t; st.ok = st.t - st.down < 20 * 3600000; }
+  // the app follows the redirects and says how far they were marked as permanent
+  if (alive && !walled && r.moved && /^https?:/i.test(r.moved) && normKey(r.moved) !== normKey(l.url) && !sameDoor(l.url, r.final || r.moved)) {
+    let to = r.moved;
+    try { const a = new URL(l.url), b = new URL(to); if (a.hash && !b.hash) { b.hash = a.hash; to = b.href; } } catch (e) {}   // the same spot on the page
+    st.to = to; st.p = 1;
   }
   l.st = st;
   return st;
+}
+// what was wrong, in plain words
+function ckWhy(l){
+  const c = l.st.c, e = l.st.e || "";
+  if (e === "No such site") return "The site no longer exists";
+  if (c === 404 || c === 410) return "The page was removed";
+  if (e === "Certificate problem") return "Its security certificate has a problem";
+  const w = c >= 500 ? "The site has a server error" : c ? "The site answered with error " + c : /timed? ?out/i.test(e) ? "It took too long to answer" : "It couldn’t be reached";
+  return !l.st.ok && l.st.down ? w + ", since " + ago(l.st.down) : w;
 }
 // Asks the app about one address. The wait is longer than the app can take, so a slow site isn't called dead while it is still being tried.
 const askCheck = url => ask("checkLink", [url], () => webCheck(url), 90000);
@@ -623,7 +634,7 @@ async function realLook(l, r, stopped){
     const b = await ask("openCheck", [l.url], null, 90000);
     if (!b.ok && stillShows(l, b.heads)) return { code: 200 };
     if (unsure) return b.gone ? { code: 404, err: "Page not found" } : r;
-    return b.ok ? { code: 200, final: b.final } : r;
+    return b.ok ? { code: 200 } : b.gone ? { code: 404, err: "Page not found" } : r;
   } finally { looks--; const go = lookQueue.shift(); if (go) go(); }
 }
 const steadyCheck = (l, stopped) => unbroken(() => askCheck(l.url), r => applyCheck({ url: l.url }, r).ok, stopped);
@@ -641,11 +652,11 @@ async function secondLook(l, r, stopped){
 // False when even a site that is always up can't be reached, so the trouble is the connection and not the links.
 let netErr = "";   // why that last failed, shown when a check gives up
 async function online(){ const r = await askCheck("https://www.google.com/generate_204"); netErr = r.err || ""; return !noAnswer(r); }
-// A page that opens properly in the browser is proof enough, so its Dead mark comes off.
+// A page that opens properly in the browser is proof enough, so its Dead or Not sure mark comes off.
 window.KD.pageOk = (urls, heads) => {
   const keys = new Set(urls.filter(Boolean).map(normKey));
   // headings are only sent for a page that answered "not found", and then they have to name the link
-  const hit = db.links.filter(l => isDead(l) && keys.has(normKey(l.url)) && (heads === undefined || stillShows(l, heads)));
+  const hit = db.links.filter(l => (isDead(l) || isShaky(l)) && keys.has(normKey(l.url)) && (heads === undefined || stillShows(l, heads)));
   if (!hit.length) return;
   hit.forEach(l => { l.st = { ok: true, c: 200, t: now(), to: "", e: "" }; });
   persist(); render();
@@ -658,27 +669,31 @@ function sameAsAll(){
   db.links.forEach(x => { const k = (isPrivLink(x) ? "p " : "") + normKey(x.url); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
   return (l, url) => (m.get((isPrivLink(l) ? "p " : "") + normKey(url)) || []).find(x => x.id !== l.id);
 }
-// every link in the list takes its new address in one go, apart from the doubtful ones: a new page that refused the check, or several links all sent to one place.
-// One that is already saved there is merged with that copy, and one Undo puts it all back.
-async function updateAllMoved(list){
+// a different site altogether: it may well be the new home, but an expired name sold on looks just the same
+const farMove = l => siteOf(l.st.to) !== siteOf(l.url);
+// The ones that can take their new address without a look. Left out: another site, a new page that refused the check, or several links all sent to one place.
+function sureMoves(list){
   const times = new Map();
   list.forEach(l => { const k = normKey(l.st.to); times.set(k, (times.get(k) || 0) + 1); });
-  const sure = list.filter(l => l.st.c < 400 && times.get(normKey(l.st.to)) === 1), left = list.length - sure.length;
-  const kept = left ? plural(left, "link") + " will be left for you to look at, as " + (left === 1 ? "it goes" : "they go") + " to a page that could not be opened to check, or to the same place as another." : "";
+  return list.filter(l => !farMove(l) && l.st.c < 400 && times.get(normKey(l.st.to)) === 1);
+}
+// One that is already saved at its new address is merged with that copy, and one Undo puts it all back.
+async function updateAllMoved(list, after){
+  const sure = sureMoves(list), left = list.length - sure.length;
+  const kept = left ? plural(left, "link") + " will be left for you to look at, as " + (left === 1 ? "it goes" : "they go") + " to another site, to a page that couldn’t be opened to check, or to the same place as another. " : "";
   if (!sure.length) { if (left) toast("None are safe to change in one go. Open each one to check it"); return; }
-  if (!(await confirmBox("Update " + plural(sure.length, "link") + "?", "Each one is changed to the address the site now sends you to. Copies of the same page are merged. " + (kept ? kept + " " : "") + "You can undo right after.", "Update all"))) return;
+  if (!(await confirmBox("Update " + plural(sure.length, "link") + "?", "Each one is changed to the address the site has moved it to. Copies of the same page are merged. " + kept + "You can undo right after.", "Update"))) return;
   withUndo("Updated " + plural(sure.length, "link"), () => sure.forEach(x => {
     const l = byId(x.id); if (!l || !isMoved(l)) return;   // merged away a moment ago
     const to = l.st.to, other = sameAs(l, to);
-    l.url = to; l.st = null;
-    if (other) mergeGroup([l, other]);
-  }));
+    if (other) mergeGroup([l, other], other); else { l.url = to; l.st = null; }
+  }), after);
+  if (after) after();
 }
-// Gives a link its new address. When that address is already saved the two become one, with Undo.
-function moveLink(l, to){
+// Gives a link its new address. When that address is already saved the two become one.
+function moveLink(l, to, after){
   const other = sameAs(l, to);
-  const set = () => { l.url = to; l.st = null; if (other) mergeGroup([l, other]); };
-  if (other) withUndo("Merged 2 copies", set); else { set(); persist(); render(); }
+  withUndo(other ? "Merged 2 copies" : "Address updated", () => { if (other) mergeGroup([l, other], other); else { l.url = to; l.st = null; } }, after);
   return !!other;
 }
 async function checkOne(l){
@@ -688,132 +703,278 @@ async function checkOne(l){
   if (noAnswer(r) && !(await steadyOnline())) { toast("No connection, try again"); return; }
   r = await steadyLook(l, r);
   const st = applyCheck(l, r); persist(); render();
-  toast(st.ok && st.down ? "Its server is erroring. It’s marked Dead if it still is on a later day" : st.ok ? (isMoved(l) ? "It now goes to " + domain(st.to) : "The link works") : "Dead: " + (st.e || "no answer"));
+  toast(isShaky(l) ? ckWhy(l) + (st.down ? ". It’s marked Dead if it still fails on a later day" : "") : st.ok ? (isMoved(l) ? "It now goes to " + domain(st.to) : "The link works") : homeOnly(l.url) ? "No answer. It’s on your own network" : ckWhy(l));
 }
-function checkDialog(list){
-  list = list || db.links;
-  const m = modal({ title: "Check links", sticky: true, onClose: () => nat("stopLooks"), body: '<p class="muted" style="margin:6px 0 4px" id="ckInfo"></p><div class="pgrow"><div class="bar"><i id="ckBar"></i></div><span id="ckN" class="muted" style="font-size:13px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"></span></div><p class="muted" style="margin:8px 0 0;font-size:13px" id="ckFound"></p><div id="ckRes"></div>',
+// Long results are drawn a part at a time.
+const RES_STEP = 80;
+const moreBtn = n => n > 0 ? '<button class="btn ckd-more" data-more>Show ' + Math.min(n, RES_STEP) + ' more</button>' : "";
+// The tabs stay under the finger while the list below them gets shorter.
+function holdSize(m){ const b = m.el.querySelector(".sheet"); b.style.minHeight = ""; m._h = Math.max(m._h || 0, b.offsetHeight); b.style.minHeight = "min(" + m._h + "px, 88vh)"; m.foot.style.marginTop = "auto"; }
+function freeSize(m){ m.el.querySelector(".sheet").style.minHeight = ""; m._h = 0; }
+function checkDialog(){
+  const here = visibleLinks(), all = db.links.filter(l => !isPrivLink(l));
+  // inside a folder, a tag or a search you choose, and the private folder is only ever checked from inside itself
+  const part = view.t !== "trash" && here.length && (query || view.t !== "all") && here.length !== all.length;
+  let list = part ? here : all, tab = "", max = RES_STEP, ran = null, notes = "", head = "";
+  // the three boxes count up during a check, and afterwards each one opens its own list below
+  const TILES = [["dead", IC.linkoff, "Dead"], ["moved", IC.link, "Moved"], ["shaky", IC.clock, "Not sure"]];
+  const m = modal({ title: "Check links", sticky: true, onClose: () => nat("stopLooks"), body:
+    (part ? '<div class="seg full txt ckd-what" id="ckWhat"><button type="button" class="on" data-w="part">' + (query ? "This search" : view.t === "folder" ? "This folder" : view.t === "tag" ? "This tag" : "This list") + '</button><button type="button" data-w="all">Everything</button></div>' : "") +
+    '<div class="ckd-top"><b id="ckInfo"></b><span id="ckN"></span></div><div class="bar ckd-bar" id="ckPg"><i id="ckBar"></i></div>' +
+    '<div class="ckd-tiles">' + TILES.map(([k, ic, t]) => '<button type="button" class="ckd-t ckd-' + k + '" data-tab="' + k + '" disabled><span class="ckd-n">' + ic + '<b>–</b></span><span>' + t + '</span></button>').join("") + '</div>' +
+    '<p class="muted ckd-say" id="ckSay"></p><div id="ckRes"></div>',
     actions: [{ label: "Close" }] });
-  const info = m.body.querySelector("#ckInfo"), bar = m.body.querySelector("#ckBar"), nTxt = m.body.querySelector("#ckN"), foundTxt = m.body.querySelector("#ckFound"), resBox = m.body.querySelector("#ckRes");
+  const q = s => m.body.querySelector(s), info = q("#ckInfo"), bar = q("#ckBar"), nTxt = q("#ckN"), sayTxt = q("#ckSay"), resBox = q("#ckRes"), what = q("#ckWhat");
   m.shows = () => list.some(isPrivLink);
-  const startBtn = () => m.setActions([{ label: "Close" }, { label: "Start", cls: "pri", keep: true, fn: run }]);
-  info.textContent = "Looks at " + plural(list.length, "link") + (query ? " in this search" : view.t !== "all" ? " in “" + viewTitle() + "”" : "") + " and marks the ones that no longer answer." + (NATIVE ? "" : " (In the browser a check only sees whether a site answers at all.)");
-  if (!list.length) { info.textContent = "There are no links to check here."; return; }
-  // the count and the found line are there from the start, at their full width, so nothing in the box moves once it runs
-  nTxt.style.minWidth = (String(list.length).length * 2 + 3) + "ch";
-  nTxt.textContent = "0 / " + list.length; foundTxt.textContent = "0 found";
-  startBtn();
-  async function run(){
+  // n is how many of each, or null when nothing here has been checked yet
+  const tiles = (n, open) => TILES.forEach(([k]) => {
+    const b = q('[data-tab="' + k + '"]'), c = n ? n[k] : 0;
+    b.querySelector("b").textContent = n ? c : "–"; b.classList.toggle("has", c > 0); b.disabled = !open || !c; b.classList.toggle("on", !!open && k === tab);
+  });
+  const ready = () => {
+    const known = list.filter(l => l.st), last = known.reduce((t, l) => Math.max(t, l.st.t || 0), 0);
+    ran = null; tab = ""; resBox.innerHTML = ""; bar.style.width = "0"; freeSize(m);
+    info.textContent = plural(list.length, "link"); nTxt.textContent = last ? "Last checked " + ago(last) : "Not checked yet";
+    tiles(known.length ? { dead: known.filter(isDead).length, moved: known.filter(isMoved).length, shaky: known.filter(isShaky).length } : null, true);
+    sayTxt.textContent = "Finds links that are dead or have moved." + (NATIVE || window.__DEMO ? "" : " In a browser it can only see whether the site answers.");
+    m.setActions([{ label: "Close" }, { label: last ? "Check again" : "Start", cls: "pri", keep: true, fn: () => run(list) }]);
+  };
+  if (what) what.addEventListener("click", e => {
+    const b = e.target.closest("[data-w]"); if (!b || b.disabled) return;
+    list = b.dataset.w === "all" ? all : here;
+    what.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); ready();
+  });
+  if (!list.length) { info.textContent = "There are no links to check here."; q("#ckPg").hidden = q(".ckd-tiles").hidden = true; return; }
+  ready();
+
+  // what a run found, read afresh each time so a delete, a merge or an Undo always shows
+  const found = () => {
+    const L = ran.map(id => byId(id)).filter(l => l && l.st);
+    return { dead: L.filter(isDead), moved: L.filter(isMoved), shaky: L.filter(isShaky), home: L.filter(l => !l.st.ok && homeOnly(l.url)) };
+  };
+  function show(first){
+    if (m.closed || !ran) return;
+    const f = found(), bad = f.dead.length + f.shaky.length + f.home.length, n = f.dead.length + f.moved.length + f.shaky.length;
+    if (first) max = RES_STEP;
+    if (first || !f[tab].length && n) tab = f.dead.length ? "dead" : f.moved.length ? "moved" : "shaky";
+    if (first) notes = f.home.length ? f.home.length + " on your own network didn’t answer, which is normal when you’re away from it." : "";
+    info.textContent = head; nTxt.textContent = Math.max(0, ran.length - bad) + " work";
+    tiles({ dead: f.dead.length, moved: f.moved.length, shaky: f.shaky.length }, true);
+    const again = { label: "Check again", cls: "pri", keep: true, fn: () => run(list.filter(l => byId(l.id))) };
+    if (!n) { sayTxt.textContent = (ran.length ? bad ? "The rest all work." : "Everything checked works." : "Nothing was checked.") + (notes ? " " + notes : ""); resBox.innerHTML = ""; m.setActions([{ label: "Close" }, again]); return; }
+    const L = f[tab], twinOf = sameAsAll(), top = m.body.scrollTop;
+    const say = { dead: "The page or the whole site is gone.", moved: "The site has moved these for good.", shaky: "Dead only if they still fail another day." };
+    const row = l => {
+      const twin = tab === "moved" ? twinOf(l, l.st.to) : null;
+      const why = tab !== "moved" ? ckWhy(l) : twin ? "Already saved as “" + (twin.title || domain(twin.url)) + "”" : farMove(l) ? "Now on another site, " + domain(l.st.to) : "Now at " + l.st.to.replace(/^https?:\/\/(www\.)?/, "");
+      return '<div class="res" data-id="' + esc(l.id) + '"><div class="rb" data-open role="button" tabindex="0"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(why) + '</span></div>' +
+        (tab === "moved" ? '<button class="btn sm" data-fix>' + (twin ? "Merge" : "Update") + '</button>' : tab === "dead" ? '<button class="btn sm danger" data-del>Delete</button>' : '<button class="btn sm" data-open>Open</button>') + '</div>';
+    };
+    sayTxt.textContent = say[tab] + (notes ? " " + notes : "");
+    resBox.innerHTML = L.slice(0, max).map(row).join("") + moreBtn(L.length - max);
+    const priv = L.some(isPrivLink), sure = tab === "moved" ? sureMoves(L).length : 0;
+    m.setActions([tab === "shaky" ? { label: "Close" } : { label: "Check again", keep: true, fn: again.fn }, tab === "dead" ? { label: priv ? "Delete " + (L.length > 1 ? "all " + L.length : "it") : L.length === 1 ? "Move it to Trash" : L.length === 2 ? "Move both to Trash" : "Move all " + L.length + " to Trash", cls: "pri", keep: true, fn: () => drop(L) }
+      : tab === "moved" ? (sure ? { label: "Update " + (sure === L.length ? sure > 1 ? "all " + sure : "it" : sure + " of " + L.length), cls: "pri", keep: true, fn: () => { updateAllMoved(L, show); } } : { label: "Close" })
+      : { label: "Check " + (L.length > 1 ? "these again" : "it again"), cls: "pri", keep: true, fn: () => run(L) }]);
+    holdSize(m); m.body.scrollTop = top;
+  }
+  // private links never go to Trash, so those are asked about first
+  async function drop(L){
+    const priv = L.some(isPrivLink);
+    if (priv && !(await confirmBox("Delete " + plural(L.length, "private link") + "?", "Private links don’t go to Trash. You can undo right after.", "Delete", true))) return;
+    const ids = new Set(L.map(l => l.id));
+    withUndo(priv ? "Deleted " + plural(L.length, "link") : "Moved " + plural(L.length, "link") + " to Trash", () => { trashLinks(db.links.filter(l => ids.has(l.id))); db.links = db.links.filter(l => !ids.has(l.id)); }, show);
+    show();
+  }
+  async function run(list){
     let cancelled = false, halt; const halted = new Promise(go => halt = go);   // each run has its own, so pages still loading from a stopped one change nothing
-    resBox.innerHTML = ""; let done = 0, lost = false, found = 0; bar.style.width = "0"; foundTxt.textContent = "0 found"; const total = list.length; nTxt.textContent = "0 / " + total; const queue = [...list], again = [];
+    let done = 0, lost = false, active = 0; const total = list.length, again = [], checked = [];
+    const n = { dead: 0, moved: 0, shaky: 0 };
+    ran = null; notes = ""; tab = ""; resBox.innerHTML = ""; bar.style.width = "0"; tiles(n); freeSize(m);
+    const lock = on => { if (what) what.querySelectorAll("button").forEach(b => b.disabled = on); };
+    lock(true); info.textContent = "Checking"; nTxt.textContent = "0 of " + total;
+    sayTxt.textContent = "Results are kept if you stop.";
     // Stop says so first and tidies up after the screen has drawn it, so the tap always shows straight away
     m.setActions([{ label: "Stop", keep: true, fn: (mm, b) => {
       cancelled = true; nat("stopLooks");
-      b.disabled = true; info.textContent = "Stopped after " + done + " of " + total + ".";
+      b.disabled = true; info.textContent = "Stopped";
       requestAnimationFrame(() => setTimeout(halt));
     } }]);
-    const stopped = () => cancelled || m.closed;
-    const step = l => { if (isDead(l)) foundTxt.textContent = ++found + " found"; done++; bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " / " + total; if (done % 8 === 0) persist(); };
+    const stopped = () => cancelled || m.closed, off = () => stopped() || lost;
+    const step = l => { checked.push(l.id); if (isDead(l)) n.dead++; else if (isMoved(l)) n.moved++; else if (isShaky(l)) n.shaky++; tiles(n); done++; bar.style.width = Math.round(done / total * 100) + "%"; nTxt.textContent = done + " of " + total; if (done % 8 === 0) persist(); };
     // the closer look at a failed link runs on the side (it has its own limit), so a slow page holds nothing else up
     const looking = new Set(); let closing = false;
     const lookAt = (l, r, then) => {
       const p = steadyLook(l, r, stopped).then(f => {
         looking.delete(p);
-        if (cancelled || m.closed || lost || !byId(l.id)) return;
+        if (off() || !byId(l.id)) return;
         applyCheck(l, f); step(l); if (then) then();
-        if (closing && looking.size) info.textContent = "Taking a closer look at " + plural(looking.size, "link") + "…";
+        if (closing && looking.size) sayTxt.textContent = "Taking a closer look at " + plural(looking.size, "link") + "…";
       });
       looking.add(p);
     };
-    const worker = async () => {
-      while (queue.length && !cancelled && !m.closed) {
-        const l = queue.shift();
-        const r = await steadyCheck(l, stopped);
-        if (stopped()) break;
-        if (!byId(l.id)) continue;
-        if (noAnswer(r)) again.push(l); else if (applyCheck({ url: l.url }, r).ok && !r.doubt && +r.code < 400) { applyCheck(l, r); step(l); } else lookAt(l, r);
-      }
-    };
-    const many = NATIVE ? 20 : 2;
-    await Promise.race([Promise.all(Array.from({ length: many }, worker)), halted]);
+    // Many at a time, but never more than three at one site: a site asked for twenty pages at once starts refusing them, and its answers mean nothing.
+    const spread = (links, job) => new Promise(over => {
+      const wait = links.slice(), busy = new Map(), most = NATIVE ? 20 : 2;
+      const next = () => {
+        if (off() || (!wait.length && !active)) { over(); return; }
+        for (let i = 0; i < wait.length && active < most; i++) {
+          const l = wait[i], h = siteOf(l.url), n = busy.get(h) || 0;
+          if (n >= 3) continue;
+          wait.splice(i--, 1); busy.set(h, n + 1); active++;
+          job(l).catch(() => {}).then(() => { active--; busy.set(h, busy.get(h) - 1); next(); });
+        }
+      };
+      next();
+    });
+    await Promise.race([spread(list, async l => {
+      const r = await steadyCheck(l, stopped);
+      if (stopped() || !byId(l.id)) return;
+      if (noAnswer(r)) again.push(l); else if (applyCheck({ url: l.url }, r).ok && !r.doubt && +r.code < 400) { applyCheck(l, r); step(l); } else lookAt(l, r);
+    }), halted]);
     // no answer is not proof: each of those gets a second try before it is marked
-    let next = 0, left = again.length;
-    const retry = async () => {
-      while (next < again.length && !lost && !cancelled && !m.closed) {
-        const i = next++, l = again[i];
-        if (i % 25 === 0 && !(await steadyOnline(stopped))) { lost = true; return; }
+    let left = again.length, tries = 0; active = 0;
+    if (left && !stopped()) {
+      sayTxt.textContent = "Trying " + plural(left, "link") + " again…";
+      await Promise.race([spread(again, async l => {
+        if (tries++ % 25 === 0 && !(await steadyOnline(stopped))) { lost = true; return; }
         const r = await steadyCheck(l, stopped);
-        if (stopped()) return;
-        if (!byId(l.id)) continue;
+        if (stopped() || !byId(l.id)) return;
         if (noAnswer(r) && !(await steadyOnline(stopped))) { lost = true; return; }
-        if (lost || cancelled || m.closed) return;
-        lookAt(l, r, () => { if (!closing) info.textContent = "Trying " + plural(--left, "link") + " again…"; });
-      }
-    };
-    if (left && !cancelled && !m.closed) { info.textContent = "Trying " + plural(left, "link") + " again…"; await Promise.race([Promise.all(Array.from({ length: many }, retry)), halted]); }
-    if (looking.size && !lost && !cancelled && !m.closed) {
-      closing = true; info.textContent = "Taking a closer look at " + plural(looking.size, "link") + "…";
+        if (off()) return;
+        lookAt(l, r, () => { if (!closing) sayTxt.textContent = "Trying " + plural(--left, "link") + " again…"; });
+      }), halted]);
+    }
+    if (looking.size && !off()) {
+      closing = true; sayTxt.textContent = "Taking a closer look at " + plural(looking.size, "link") + "…";
       await Promise.race([Promise.all(looking), halted]);
     }
     persist(); render();
     if (m.closed) return;
-    const bad = list.filter(l => byId(l.id) && isDead(l)), moved = list.filter(l => byId(l.id) && isMoved(l));
-    info.textContent = lost ? "The connection dropped" + (netErr ? " (" + netErr + ")" : "") + ", so it stopped after " + done + " of " + total + ". The rest are as they were." : cancelled ? "Stopped after " + done + " of " + total + "." : "Done. " + (bad.length ? plural(bad.length, "link") + " not working" : "Every link answered") + (moved.length ? ", " + moved.length + " with a new address." : ".");
-    const twinOf = sameAsAll();
-    resBox.innerHTML = bad.concat(moved).slice(0, 150).map(l => {
-      const twin = isMoved(l) ? twinOf(l, l.st.to) : null;
-      const why = twin ? "Already saved as “" + (twin.title || domain(twin.url)) + "”" : isMoved(l) ? "Now at " + l.st.to : (l.st.e || domain(l.url));
-      return '<div class="res" data-id="' + l.id + '"><div class="rb"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(why) + '</span></div>' + (isMoved(l) ? '<span class="pill moved">New address</span><button class="btn sm" data-fix="' + l.id + '">' + (twin ? "Merge" : "Update") + '</button>' : '<span class="pill bad">' + (l.st.c || "Dead") + '</span><button class="btn sm danger" data-del="' + l.id + '">Delete</button>') + '</div>';
-    }).join("");
-    m.setActions([{ label: "Close" }, bad.length ? { label: "Show dead links", cls: "pri", fn: () => { query = ""; setView("dead"); } } : { label: "Check again", cls: "pri", keep: true, fn: run }]);
+    lock(false);
+    const order = new Map(list.map((l, i) => [l.id, i]));
+    ran = checked.sort((a, b) => order.get(a) - order.get(b));
+    head = lost ? "Lost connection at " + done + " of " + total : cancelled ? "Stopped at " + done + " of " + total : "Checked " + plural(total, "link");
+    if (!lost && !cancelled) bar.style.width = "100%";
+    show(true);
+    if (lost) toast("No connection" + (netErr ? " (" + netErr + ")" : "") + ", the rest are as they were");
   }
   m.body.addEventListener("click", e => {
-    const f = e.target.closest("[data-fix]"), d = e.target.closest("[data-del]");
-    if (f) { const l = byId(f.dataset.fix); if (l && l.st) { moveLink(l, l.st.to); f.closest(".res").remove(); } }
-    if (d) { const l = byId(d.dataset.del); if (l) { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); persist(); render(); d.closest(".res").remove(); toast("Deleted"); } }
+    const t = e.target.closest("[data-tab]"); if (t) {
+      if (t.disabled) return;
+      if (!ran) { ran = list.filter(l => l.st).map(l => l.id); head = "From the last check"; }   // what is known already can be looked at without a new check
+      tab = t.dataset.tab; max = RES_STEP; show(); m.body.scrollTop = 0; return; }
+    if (e.target.closest("[data-more]")) { max += RES_STEP; show(); return; }
+    const r = e.target.closest(".res"), l = r && byId(r.dataset.id); if (!l) return;
+    if (e.target.closest("[data-del]")) drop([l]);
+    else if (e.target.closest("[data-fix]")) { if (isMoved(l)) moveLink(l, l.st.to, show); show(); }
+    else if (e.target.closest("[data-open]")) openLink(l);
   });
 }
 
 // ---- duplicates ----
+// Pairs you have said are not the same, as "id id". Kept with the settings, so they sync.
+const pairKey = (a, b) => a.id < b.id ? a.id + " " + b.id : b.id + " " + a.id;
+const dupApart = g => { const no = new Set(db.settings.dupNo || []); return g.every((a, i) => g.slice(i + 1).every(b => no.has(pairKey(a, b)))); };
 function dupGroups(){
   const m = new Map();
-  db.links.forEach(l => { const k = (isPrivLink(l) ? "p " : "") + normKey(l.url); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
-  return [...m.values()].filter(g => g.length > 1);
+  // two spots on one page are two different links, so those are only ever offered as look-alikes
+  db.links.forEach(l => { const k = (isPrivLink(l) ? "p " : "") + normKey(l.url) + " " + spotOf(l.url); if (!m.has(k)) m.set(k, []); m.get(k).push(l); });
+  return [...m.values()];
 }
-function mergeGroup(g){
-  const sorted = [...g].sort((a, b) => a.added - b.added), keep = sorted[0];
-  sorted.slice(1).forEach(o => {
+// {same: certain copies, alike: probable ones}. A look-alike shares a looser address, or a long name on the same site.
+function dupFind(){
+  const all = dupGroups(), same = all.filter(g => g.length > 1 && !dupApart(g));
+  const reps = all.map(g => g.length > 1 ? dupBest(g) : g[0]), up = reps.map((_, i) => i);
+  const root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const tie = (key, most) => {
+    const at = new Map();
+    reps.forEach((l, i) => { const k = key(l); if (k) { if (!at.has(k)) at.set(k, []); at.get(k).push(i); } });
+    at.forEach(is => { if (is.length > 1 && is.length <= most) is.slice(1).forEach(i => { up[root(i)] = root(is[0]); }); });
+  };
+  const p = l => isPrivLink(l) ? "p " : "";
+  tie(l => p(l) + looseKey(l.url), 8);
+  // a name many pages of a site share is only the site's own title
+  tie(l => {
+    const n = plainName(l.title), tight = /[\u3040-\u9fff\uac00-\ud7af]/.test(n);
+    return (tight ? n.length < 8 : n.length < 15 || n.split(" ").length < 3) ? "" : p(l) + siteOf(l.url) + " " + n;
+  }, 3);
+  const sets = new Map();
+  reps.forEach((l, i) => { const r = root(i); if (!sets.has(r)) sets.set(r, []); sets.get(r).push(l); });
+  return { same, alike: [...sets.values()].filter(g => g.length > 1 && !dupApart(g)) };
+}
+// The copy worth keeping: one that works, then the one with the most of your own things on it, then the cleanest address, then the oldest.
+function dupBest(g){
+  const own = l => (l.folder ? 1 : 0) + (l.tags.length ? 1 : 0) + (l.note ? 1 : 0) + (l.pin ? 1 : 0) + (l.pic ? 1 : 0);
+  const mess = l => { try { const u = new URL(l.url); return (u.protocol === "http:" ? 2 : 0) + ([...u.searchParams.keys()].some(k => TRACK.test(k)) ? 1 : 0); } catch (e) { return 9; } };
+  const bare = l => !l.title || l.title === domain(l.url) ? 1 : 0;
+  return [...g].sort((a, b) => isDead(a) - isDead(b) || own(b) - own(a) || bare(a) - bare(b) || mess(a) - mess(b) || a.url.length - b.url.length || b.n - a.n || a.added - b.added)[0];
+}
+// One copy stays and gets what the others have. The others go to Trash as they were.
+function mergeGroup(g, keep){
+  keep = keep || dupBest(g);
+  const rest = g.filter(l => l !== keep).sort((a, b) => a.added - b.added);
+  trashLinks(rest);
+  rest.forEach(o => {
     o.tags.forEach(t => { if (!hasTag(keep, t)) keep.tags.push(t); });
-    if (o.note && o.note !== keep.note) keep.note = keep.note ? keep.note + "\n\n" + o.note : o.note;
-    if (!keep.title && o.title) keep.title = o.title;
-    if (!keep.img && o.img) keep.img = o.img;
-    if (!keep.icon && o.icon) keep.icon = o.icon;
-    ["pic", "ico", "desc", "cv"].forEach(f => { if (!keep[f] && o[f]) keep[f] = o[f]; });
+    if (o.note && !keep.note.includes(o.note)) keep.note = keep.note && !o.note.includes(keep.note) ? keep.note + "\n\n" + o.note : o.note;
+    if ((!keep.title || keep.title === domain(keep.url)) && o.title) keep.title = o.title;
+    // a picture taken off on purpose stays off
+    (keep.noimg ? ["icon", "ico", "desc", "cv"] : ["pic", "img", "icon", "ico", "desc", "cv"]).forEach(f => { if (!keep[f] && o[f]) keep[f] = o[f]; });
     if (keep.openIn === "default" && o.openIn) keep.openIn = o.openIn;
     if (keep.hue == null && o.hue != null) keep.hue = o.hue;
     setFolders(keep, fids(keep).concat(fids(o)));
-    keep.pin = keep.pin || o.pin; keep.later = keep.later || o.later; keep.read = keep.later ? (keep.read && (o.later ? o.read : true)) : false;
-    keep.n += o.n; keep.opened = Math.max(keep.opened, o.opened);
-    db.links = db.links.filter(x => x.id !== o.id);
+    keep.read = keep.later ? keep.read && (o.later ? o.read : true) : !!o.later && o.read;
+    keep.pin = keep.pin || o.pin; keep.later = keep.later || o.later;
+    keep.n += o.n; keep.opened = Math.max(keep.opened, o.opened); keep.added = Math.min(keep.added, o.added);
   });
+  const gone = new Set(rest.map(l => l.id));
+  db.links = db.links.filter(x => !gone.has(x.id));
 }
 function dupesDialog(){
-  const groups = dupGroups();
-  if (!groups.length) { modal({ title: "Find duplicates", body: '<div class="empty" style="padding:30px 0 10px">' + EMPTY_ART + '<h2>No duplicates</h2><p>Every link in your library is saved once. Addresses that differ only by tracking parts, a trailing slash or “www” count as the same.</p></div>', actions: [{ label: "Close", cls: "pri" }] }); return; }
+  const first = dupFind();
+  if (!first.same.length && !first.alike.length) { modal({ title: "Find duplicates", body: '<div class="empty" style="padding:30px 0 10px">' + EMPTY_ART + '<h2>No duplicates</h2><p>Every page in your library is saved once.</p></div>', actions: [{ label: "Close", cls: "pri" }] }); return; }
+  let tab = first.same.length ? "same" : "alike", max = RES_STEP, now2 = first;
+  const picks = new Map();   // the copy you chose, by group
   const m = modal({ title: "Find duplicates", wide: true, body: '', actions: [] });
   m.shows = () => db.links.some(isPrivLink);
+  const gid = g => g.map(l => l.id).sort().join(" "), keepOf = g => { const id = picks.get(gid(g)); return g.find(l => l.id === id) || dupBest(g); };
   function draw(){
-    const gs = dupGroups();
-    if (!gs.length) { m.close(); toast("No duplicates left"); return; }
-    m.body.innerHTML = '<p class="muted" style="margin:6px 0">' + plural(gs.length, "address") + ' saved more than once. Merging keeps the oldest copy and combines the tags and notes.</p>' + gs.map((g, i) => '<div class="group" data-g="' + i + '"><div class="gh"><span>' + esc(domain(g[0].url)) + '</span><button class="btn sm pri" data-merge="' + i + '">Merge ' + g.length + '</button></div>' +
-      g.map(l => '<div class="res"><div class="rb"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(l.url) + '</span></div><span class="muted" style="font-size:12.5px">' + esc(ago(l.added)) + '</span></div>').join("") + '</div>').join("");
-    m.setActions([{ label: "Close" }, { label: "Merge all", cls: "pri", fn: () => { const n = gs.length; withUndo("Merged " + plural(n, "duplicate"), () => gs.forEach(mergeGroup)); } }]);
-    m._groups = gs;
+    if (m.closed) return;
+    now2 = dupFind();
+    if (!now2.same.length && !now2.alike.length) { m.close(); return; }
+    if (!now2[tab].length) { tab = tab === "same" ? "alike" : "same"; max = RES_STEP; }
+    const gs = now2[tab], top = m.body.scrollTop;
+    const place = l => isPrivLink(l) ? "Private folder" : fids(l).map(folderName).join(", ") || "No folder";
+    m.body.innerHTML = '<div class="seg full txt ckd-tabs" style="margin-top:6px">' + [["same", "Same page"], ["alike", "Look alike"]].map(([k, t]) => '<button type="button" data-tab="' + k + '"' + (k === tab ? ' class="on"' : "") + (now2[k].length ? "" : " disabled") + '>' + t + " " + now2[k].length + '</button>').join("") + '</div>' +
+      '<p class="muted" style="margin:10px 0 0">' + (tab === "same" ? "" : "These are probably the same page, so have a look first. ") + 'The ticked copy stays and gets the tags, notes and folders of the others. Tap a copy to keep that one.</p>' +
+      gs.slice(0, max).map((g, i) => {
+        const k = keepOf(g);
+        return '<div class="ckd-g" data-g="' + i + '">' + g.map(l => '<button type="button" class="res ckd-c" data-id="' + esc(l.id) + '" aria-pressed="' + (l === k) + '"><span class="rb"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(l.url.replace(/^https?:\/\/(www\.)?/, "")) + '</span><span>' + esc(place(l)) + (isDead(l) ? ' · <i class="ckd-bad">Dead</i>' : "") + '</span></span><span class="ckd-k">' + (l === k ? IC.check : "") + '</span></button>').join("") +
+          '<div class="ckd-f"><button class="btn sm" data-no>Keep ' + (g.length > 2 ? "all" : "both") + '</button><button class="btn sm pri" data-merge>Merge</button></div></div>';
+      }).join("") + moreBtn(gs.length - max);
+    m.setActions([{ label: "Close" }, tab === "same" && gs.length > 1 ? { label: "Merge all " + gs.length, cls: "pri", keep: true, fn: () => merge(gs) } : { label: "Close" }]);
+    holdSize(m); m.body.scrollTop = top;
+  }
+  async function merge(gs){
+    const priv = gs.some(g => isPrivLink(g[0])), n = gs.reduce((s, g) => s + g.length, 0);
+    if (priv && !(await confirmBox("Merge private links?", "The extra copies are deleted, as private links don’t go to Trash. You can undo right after.", "Merge"))) return;
+    withUndo("Merged " + n + " copies" + (gs.length > 1 ? " into " + gs.length : ""), () => gs.forEach(g => mergeGroup(g, keepOf(g))), draw);
+    draw();
   }
   draw();
   m.body.addEventListener("click", e => {
-    const b = e.target.closest("[data-merge]"); if (!b) return;
-    const g = m._groups[+b.dataset.merge]; if (!g) return;
-    withUndo("Merged " + g.length + " copies", () => mergeGroup(g)); draw();
+    const t = e.target.closest("[data-tab]"); if (t) { if (t.disabled) return; tab = t.dataset.tab; max = RES_STEP; draw(); m.body.scrollTop = 0; return; }
+    if (e.target.closest("[data-more]")) { max += RES_STEP; draw(); return; }
+    const box = e.target.closest("[data-g]"), g = box && now2[tab][+box.dataset.g]; if (!g) return;
+    const c = e.target.closest(".ckd-c");
+    if (c) { picks.set(gid(g), c.dataset.id); draw(); }
+    else if (e.target.closest("[data-merge]")) merge([g]);
+    else if (e.target.closest("[data-no]")) {
+      const was = db.settings.dupNo || [], add = [];
+      g.forEach((a, i) => g.slice(i + 1).forEach(b => add.push(pairKey(a, b))));
+      db.settings.dupNo = [...new Set(was.concat(add))].slice(-2000); persist(); draw();
+      toast("Kept, and won’t be shown again", { action: "Undo", fn: () => { const no = new Set(add.filter(k => !was.includes(k))); db.settings.dupNo = (db.settings.dupNo || []).filter(k => !no.has(k)); persist(); draw(); } });
+    }
   });
 }

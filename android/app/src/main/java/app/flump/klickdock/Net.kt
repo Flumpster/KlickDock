@@ -14,7 +14,8 @@ import javax.net.ssl.SSLException
 object Net {
     const val UA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
-    class Reply(val conn: HttpURLConnection, val url: String, val code: Int)
+    /** [moved] is as far as the redirects were marked permanent, or null when the first one wasn't (or there was none). */
+    class Reply(val conn: HttpURLConnection, val url: String, val code: Int, val moved: String? = null)
 
     /** Opens the address and follows redirects by hand (up to 6), so every hop stays http or https. */
     /** What a site may know of the page a download came from, the same as other browsers say: all of it on that site, only its name elsewhere, nothing from https to http. */
@@ -30,6 +31,8 @@ object Net {
 
     fun open(url: String, method: String, timeoutMs: Int, ua: String = UA, from: Long = 0, page: String? = null, cookieFor: ((String) -> String?)? = null): Reply {
         var u = url
+        var moved: String? = null
+        var lasting = true
         for (i in 0 until 6) {
             val scheme = URI(u).scheme?.lowercase()
             if (scheme != "http" && scheme != "https") throw IOException("Unsupported address")
@@ -50,9 +53,11 @@ object Net {
                 c.disconnect()
                 if (loc == null) throw IOException("Redirect without a place to go")
                 u = URL(URL(u), loc).toString()
+                if (code != 301 && code != 308) lasting = false
+                if (lasting) moved = u
                 continue
             }
-            return Reply(c, u, code)
+            return Reply(c, u, code, moved)
         }
         throw IOException("Too many redirects")
     }
@@ -90,6 +95,7 @@ object Net {
             // the page is asked for once, and the same answer gives both the number and the words
             val r = open(url, "GET", 6000)
             o.put("code", r.code).put("final", r.url).put("ms", System.currentTimeMillis() - t0)
+            if (r.moved != null) o.put("moved", r.moved)
             // some sites say "not found" in words while answering as if all is well, so the words get a look too
             if (r.code == 200 && readsAsGone(r)) o.put("doubt", true)
             r.conn.disconnect()

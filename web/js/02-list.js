@@ -21,15 +21,19 @@ const sortFns = {
 };
 // an address on your own network only answers while you are on it, so no answer there says nothing about the link
 const isDead = l => !!(l.st && !l.st.ok && !homeOnly(l.url));
+// it failed, but for a reason that is often over by tomorrow, so it isn't called dead yet
+const isShaky = l => !!(l.st && l.st.ok && l.st.e && !homeOnly(l.url));
 function homeOnly(url){
   try {
     const h = new URL(url).hostname.toLowerCase();
-    return h === "localhost" || h === "[::1]" || !h.includes(".") && !h.includes(":") || /\.(local|lan|home|internal)$/.test(h) || /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d+)+$/.test(h);
+    return h === "localhost" || h === "[::1]" || !h.includes(".") && !h.includes(":") || /\.(local|lan|home|internal|home\.arpa)$/.test(h) || /^\[f[cde]/.test(h) ||
+      /^(127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(\.\d+)+$/.test(h);
   } catch (e) { return false; }
 }
 const doors = new Map();
+// only when the site itself says the move is for good (p). A temporary detour is not a new address
 const isMoved = l => {
-  if (!(l.st && l.st.ok && l.st.to)) return false;
+  if (!(l.st && l.st.ok && l.st.to && l.st.p)) return false;
   const k = l.url + "\n" + l.st.to;
   let same = doors.get(k);
   if (same === undefined) { if (doors.size > 5000) doors.clear(); doors.set(k, same = sameDoor(l.url, l.st.to)); }
@@ -292,7 +296,7 @@ function foldHtml(l){
 function cardHtml(l, i){
   const d = domain(l.url), h = linkHue(l);
   const fold = foldHtml(l);
-  const st = isDead(l) || isMoved(l) ? "" : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
+  const st = isDead(l) || isMoved(l) || isShaky(l) ? "" : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<article class="card' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '">' +
     '<div class="prev" style="--h:' + h + '"><div class="ph"><span>' + esc(letter(l)) + '</span></div>' +
     '<img class="pv fb"' + (i < 12 ? '' : ' loading="lazy"') + ' decoding="async" src="' + esc(l.pic || l.img || coverFor(l)) + '" alt="" referrerpolicy="no-referrer">' +
@@ -307,7 +311,7 @@ function cardHtml(l, i){
 }
 function rowHtml(l){
   const d = domain(l.url), h = linkHue(l);
-  const st = isDead(l) ? '<span class="dotst bad" title="Offline"></span>' : isMoved(l) ? '<span class="dotst moved" title="New address"></span>' : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
+  const st = isDead(l) ? '<span class="dotst bad" title="Offline"></span>' : isMoved(l) ? '<span class="dotst moved" title="New address"></span>' : isShaky(l) ? '<span class="dotst moved" title="Not sure"></span>' : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<div class="row' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '" style="--h:' + h + '">' +
     '<div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
     '<div class="rb"><div class="ttl">' + (st || '<span class="dotst none" title="Not checked yet"></span>') + esc(l.title || d) + '</div><div class="meta"><span class="dm">' + esc(d) + '</span>' +
@@ -595,7 +599,7 @@ function linkMenu(l, btn){
     { icon: IC.copy, label: "Copy link", fn: () => copyText(l.url, "Link copied") },
     { icon: IC.share, label: "Share", fn: () => shareLink(l) },
     { icon: IC.refresh, label: "Check this link", fn: () => checkOne(l) },
-    isMoved(l) ? { icon: IC.link, label: sameAs(l, l.st.to) ? "Merge with the saved copy" : "Use the new address", fn: () => { if (!moveLink(l, l.st.to)) toast("Address updated"); } } : null,
+    isMoved(l) ? { icon: IC.link, label: sameAs(l, l.st.to) ? "Merge with the saved copy" : "Use the new address", fn: () => { moveLink(l, l.st.to); } } : null,
     "-",
     { icon: IC.trash, label: "Delete", danger: true, fn: () => withUndo("Link deleted", () => { trashLinks([l]); db.links = db.links.filter(x => x.id !== l.id); }) }
   ], l.url, null, btn);

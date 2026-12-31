@@ -90,19 +90,46 @@ function domain(url){
   return d;
 }
 // A key that is the same for two addresses that lead to the same page (used to spot duplicates).
-const TRACK = /^(utm_|mc_|fbclid$|gclid$|igshid$|ref_?$|yclid$|msclkid$|_hsenc$|_hsmi$)/i;
+const TRACK = /^(utm_|mc_|at_(medium|campaign|custom|link|bbc|ptr|format)|(fb|g|d|tw|tt|y|ys)clid$|msclkid$|[gw]braid$|srsltid$|igshid$|igsh$|ref_$|_hsenc$|_hsmi$|_ga$|_gl$|mkt_tok$|li_fat_id$|vero_id$|oly_(enc|anon)_id$|_openstat$)/i;
 function normKey(url){
   try {
     const u = new URL(url);
     let port = u.port; if ((u.protocol === "http:" && port === "80") || (u.protocol === "https:" && port === "443")) port = "";
     const ps = [...u.searchParams.entries()].filter(([k]) => !TRACK.test(k)).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-    const qs = ps.map(([k, v]) => k + "=" + v).join("&");
-    let path = u.pathname.replace(/\/+$/, "").replace(/\/index\.(html?|php)$/i, "");
+    const qs = ps.map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v)).join("&");
+    let path = u.pathname.replace(/%[0-9a-f]{2}/gi, c => c.toUpperCase()).replace(/\/+$/, "").replace(/\/index\.(html?|php)$/i, "");
     // "#/…" and "#!…" name different pages in many web apps. A plain "#section" is a spot on the same page
     let hash = /^#(\/|!)/.test(u.hash) ? u.hash.replace(/\/+$/, "") : "";
     if (hash.length < 3) hash = "";
     return u.hostname.toLowerCase().replace(/^www\./, "") + (port ? ":" + port : "") + path + (qs ? "?" + qs : "") + hash;
   } catch (e) { return String(url).toLowerCase(); }
+}
+// A looser key, for addresses that probably show the same page but can't be merged without asking: a phone version, a short or shared link,
+// one spot on a page, or an old name of the same site.
+const SHARED = /^(ref|referrer|source|src|si|feature|share|shared|share_id|sharing|spm|from|via|smid|cmpid|ito|ncid|ocid|amp|outputtype)$/i;
+const SAME_SITE = { "youtu.be": "youtube.com", "twitter.com": "x.com", "old.reddit.com": "reddit.com", "np.reddit.com": "reddit.com" };
+function looseKey(url){
+  try {
+    const u = new URL(url);
+    let host = u.hostname.toLowerCase().replace(/^((www|m|mobile|amp|touch)\.)+/, ""), path = u.pathname.replace(/\/+$/, "").replace(/\/amp$/i, "").replace(/\.amp$/i, "").replace(/\/index\.(html?|php)$/i, "");
+    let q = [...u.searchParams.entries()].filter(([k]) => !TRACK.test(k) && !SHARED.test(k));
+    const vid = host === "youtu.be" ? /^\/([\w-]{6,})$/.exec(path) : host === "youtube.com" ? /^\/(?:shorts|live|embed)\/([\w-]{6,})$/.exec(path) : null;
+    if (host === "youtube.com" && path === "/watch") q = q.filter(([k]) => k === "v");
+    if (vid) { path = "/watch"; q = [["v", vid[1]]]; }
+    host = SAME_SITE[host] || host;
+    const hash = /^#(\/|!)/.test(u.hash) && u.hash.length > 2 ? u.hash.replace(/\/+$/, "") : "";
+    return host + (u.port ? ":" + u.port : "") + path.toLowerCase() + "?" + q.map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v)).sort().join("&") + hash;
+  } catch (e) { return String(url).toLowerCase(); }
+}
+// the spot on the page an address points at, when it names one
+function spotOf(url){ try { const h = new URL(url).hash; return /^#(\/|!|:~:|top$)/i.test(h) || h.length < 2 ? "" : h; } catch (e) { return ""; } }
+// The name a site is registered under, so shop.example.co.uk and www.example.co.uk are one site and example.com is another.
+function siteOf(url){
+  try {
+    const h = new URL(url).hostname.toLowerCase().replace(/\.$/, ""), p = h.split(".");
+    if (/^[\d.]+$/.test(h) || h.includes(":")) return h;
+    return p.slice(p.length > 2 && p[p.length - 1].length === 2 && /^(co|com|org|net|gov|edu|ac|or|ne|go|gob|nom|ltd|plc|sch|nhs|police|me)$/.test(p[p.length - 2]) ? -3 : -2).join(".");
+  } catch (e) { return ""; }
 }
 function hue(s){ let h = 0; s = String(s); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % 360; }
 // Colours a new link can get. Older links without one keep the colour of their site.
@@ -136,7 +163,7 @@ const NOTE_MAX = 20000, ICO_MAX = 100000;
 function fixLink(l){
   if (!l || typeof l !== "object") return null;
   const url = cleanUrl(l.url); if (!url) return null;
-  const st = l.st && typeof l.st === "object" ? { ok: !!l.st.ok, c: +l.st.c || 0, t: +l.st.t || 0, to: typeof l.st.to === "string" ? l.st.to : "", e: typeof l.st.e === "string" ? l.st.e : "", ...(+l.st.down ? { down: +l.st.down } : {}) } : null;
+  const st = l.st && typeof l.st === "object" ? { ok: !!l.st.ok, c: +l.st.c || 0, t: +l.st.t || 0, to: typeof l.st.to === "string" ? l.st.to : "", e: typeof l.st.e === "string" ? l.st.e : "", ...(+l.st.down ? { down: +l.st.down } : {}), ...(l.st.p ? { p: 1 } : {}) } : null;
   return {
     id: safeId(l.id || uid()), url, title: String(l.title || "").slice(0, 300), desc: String(l.desc || "").slice(0, 600),
     img: String(l.img || ""), icon: String(l.icon || ""), folder: l.folder ? safeId(l.folder) : null,
@@ -372,12 +399,12 @@ function trashLinks(list){
   if (!t.length) return;
   db.trash = t.concat(db.trash || []).slice(0, 1000);
 }
-function withUndo(label, fn){
+function withUndo(label, fn, after){   // after: runs once it has been undone, for a window that is still showing the result
   const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] });
   fn();
   const back = undoer(before);
   persist(); render();
-  toast(label, { action: "Undo", fn: () => { back(); persist(); render(); } });
+  toast(label, { action: "Undo", fn: () => { back(); persist(); render(); if (after) after(); } });
 }
 // Notes what has changed since "before" and returns the step back. Only those things are put back, so anything saved or edited in the
 // meantime stays, and private links go back into the private folder even when it has locked since.
