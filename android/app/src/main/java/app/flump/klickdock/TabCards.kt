@@ -68,8 +68,9 @@ class TopPic(ctx: Context, private val blank: Int) : View(ctx) {
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class TabCards(ctx: Context, private val look: Look, private val host: Host) : FrameLayout(ctx) {
 
-    class Look(val bar: Int, val back: Int, val card: Int, val cardOn: Int, val edge: Int, val ink: Int, val muted: Int,
-               val accent: Int, val onAccent: Int, val light: Boolean, val topGap: Int, val priv: Boolean, val privOk: Boolean)
+    /** [camera] is for full screen, where the heading has to stay clear of the camera on an upright phone. */
+    class Look(val back: Int, val card: Int, val ink: Int, val muted: Int,
+               val accent: Int, val onAccent: Int, val light: Boolean, val camera: Boolean, val priv: Boolean, val privOk: Boolean)
 
     class Item(val key: Any, val title: String, val on: Boolean, val iconKey: String, val icon: () -> Drawable)
 
@@ -94,9 +95,13 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
     val box = FrameLayout(ctx)
     private val grid = Grid(ctx)
     val scroll = object : ScrollView(ctx) {
-        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { super.onScrollChanged(l, t, oldl, oldt); askPictures(); lifted?.let { follow(it) } }
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { super.onScrollChanged(l, t, oldl, oldt); askPictures(); rule.alpha = (t / (16f * d)).coerceIn(0f, 1f); lifted?.let { follow(it) } }
     }
-    private val tabsPill: TextView
+    private val title = TextView(ctx)
+    /** The line under the heading, only there once cards have gone up behind it. */
+    private val rule = View(ctx)
+    /** What a card without a picture is filled with. */
+    private val hollow = blend(look.back, look.ink, if (look.light) 0.07f else 0.09f)
     private val cards = ArrayList<Card>()   // in the order of the tabs
     private var lifted: Card? = null
     private var waiting: List<Item>? = null   // a change that came while a card was being dragged
@@ -125,27 +130,14 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         col.orientation = LinearLayout.VERTICAL
         front.addView(col, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        val bar = LinearLayout(ctx)
-        bar.gravity = Gravity.CENTER_VERTICAL
-        bar.setBackgroundColor(look.bar)
-        bar.setPadding(dp(10), dp(4) + look.topGap, dp(4), dp(4))
-        tabsPill = pill(!look.priv) { host.mode(false) }
-        bar.addView(tabsPill, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(40)))
-        if (look.privOk || look.priv) {
-            val p = pill(look.priv) { host.mode(true) }
-            p.text = "Private"
-            bar.addView(p, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(40)).also { it.leftMargin = dp(8) })
-        }
-        bar.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-        val more = ImageButton(ctx)
-        more.setImageResource(R.drawable.ic_more)
-        more.setColorFilter(look.ink)
-        more.contentDescription = "Tabs menu"
-        more.setPadding(dp(10), dp(10), dp(10), dp(10))
-        more.background = press(ColorDrawable(Color.TRANSPARENT), 12)
-        more.setOnClickListener { if (!busy) host.menu(more) }
-        bar.addView(more, LinearLayout.LayoutParams(dp(44), dp(44)))
-        col.addView(bar, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(52) + look.topGap))
+        title.textSize = 24f
+        title.setTypeface(null, Typeface.BOLD)
+        title.letterSpacing = -0.01f
+        title.maxLines = 1
+        title.setTextColor(look.ink)
+        title.gravity = Gravity.CENTER_VERTICAL
+        title.setPadding(dp(20), 0, dp(20), 0)
+        col.addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(56)))
 
         scroll.isVerticalScrollBarEnabled = false
         scroll.clipToPadding = false
@@ -153,20 +145,44 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         box.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         col.addView(box, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val add = TextView(ctx)
-        add.text = "New tab"
-        add.textSize = 15.5f
-        add.setTypeface(null, Typeface.BOLD)
-        add.setTextColor(look.onAccent)
-        add.gravity = Gravity.CENTER_VERTICAL
-        add.setPadding(dp(14), 0, dp(20), 0)
-        ctx.getDrawable(R.drawable.ic_plus)?.mutate()?.let { p -> p.setTint(look.onAccent); p.setBounds(0, 0, dp(22), dp(22)); add.setCompoundDrawables(p, null, null, null) }
-        add.compoundDrawablePadding = dp(6)
-        add.background = press(round(look.accent, 24f), 24)
-        add.elevation = dp(4).toFloat()
-        add.setOnClickListener { if (!busy) host.newTab() }
-        front.addView(add, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48), Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(16), dp(16)) })
+        rule.setBackgroundColor(faint(0.14f))
+        rule.alpha = 0f
+        box.addView(rule, LayoutParams(LayoutParams.MATCH_PARENT, maxOf(1, dp(1) / 2), Gravity.TOP))
+
+        // the three buttons float over the end of the list, where a thumb is
+        val dock = LinearLayout(ctx)
+        dock.gravity = Gravity.CENTER_VERTICAL
+        dock.isClickable = true   // a tap between two buttons doesn't open the card behind
+        dock.setPadding(dp(12), 0, dp(12), 0)
+        dock.background = round(look.card, DOCK / 2f, faint(0.10f), if (look.light) 0 else 1)
+        dock.elevation = dp(8).toFloat()
+        fun button(pic: Int, name: String, lit: Boolean, tap: () -> Unit) = ImageButton(ctx).also { b ->
+            b.setImageResource(pic)
+            b.setColorFilter(if (lit) look.accent else look.muted)
+            b.scaleType = ImageView.ScaleType.CENTER
+            b.contentDescription = name
+            b.background = press(if (lit) round((look.accent and 0xFFFFFF) or 0x2E000000, 22f) else ColorDrawable(Color.TRANSPARENT), 22)
+            b.setOnClickListener { if (!busy) tap() }
+        }
+        if (look.privOk || look.priv) dock.addView(button(R.drawable.ic_mask, if (look.priv) "Back to your tabs" else "Private tabs", look.priv) { host.mode(!look.priv) }, LinearLayout.LayoutParams(dp(52), dp(44)))
+        val add = button(R.drawable.ic_plus, "New tab", false) { host.newTab() }
+        add.setColorFilter(look.onAccent)
+        add.background = press(round(look.accent, 22f), 22)
+        dock.addView(add, LinearLayout.LayoutParams(dp(68), dp(44)).also { it.setMargins(dp(12), 0, dp(12), 0) })
+        dock.addView(button(R.drawable.ic_more, "Tabs menu", false) { host.menu(dock) }, LinearLayout.LayoutParams(dp(52), dp(44)))
+        front.addView(dock, LayoutParams(LayoutParams.WRAP_CONTENT, dp(DOCK), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(18) })
     }
+
+    /** The heading is lower when the camera is over it, and takes less room on a phone lying down. */
+    override fun onMeasure(w: Int, h: Int) {
+        val lying = MeasureSpec.getSize(w) > MeasureSpec.getSize(h)
+        val above = if (look.camera && !lying) dp(28) else 0
+        title.layoutParams.height = dp(if (lying) 46 else 56) + above
+        if (title.paddingTop != above) title.setPadding(dp(20), above, dp(20), 0)
+        super.onMeasure(w, h)
+    }
+
+    private fun faint(much: Float): Int = (look.ink and 0xFFFFFF) or ((255 * much).toInt() shl 24)
 
     private fun round(fill: Int, r: Float, line: Int = 0, wide: Int = 0) = GradientDrawable().also {
         it.cornerRadius = r * d; it.setColor(fill); if (wide > 0) it.setStroke(wide, line)
@@ -174,66 +190,66 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
 
     private fun press(under: Drawable, r: Int) = RippleDrawable(ColorStateList.valueOf(if (look.light) 0x22000000 else 0x33FFFFFF), under, round(Color.BLACK, r.toFloat()))
 
-    private fun pill(on: Boolean, tap: () -> Unit): TextView {
-        val v = TextView(context)
-        v.textSize = 14.5f
-        v.setTypeface(null, Typeface.BOLD)
-        v.gravity = Gravity.CENTER
-        v.maxLines = 1
-        v.setPadding(dp(17), 0, dp(17), 0)
-        v.setTextColor(if (on) look.ink else look.muted)
-        v.background = press(if (on) round(look.cardOn, 20f, look.accent, dp(2)) else round(look.card, 20f, look.edge, dp(1)), 20)
-        v.isSelected = on
-        v.setOnClickListener { if (!busy && !on) tap() }
-        return v
-    }
-
     // ---------- the cards ----------
 
     private inner class Card(val key: Any) : LinearLayout(context) {
         val icon = View(context)
         val name = TextView(context)
-        val pic = TopPic(context, look.back)
+        val pic = TopPic(context, hollow)
+        private val shut = ImageButton(context)
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).also { it.style = Paint.Style.STROKE }
         var iconKey = ""
         var asked = false
         var on: Boolean? = null
 
         init {
             orientation = VERTICAL
-            val line = dp(2)
-            setPadding(line, line, line, line)
-            val head = LinearLayout(context)
-            head.gravity = Gravity.CENTER_VERTICAL
-            head.setPadding(dp(8), 0, 0, 0)
-            head.addView(icon, LayoutParams(dp(20), dp(20)))
+            // room for the ring round the open one, and for the shadow
+            setPadding(dp(ROOM), dp(ROOM), dp(ROOM), 0)
+            clipToPadding = false
+            pic.clipToOutline = true
+            pic.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, BEND * d) }
+            }
+            pic.elevation = 2f * d
+            addView(pic, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            val foot = LinearLayout(context)
+            foot.gravity = Gravity.CENTER_VERTICAL
+            foot.setPadding(dp(4), 0, 0, 0)
+            foot.addView(icon, LayoutParams(dp(18), dp(18)))
             name.textSize = 13.5f
             name.maxLines = 1
             name.ellipsize = TextUtils.TruncateAt.END
-            name.setTextColor(look.ink)
-            head.addView(name, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dp(8) })
-            val x = ImageButton(context)
-            x.setImageResource(R.drawable.ic_close)
-            x.setColorFilter(look.muted)
-            x.scaleType = ImageView.ScaleType.FIT_CENTER
-            x.setPadding(dp(11), dp(11), dp(11), dp(11))
-            x.background = press(ColorDrawable(Color.TRANSPARENT), 19)
-            x.contentDescription = "Close tab"
-            x.setOnClickListener { if (!busy && lifted == null) host.close(key) }
-            head.addView(x, LayoutParams(dp(38), dp(38)))
-            addView(head, LayoutParams(LayoutParams.MATCH_PARENT, dp(HEAD)))
-            pic.clipToOutline = true
-            pic.outlineProvider = object : ViewOutlineProvider() {   // round at the foot only
-                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, -dp(12), v.width, v.height, dp(12).toFloat()) }
-            }
-            addView(pic, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            foot.addView(name, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dp(7) })
+            shut.setImageResource(R.drawable.ic_close)
+            shut.scaleType = ImageView.ScaleType.FIT_CENTER
+            shut.setPadding(dp(11), dp(11), dp(11), dp(11))
+            shut.background = press(ColorDrawable(Color.TRANSPARENT), 19)
+            shut.contentDescription = "Close tab"
+            shut.setOnClickListener { if (!busy && lifted == null) host.close(key) }
+            foot.addView(shut, LayoutParams(dp(38), dp(38)))
+            addView(foot, LayoutParams(LayoutParams.MATCH_PARENT, dp(FOOT)))
             setOnClickListener { if (!busy && lifted == null) host.pick(key) }
             setOnTouchListener(Finger(this))
+        }
+
+        override fun dispatchDraw(c: Canvas) {
+            super.dispatchDraw(c)
+            val out = if (on == true) 3.75f * d else if (!look.light) 0.5f else return   // in the dark a black page would melt into the ground
+            line.strokeWidth = if (on == true) 2.5f * d else 1f
+            line.color = if (on == true) look.accent else faint(0.12f)
+            val b = if (on == true) BEND * d + out else BEND * d
+            val o = if (on == true) out else -out
+            c.drawRoundRect(pic.left - o, pic.top - o, pic.right + o, pic.bottom + o, b, b, line)
         }
 
         fun show(it: Item) {
             if (on != it.on) {
                 on = it.on
-                background = if (it.on) round(look.cardOn, 14f, look.accent, dp(2)) else round(look.card, 14f, look.edge, dp(1))
+                name.setTextColor(if (it.on) look.ink else look.muted)
+                name.setTypeface(null, if (it.on) Typeface.BOLD else Typeface.NORMAL)
+                shut.setColorFilter(if (it.on) look.ink else look.muted)
+                invalidate()
             }
             if (name.text.toString() != it.title) name.text = it.title
             contentDescription = it.title + if (it.on) ", open now" else ""
@@ -241,26 +257,30 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         }
     }
 
+    /** A card in the hand gets a ground of its own, or its name would run into the cards it passes over. */
+    private fun ground(c: Card, on: Boolean) { c.background = if (on) round(look.card, BEND + ROOM) else null }
+
     /** Two cards across on an upright phone, more when it is turned. Cards that change places glide there. */
     private inner class Grid(ctx: Context) : ViewGroup(ctx) {
-        private val pad = dp(12)
-        private val gap = dp(12)
+        private val pad = dp(16 - ROOM)
+        private val gap = dp(12 - 2 * ROOM)
+        private val above = dp(2)
         private var across = 2
         var wide = 0; private set
         var tall = 0; private set
         private var from: HashMap<View, Pair<Float, Float>>? = null
 
         fun slotX(i: Int) = pad + (i % across) * (wide + gap)
-        fun slotY(i: Int) = pad + (i / across) * (tall + gap)
+        fun slotY(i: Int) = above + (i / across) * (tall + gap)
 
         override fun onMeasure(w: Int, h: Int) {
             val full = MeasureSpec.getSize(w)
             across = (full / dp(190)).coerceIn(2, 6)
             wide = (full - pad * 2 - gap * (across - 1)) / across
-            tall = dp(HEAD) + (wide * if (across == 2) 1.15f else 0.7f).toInt()
+            tall = dp(FOOT + ROOM) + ((wide - 2 * dp(ROOM)) * if (across == 2) 1.15f else 0.7f).toInt()
             for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(wide, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(tall, MeasureSpec.EXACTLY))
             val rows = (cards.size + across - 1) / across
-            setMeasuredDimension(full, pad + rows * (tall + gap) + dp(72))   // the last row can be scrolled clear of the New tab button
+            setMeasuredDimension(full, above + rows * (tall + gap) + dp(DOCK + 30))   // the last row can be scrolled clear of the buttons
         }
 
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -290,7 +310,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
 
     /** The tabs as they are now. Cards that went fade out and the rest close up. */
     fun update(items: List<Item>, count: String) {
-        if (tabsPill.text.toString() != count) tabsPill.text = count
+        if (title.text.toString() != count) title.text = count
         if (lifted != null) { waiting = items; return }
         val have = cards.associateBy { it.key }
         val keys = items.map { it.key }
@@ -395,6 +415,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         c.animate().cancel()
         c.animate().scaleX(1.05f).scaleY(1.05f).setDuration(120).start()
         c.translationZ = dp(10).toFloat()
+        ground(c, true)
     }
 
     /** Keeps the lifted card under the finger, and gives it the place it is nearest to. */
@@ -424,7 +445,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
             if (lifted == null) return
             val at = IntArray(2); scroll.getLocationOnScreen(at)
             val room = dp(70)
-            val up = at[1] + room - atY; val down = atY - (at[1] + scroll.height - room)
+            val up = at[1] + room - atY; val down = atY - (at[1] + scroll.height - room - dp(40))   // sooner at the end, as the buttons are over it
             val by = if (up > 0) -up else if (down > 0) down else return
             val was = scroll.scrollY
             scroll.scrollBy(0, (by / room * dp(11)).toInt().coerceIn(-dp(14), dp(14)))
@@ -435,12 +456,12 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
     private fun putDown(c: Card) {
         lifted = null
         val to = cards.indexOf(c)
-        c.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(170).setInterpolator(DecelerateInterpolator(1.5f)).withEndAction { c.translationZ = 0f }.start()
+        c.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(170).setInterpolator(DecelerateInterpolator(1.5f)).withEndAction { c.translationZ = 0f; ground(c, false) }.start()
         val late = waiting
         waiting = null
         // a tab came or went meanwhile, so the places don't match any more and the order stays as it was
-        if (late != null && late.map { it.key }.toSet() != cards.map { it.key }.toSet()) { update(late, tabsPill.text.toString()); return }
-        if (to != startAt && to >= 0) host.move(startAt, to) else if (late != null) update(late, tabsPill.text.toString())
+        if (late != null && late.map { it.key }.toSet() != cards.map { it.key }.toSet()) { update(late, title.text.toString()); return }
+        if (to != startAt && to >= 0) host.move(startAt, to) else if (late != null) update(late, title.text.toString())
     }
 
     // ---------- in and out ----------
@@ -457,7 +478,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
             path.reset(); path.addRoundRect(at, bend, bend, Path.Direction.CW)
             c.clipPath(path)
             if (pic == null) {
-                c.drawColor(blend(look.back, colour, grown))
+                c.drawColor(blend(hollow, colour, grown))
                 val half = d * (20 + 8 * grown)
                 mark?.let { it.setBounds((at.centerX() - half).toInt(), (at.centerY() - half).toInt(), (at.centerX() + half).toInt(), (at.centerY() + half).toInt()); it.draw(c) }
                 return
@@ -480,7 +501,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         val own = IntArray(2); getLocationInWindow(own)
         val p = IntArray(2); c.pic.getLocationInWindow(p)
         val r = Rect(p[0] - own[0], p[1] - own[1], p[0] - own[0] + c.pic.width, p[1] - own[1] + c.pic.height)
-        return if (r.bottom <= dp(52) || r.top >= height) null else r
+        return if (r.bottom <= title.height || r.top >= height) null else r
     }
 
     private fun run(pic: Bitmap?, small: Rect?, page: Rect, opening: Boolean, mark: Drawable? = null, fresh: Fresh? = null, done: () -> Unit) {
@@ -496,7 +517,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
             if (fly == null || small == null) return
             fun mid(a: Int, b: Int) = a + (b - a) * f
             fly.at.set(mid(small.left, page.left), mid(small.top, page.top), mid(small.right, page.right), mid(small.bottom, page.bottom))
-            fly.bend = dp(12) * (1f - f)
+            fly.bend = BEND * d * (1f - f)
             fly.grown = f
             fly.invalidate()
         }
@@ -565,5 +586,10 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         run(c?.pic?.pic, key?.let { place(it) }, page, false, c?.pic?.empty, fresh, done)
     }
 
-    private companion object { const val HEAD = 40 }
+    private companion object {
+        const val FOOT = 40    // the name under a picture
+        const val ROOM = 5     // round a picture, for the ring
+        const val BEND = 18f   // how round a picture is
+        const val DOCK = 60    // how tall the three buttons' bar is
+    }
 }

@@ -1374,14 +1374,14 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
 
-    private fun cardCount(): String = "Tabs " + (if (priv) normalTabs.count { it.popupFrom == null || it.popupShown } else shownTabs().size)
+    private fun cardCount(): String = shownTabs().size.let { n -> "$n " + (if (priv) "private " else "") + (if (n == 1) "tab" else "tabs") }
 
     private fun makeCards(): TabCards {
-        val c = TabCards(act, TabCards.Look(barC, bgC, chipC, chipOnC, edgeC, inkC, mutedC, accent, onAccent, light, if (act.libFull) dp(3) else 0, priv, privateSupported()), cardHost)
+        val c = TabCards(act, TabCards.Look(bgC, chipC, inkC, mutedC, accent, onAccent, light, act.libFull, priv, privateSupported()), cardHost)
         cards = c
         c.update(cardItems(), cardCount())
         addView(c, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        attachHandle(act, c.box, c.scroll, 1) { dp(70) }   // it stops above the New tab button
+        attachHandle(act, c.box, c.scroll, 1) { dp(20) }   // clear of a round corner
         shell.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         return c
     }
@@ -1903,7 +1903,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         t.url = url
         // new tabs start as desktop sites when the setting says so, except on a phone held upright, which always starts
         // with the phone view. The tab menu can still flip one tab, and turning the phone leaves open tabs as they are.
-        val phoneUpright = !isTablet() && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        // The width tells, not the direction: half a split screen on an upright phone counts as lying down.
+        if (devMode) DevTools.keepLayout(act)   // making the page may have put the real screen back
+        val phoneUpright = !isTablet() && resources.configuration.screenWidthDp < 600
         t.desktop = !phoneUpright && prefs.getBoolean("deskdef", true)
         wire(t)
         tabs.add(t)
@@ -8867,6 +8869,7 @@ else setv(ae,c);
         val more = JSONObject().put("cur", kept.indexOf(if (priv) otherCurrent else current))
         more.put("names", JSONArray().also { a -> kept.forEach { a.put(it.title.take(200)) } })
         more.put("desk", JSONArray().also { a -> kept.forEach { a.put(it.desktop) } })
+        more.put("tablet", isTablet())
         prefs.edit().putString("tabs", arr.toString()).putString("tabinfo", more.toString()).apply()
     }
 
@@ -8876,10 +8879,12 @@ else setv(ae,c);
             val more = try { JSONObject(prefs.getString("tabinfo", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
             val names = more.optJSONArray("names"); val desk = more.optJSONArray("desk")
             val same = names != null && desk != null && names.length() == arr.length() && desk.length() == arr.length()
+            // a choice made on a tablet's screen says nothing about a phone's, so after a change of the two each tab starts as a new one would
+            val sameKind = if (more.has("tablet")) more.optBoolean("tablet") == isTablet() else !(devMode && DevTools.layout(act) == "phone")
             for (i in 0 until minOf(arr.length(), maxTabs)) {
                 val t = addTab(arr.getString(i), false)
                 t.kept = arr.getString(i)
-                if (same) { t.title = names!!.optString(i); t.desktop = desk!!.optBoolean(i, t.desktop); identityFor(t, t.url) }
+                if (same) { t.title = names!!.optString(i); if (sameKind) t.desktop = desk!!.optBoolean(i, t.desktop); identityFor(t, t.url) }
             }
             if (normalTabs.isNotEmpty()) {
                 select(normalTabs.getOrNull(if (same) more.optInt("cur", 0) else 0) ?: normalTabs[0])

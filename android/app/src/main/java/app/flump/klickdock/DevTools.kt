@@ -1218,16 +1218,20 @@ object DevTools {
     }
 
     /**
-     * Android can put the real screen's width back without telling the app. A window opened after that is made for the real screen,
-     * so this is asked whenever the screen is touched and before a window is placed. It does nothing while the figures still hold.
+     * Android puts the real screen's width back whenever it sets the app's screen anew. A window opened after that is made for the real
+     * screen, so this is asked whenever the screen is touched and before a window is placed. It does nothing while the figures still hold.
      */
     fun keepLayout(act: Activity) {
         val want = layout(act)
         if (want.isEmpty()) return
         val dm = act.resources.displayMetrics
         val (wide, high) = forcedSize(act, want)
-        if (dm.widthPixels != wide || dm.heightPixels != high || dm.densityDpi != forcedDpi(act, want)) applyLayout(act)
+        val conf = act.resources.configuration
+        val off = conf.orientation != lie(wide, high) || conf.screenWidthDp != wide * 160 / forcedDpi(act, want)
+        if (off || dm.widthPixels != wide || dm.heightPixels != high || dm.densityDpi != forcedDpi(act, want)) applyLayout(act)
     }
+
+    private fun lie(wide: Int, high: Int): Int = if (wide > high) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
 
     /** Tells the app its screen is narrower or wider than it is, by changing how big a dp is. Called again on every turn of the screen. */
     fun applyLayout(act: Activity) {
@@ -1241,6 +1245,7 @@ object DevTools {
         val (wide, high) = forcedSize(act, want)
         conf.screenWidthDp = wide * 160 / dpi
         conf.screenHeightDp = high * 160 / dpi
+        conf.orientation = lie(wide, high)   // or an upright phone counts as lying on its side whenever the tablet does
         // as Android has it, a tablet's bars don't make it any narrower a tablet
         conf.smallestScreenWidthDp = if (want == "tablet") forcedShort(act, want) else min(conf.screenWidthDp, conf.screenHeightDp)
         val dm = res.displayMetrics
@@ -1252,6 +1257,8 @@ object DevTools {
             dm.scaledDensity = dm.density * conf.fontScale
             res.updateConfiguration(conf, dm)
         }
+        // that call puts the real screen's width and height back by itself, so they are set again after it
+        res.displayMetrics.let { it.widthPixels = wide; it.heightPixels = high }
     }
 
     /** The width web pages of the app's own are laid out at while a layout is forced, or 0. */
