@@ -179,6 +179,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val TOP_H = 54   // height of the tab row
     private val PLUS_ROOM = 62   // the new tab button and its margins at the end of the tab row
     private val TAB_FOOT = 10   // the open tab's feet, which curve out into the address row at both sides. Every tab on top has this much clear at each end
+    private val PARK_AT = 28   // where the open tab stops, from the middle of the button at that end. At rest the first and last tabs stand there too
     private val UNDER_END = 25   // how far the top tab strip runs under the home and new tab buttons, to the middle of each
 
     private val column = LinearLayout(act)
@@ -219,38 +220,49 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             super.onMeasure(View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.getMode(w)), h)
         }
 
-        // tabs fade out as they slide under the home and new tab buttons at both ends
-        private val fade = android.graphics.Paint()
+        // the open tab stops beside the button at either end (parkTab), and while flinging that has to follow in the very same frame
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { super.onScrollChanged(l, t, oldl, oldt); parkTab() }
+
+        // the other tabs slide under the home and new tab buttons at both ends and fade along their curve
+        private val fade = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val partLine = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val plain = android.graphics.Paint()
         private var fadeFor = 0
         override fun dispatchDraw(c: android.graphics.Canvas) {
             super.dispatchDraw(c)
             // a fine line in the middle of the space between two tabs, which overlap by 12dp (chipParams), level with the words. None right beside the buttons
             partLine.color = edgeC
             val full = partLine.alpha
+            // they end where the tabs go out of sight, which is the edge of the open tab when it has stopped at that end
+            val stop = parked
+            val from = if (stop != null && parkedBy > 0) stop.right + parkedBy - dp(TAB_FOOT) else (scrollX + dp(38)).toFloat()
+            val to = if (stop != null && parkedBy < 0) stop.left + parkedBy + dp(TAB_FOOT) else (scrollX + width - dp(38)).toFloat()
             for (t in tabs) {
                 val v = t.chip ?: continue
                 if (!t.parted || v.parent !== row || v.visibility != View.VISIBLE) continue
                 val x = v.right - dp(6).toFloat()
-                val near = minOf(x - scrollX, scrollX + width - x)
-                partLine.alpha = (full * v.alpha * ((near - dp(38)) / dp(14)).coerceIn(0f, 1f)).toInt()
+                partLine.alpha = (full * v.alpha * (minOf(x - from, to - x) / dp(14)).coerceIn(0f, 1f)).toInt()
                 if (partLine.alpha == 0) continue
                 val y = v.top + (v.height - dp(6)) / 2f
                 c.drawRect(x - dp(1) / 2f, y - dp(9), x + dp(1) / 2f, y + dp(9), partLine)
             }
-            val r = dp(28).toFloat()
+            val r = dp(31).toFloat()   // the buttons are 21 round, solid to 24 and faded out by 31
             if (fade.shader == null || fadeFor != tabRowC) {
                 fadeFor = tabRowC
-                fade.shader = android.graphics.LinearGradient(0f, 0f, r, 0f, intArrayOf(fadeFor, fadeFor, fadeFor and 0x00FFFFFF), floatArrayOf(0f, dp(18) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
+                fade.shader = android.graphics.RadialGradient(0f, 0f, r, intArrayOf(fadeFor, fadeFor, fadeFor and 0x00FFFFFF), floatArrayOf(0f, dp(24) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
+                plain.color = fadeFor
             }
             // the strip's two ends are the middles of the buttons
-            c.save()
-            c.translate(scrollX.toFloat(), 0f)
-            c.drawRect(0f, 0f, r, height.toFloat(), fade)
-            c.translate(width.toFloat(), 0f)
-            c.scale(-1f, 1f)
-            c.drawRect(0f, 0f, r, height.toFloat(), fade)
-            c.restore()
+            for (x in floatArrayOf(scrollX.toFloat(), (scrollX + width).toFloat())) {
+                c.save()
+                c.translate(x, height / 2f)
+                c.drawCircle(0f, 0f, r, fade)
+                c.restore()
+            }
+            // nothing may come out again between the button and an open tab that has stopped beside it
+            val gap = dp(PARK_AT).toFloat()
+            if (stop != null && parkedBy > 0) c.drawRect(scrollX.toFloat(), 0f, scrollX + gap, height.toFloat(), plain)
+            else if (stop != null && parkedBy < 0) c.drawRect(scrollX + width - gap, 0f, (scrollX + width).toFloat(), height.toFloat(), plain)
         }
     }
     private val topRow = LinearLayout(act)
@@ -840,7 +852,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(dp(9 + UNDER_END), 0, dp(9 + UNDER_END), 0)   // the last tab stops clear of the new tab button
         strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        strip.viewTreeObserver.addOnPreDrawListener { holdTabs(); true }
+        strip.viewTreeObserver.addOnPreDrawListener { holdTabs(); parkTab(); true }
         addBtn = icon(R.drawable.ic_plus, "New tab") { newTab() }
         addBtn.translationZ = 1f
         addBtn.outlineProvider = null
@@ -2540,6 +2552,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         var dragging = false
         var scrollAtLift = 0
         var from = 0; var to = 0
+        var still = false; var stood = 0f   // an open tab held where it had stopped at an end keeps its place in the order until the finger moves
         // pulling a tab out of the strip towards the page turns it into a preview card, dropped on the page it opens that site here
         var card: View? = null
         var cardHeight = dp(190)
@@ -2633,6 +2646,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val scroller = object : Runnable {
             override fun run() {
                 if (!dragging) return
+                if (still) { chip.postOnAnimation(this); return }
                 val sd = sideMode()
                 val vp: View = if (sd) rail else strip
                 val loc = IntArray(2); vp.getLocationOnScreen(loc)
@@ -2664,6 +2678,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             while (p != null) { p.requestDisallowInterceptTouchEvent(true); p = p.parent }
             row.clipChildren = false; row.clipToPadding = false
             chip.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            still = false; stood = 0f
+            val stop = parked
+            if (stop != null) {
+                val by = parkedBy
+                unpark()
+                // picked up from where it stands, or else back to its own place, as the tabs move about by their places now
+                if (stop === chip) { still = true; stood = by; downRaw -= by } else stop.animate().translationX(0f).setDuration(120).start()
+            }
             chip.translationZ = dp(10).toFloat()
             if (!sideMode()) { lifted = chip; redrawChips() }
             chip.animate().scaleX(1.07f).scaleY(1.07f).setDuration(110).start()
@@ -2685,6 +2707,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         false
                     } else {
                         curRaw = raw
+                        if (still) {
+                            if (Math.abs(raw - downRaw - stood) <= slop && Math.abs((if (sd) e.rawX else e.rawY) - downRawOther) <= slop) return@setOnTouchListener true
+                            still = false
+                        }
                         val away = (if (sd) e.rawX else e.rawY) - downRawOther
                         val thr = dp(if (sd) 90 else 64).toFloat()
                         if (card == null && away > thr) {
@@ -2711,7 +2737,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         val drop = e.actionMasked == MotionEvent.ACTION_UP
                         tabs.forEach { x -> if (x.chip !== chip) x.chip?.let { cv -> cv.animate().cancel(); cv.translationX = 0f; cv.translationY = 0f } }
                         chip.animate().cancel(); chip.translationX = 0f; chip.translationY = 0f; chip.scaleX = 1f; chip.scaleY = 1f; chip.translationZ = 0f
-                        if (lifted != null) { lifted = null; redrawChips() }
+                        if (lifted != null) { lifted = null; redrawChips(); parkTab() }
                         val c = card
                         card = null
                         if (c != null) {
@@ -2731,7 +2757,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         // the tab settles into its new slot, then the order is changed for real and the row is drawn again
                         val c = chips()
                         val g = gap()
-                        var land = 0f
+                        var land = if (still) stood else 0f
                         if (to > from) for (j in from + 1..to) c.getOrNull(j)?.let { land += size(it) + g }
                         else if (to < from) for (j in to until from) c.getOrNull(j)?.let { land -= size(it) + g }
                         val moveTo = to; val moveFrom = from
@@ -2780,6 +2806,34 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         holdLeft = first?.left ?: 0
     }
 
+    private var parked: View? = null   // the open tab on top, while it is held beside a button
+    private var parkedBy = 0f   // how far it is from its own place, to the right at the start of the row and to the left at the end
+
+    /** The open tab on top never goes under the buttons. It stops beside them, in front of the others, until its own place is in sight again. */
+    private fun parkTab() {
+        if (lifted != null) return   // dragging moves the tabs itself
+        val c = if (onTop) current?.chip?.takeIf { it.parent === row && it.width > 0 && it.visibility == View.VISIBLE } else null
+        val first = strip.scrollX + dp(PARK_AT)
+        val last = maxOf(first, strip.scrollX + strip.width - dp(PARK_AT) - (c?.width ?: 0))
+        val off = if (c == null || strip.width <= 0) 0 else c.left.coerceIn(first, last) - c.left
+        val by = if (off in -1..1) 0f else off.toFloat()   // a pixel is only rounding
+        parked?.let { if (it !== c || by == 0f) { it.translationX = 0f; unpark() } }
+        if (c == null || by == 0f) return
+        parked = c; parkedBy = by
+        if (c.translationX != by) c.translationX = by
+        if (c.translationZ != 1f) c.translationZ = 1f   // over the others, and first to get the touch
+        (c.background as? TopTab)?.cover(if (by > 0) -1 else 1)
+    }
+
+    /** The open tab is an ordinary one again. Where it stands is left alone. */
+    private fun unpark() {
+        val c = parked ?: return
+        parked = null; parkedBy = 0f
+        c.translationZ = 0f
+        (c.background as? TopTab)?.cover(0)
+        strip.invalidate()
+    }
+
     private var lifted: View? = null   // the top tab being dragged, which is a box of its own until it is let go
 
     /**
@@ -2789,6 +2843,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private inner class TopTab(private val fill: Int, private val edge: Int) : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val shape = android.graphics.Path()
+        private var side = 0
+        /** While the open tab has stopped at an end ([at] is -1 at the start, 1 at the end), what slid under it must not show past its shoulder and foot on that side. */
+        fun cover(at: Int) { if (side != at) { side = at; invalidateSelf() } }
         override fun onBoundsChange(b: android.graphics.Rect) {
             shape.reset()
             val f = dp(TAB_FOOT).toFloat()
@@ -2805,7 +2862,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         override fun draw(c: Canvas) {
             if (fill == 0) return
-            paint.style = Paint.Style.FILL; paint.color = fill
+            paint.style = Paint.Style.FILL
+            if (side != 0) {
+                paint.color = tabRowC
+                val w = minOf(dp(TAB_FOOT + 13), bounds.width() / 2)
+                if (side < 0) c.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), (bounds.left + w).toFloat(), bounds.bottom.toFloat(), paint)
+                else c.drawRect((bounds.right - w).toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), paint)
+            }
+            paint.color = fill
             c.drawPath(shape, paint)
             if (edge != 0) { paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(3) / 2f; paint.color = edge; c.drawPath(shape, paint) }
         }
