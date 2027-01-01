@@ -512,19 +512,37 @@ function syncUnlocked(){
 function syncVaultGone(){ const st = syState(); if (st.on) { st.vgone = true; sySave(st); } }
 
 // ---- turning it on, and the sync window ----
-let syTurning = false;
-// Google can take a few seconds to answer, so more taps in the meantime do nothing
+let syTurning = false, syTurnSay = "", syTurnShow = () => {};
+function syTurnStep(t){ syTurnSay = t; syTurnShow(); }
+const SY_SPIN = '<svg class="sy-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" opacity=".22"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>';
+// Google can take a few seconds to answer, so more taps in the meantime do nothing.
+// A row keeps its name, its icon turns into a spinner and the line under the name says how far it is. A plain button says it itself.
 async function syTurnOn(btn){
   if (syTurning) return;
   syTurning = true;
-  const label = btn && (btn.querySelector("b, span") || btn), was = label && label.textContent;
-  if (label) { btn.disabled = true; label.textContent = "Signing in…"; }
+  const icon = btn && btn.querySelector("svg"), was = btn && !icon && btn.textContent;
+  let spin = null;
+  if (icon) {
+    const t = document.createElement("template"); t.innerHTML = SY_SPIN; spin = t.content.firstChild;
+    icon.replaceWith(spin); btn.setAttribute("aria-busy", "true");
+    syTurnShow = () => {
+      const m = modals.find(x => x.el && x.el.contains(btn)), ct = btn.querySelector(".ct");
+      if (m && m.again) m.again();
+      if (ct) ct.textContent = syTurnSay ? "Turning on…" : syOn() ? sySub("").replace(/, .*/, "") : "Off";
+    };
+  } else if (btn) { btn.disabled = true; btn.textContent = "Signing in…"; }
+  syTurnStep("Signing in to Google…");
   try { await syDoTurnOn(); }
-  finally { syTurning = false; if (label) { btn.disabled = false; label.textContent = was; } }
+  finally {
+    syTurning = false; syTurnStep(""); syTurnShow = () => {};
+    if (icon) { spin.replaceWith(icon); btn.removeAttribute("aria-busy"); }
+    else if (btn) { btn.disabled = false; btn.textContent = was; }
+  }
 }
 async function syDoTurnOn(){
   const tk = await DRIVE.token(true);
   if (!tk || !tk.t) { if (tk && tk.err !== "cancelled") toast(tk.err === "signin" || !tk.err ? "Couldn’t sign in to Google" : syTokenErr(tk).message.replace(" It will try again by itself.", ""), { ms: 6000 }); return; }
+  syTurnStep("Looking at Google Drive…");
   let file, fetched = null;
   const lost = e => { toast(e.message, { ms: 6000 }); };
   const old = syState();
@@ -554,7 +572,8 @@ async function syDoTurnOn(){
   const ours = syPassOpen(old.mark) === SMARK;
   sySave({ on: true, pass: syPassSeal(pass), mark: syPassSeal(SMARK), base: file && ours && old.base ? old.base : null, fid: file || quick ? (ours && old.fid) || (file && file.id) || "" : "", did: ours ? old.did : undefined });
   syNote();
-  if (fresh) toast("Syncing…");
+  syTurnStep("Syncing…");
+  if (fresh && !document.querySelector(".sy-spin")) toast("Syncing…");   // a row says it itself
   await syncNow(true);
   if (syOn() && !syState().need) syWho();
   if (!syState().err) toast("Sync is on");
@@ -562,6 +581,7 @@ async function syDoTurnOn(){
 }
 // how sync is doing in a few words, for its row in Settings and in Backup and restore
 function sySub(off){
+  if (syTurnSay) return syTurnSay;
   const st = syState();
   return !st.on ? off : st.need ? "Stopped, tap to see why" : st.split || st.held ? "On, but passwords are waiting" : st.err ? "On, waiting to try again" : st.last ? "On, synced " + ago(st.last) : "On";
 }

@@ -5976,6 +5976,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     /** The Shield windows come up from the bottom edge of the screen: rounded on top, square at the bottom where they meet the edge. */
     private fun dockWindow(w: android.view.Window?, fill: Int, width: Int, height: Int) {
         if (w == null) return
+        easyButtons(w)
         val r = dp(22).toFloat()
         w.setBackgroundDrawable(goldTop(fill, r, 0f))
         // the panel's colour runs on under the gesture bar, to the very bottom of the screen
@@ -5990,6 +5991,49 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val inset = if (android.os.Build.VERSION.SDK_INT >= 30) (act.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0) else 0
         val lift = if (devMode) DevTools.lift(act) else 0
         w.attributes = w.attributes.also { it.y = lift - (if (inset > 0) inset else navH()) }
+    }
+
+    /**
+     * Gives the small buttons of a window a wide margin. A finger that comes down beside one, on nothing else that can be tapped,
+     * counts as on the nearest button. The whole touch is moved over by the same amount, so swiping from there still scrolls.
+     */
+    private inner class NearTaps(val win: android.view.Window, val was: android.view.Window.Callback) : android.view.Window.Callback by was {
+        private var dx = 0f
+        private var dy = 0f
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) aim(e.x, e.y)
+            if (dx == 0f && dy == 0f) return was.dispatchTouchEvent(e)
+            e.offsetLocation(dx, dy)
+            val used = was.dispatchTouchEvent(e)
+            e.offsetLocation(-dx, -dy)
+            return used
+        }
+        private fun aim(x: Float, y: Float) {
+            dx = 0f; dy = 0f
+            val top = win.decorView
+            if (x < 0 || y < 0 || x >= top.width || y >= top.height) return   // outside the window, which closes it
+            var best = dp(18).toFloat()
+            var taken = false
+            val r = android.graphics.Rect()
+            fun look(v: View) {
+                if (taken || v.visibility != View.VISIBLE || !v.getGlobalVisibleRect(r)) return
+                val on = x >= r.left && x < r.right && y >= r.top && y < r.bottom
+                if (on && (v.isClickable || v.tag == STRIP)) { taken = true; return }
+                if (v.isClickable && v.isEnabled && v.height <= dp(48) && v !is EditText && v !is android.widget.CompoundButton && (v is TextView || v is ImageView) && r.width() > 4 && r.height() > 4) {
+                    val mx = x.coerceIn(r.left + 2f, r.right - 2f) - x
+                    val my = y.coerceIn(r.top + 2f, r.bottom - 2f) - y
+                    val far = Math.hypot(mx.toDouble(), my.toDouble()).toFloat()
+                    if (far < best) { best = far; dx = mx; dy = my }
+                }
+                if (v is ViewGroup) for (k in 0 until v.childCount) look(v.getChildAt(k))
+            }
+            look(top)
+            if (taken) { dx = 0f; dy = 0f }
+        }
+    }
+    private fun easyButtons(w: android.view.Window) {
+        val was = w.callback ?: return
+        if (was !is NearTaps) w.callback = NearTaps(w, was)
     }
 
     /** A window's background with the gold line along the top, as on the menus. [foot] rounds the bottom corners. */
@@ -6009,6 +6053,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val wide = if (width > 0) width else if (winDp >= 600) dp(minOf(winDp - 32, 600)) else dm.widthPixels
         fun typing(v: View): Boolean = v is EditText || (v is ViewGroup && (0 until v.childCount).any { typing(v.getChildAt(it)) })
         if (typing(w.decorView)) {
+            easyButtons(w)
             val r = dp(22).toFloat()
             w.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(goldTop(fill, r, r), dp(8)))
             w.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
@@ -6093,6 +6138,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
 
     /** An amber grab handle on the right edge of a long scrolling window. Fingers still scroll the list as before, the handle can also be dragged to jump through it. It shows only when the list is long enough to need it. */
     private val CARD = "kdCard"   // marks a card, so a scroll handle can start level with it
+    private val STRIP = "kdStrip"   // marks the touch strip of a scroll handle, which keeps its own touches
     private fun attachHandle(ctx: Context, box: FrameLayout, sc: android.widget.ScrollView, edge: Int = 8, top: Int = 0, under: () -> Int = { 0 }) {
         val pillW = dp(10).toFloat(); val pillH = dp(54).toFloat(); val gap = dp(6)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = accent }
@@ -6134,17 +6180,39 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             }
             true
         }
-        h.setOnTouchListener { v, e ->
+        // What the finger meets: a clear strip as tall as the list. The grip has a wide margin round it, and the narrow
+        // track above and below it works too, where a touch brings the grip to the finger. Anything else goes to the list.
+        val reachX = dp(24); val reachY = dp(16); val lane = dp(edge + 14)
+        val strip = object : View(ctx) {
+            // only ever as tall as the list makes the box, or a short window would be stretched by it
+            override fun onMeasure(w: Int, hh: Int) = setMeasuredDimension(MeasureSpec.getSize(w), if (MeasureSpec.getMode(hh) == MeasureSpec.EXACTLY) MeasureSpec.getSize(hh) else 0)
+        }
+        strip.visibility = View.GONE
+        strip.tag = STRIP
+        box.addView(strip, FrameLayout.LayoutParams(dp(edge + 10) + reachX, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.TOP).also { it.topMargin = top })
+        var held = 0f   // where on the grip the finger is, so it doesn't jump when picked up
+        fun follow(y: Float) = sc.scrollTo(0, (range() * ((y - held - level) / track()).coerceIn(0f, 1f)).toInt())
+        strip.setOnTouchListener { v, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); true }
-                MotionEvent.ACTION_MOVE -> {
-                    val y = e.rawY - IntArray(2).also { box.getLocationOnScreen(it) }[1] - top - level - pillH / 2
-                    sc.scrollTo(0, (range() * (y / track()).coerceIn(0f, 1f)).toInt()); true
+                MotionEvent.ACTION_DOWN -> {
+                    val on = e.y - h.translationY
+                    val onGrip = on >= -reachY && on <= pillH + reachY
+                    if (!onGrip && e.x < v.width - lane) false
+                    else {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        // a list still gliding is stopped first: the second call ends what the first one starts
+                        sc.smoothScrollBy(0, 0); sc.smoothScrollBy(0, 0)
+                        held = if (onGrip) on else pillH / 2
+                        if (!onGrip) follow(e.y)
+                        true
+                    }
                 }
+                MotionEvent.ACTION_MOVE -> { follow(e.y); true }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.parent?.requestDisallowInterceptTouchEvent(false); true }
                 else -> false
             }
         }
+        sc.viewTreeObserver.addOnPreDrawListener { if (strip.visibility != h.visibility) strip.visibility = h.visibility; true }
     }
 
     /**

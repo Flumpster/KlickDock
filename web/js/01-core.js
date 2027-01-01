@@ -171,7 +171,7 @@ const plural = (n, a, b) => n + " " + (n === 1 ? a : (b || a + "s"));
 
 // ---- saved data ----
 const KEY = "kd1";
-const DEFAULTS = { lockWhen: "away", theme: "system", themeDark: "", themeLight: "", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tDesc: "", tFDesc: "", tFTitle: "", tFMeta: "", tFTags: "", tFSide: "", tFButtons: "", tFHead: "", tBold: "", tBig: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
+const DEFAULTS = { lockWhen: "away", theme: "system", themeDark: "", themeLight: "", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tDesc: "", tFDesc: "", tFTitle: "", tFMeta: "", tFTags: "", tFSide: "", tFButtons: "", tFHead: "", tWeight: "", tSize: "", tAll: 0, tItalic: "", tCaps: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
 let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [] };
 // A link has one main folder (folder) and any number of extra ones (xf). It shows up in every one of them.
 const fids = l => l.folder ? [l.folder].concat(l.xf || []) : [];
@@ -661,22 +661,32 @@ function sfLeave(wrap){
 function kdsGrip(list){
   const box = document.createElement("div"); box.className = "kds-box";
   list.before(box); box.appendChild(list);
-  const h = document.createElement("div"); h.className = "kds-h"; h.hidden = true; h.setAttribute("aria-hidden", "true");
+  const h = document.createElement("div"); h.className = "kds-h"; h.setAttribute("aria-hidden", "true");
   h.innerHTML = '<svg viewBox="0 0 10 54" width="10" height="54"><rect width="10" height="54" rx="5"/>' + [20, 27, 34].map(y => '<circle cx="3.2" cy="' + y + '" r="1.2"/><circle cx="6.8" cy="' + y + '" r="1.2"/>').join("") + '</svg>';
-  box.appendChild(h);
+  // a clear strip beside the list: the track in it scrolls too, and the grip has a wide margin round it
+  const strip = document.createElement("div"); strip.className = "kds-t"; strip.hidden = true;
+  const lane = document.createElement("div"); lane.className = "kds-l";
+  strip.append(lane, h); box.appendChild(strip);
   const range = () => list.scrollHeight - list.clientHeight, track = () => Math.max(1, list.clientHeight - 54 - 12);
   const place = () => {
     const long = range() > Math.max(200, list.clientHeight / 2);
-    h.hidden = !long; list.classList.toggle("kds-on", long);
+    strip.hidden = !long; list.classList.toggle("kds-on", long);
     if (long) h.style.transform = "translateY(" + (6 + track() * list.scrollTop / range()) + "px)";
   };
   list.addEventListener("scroll", place, { passive: true });
   new ResizeObserver(place).observe(list);
-  let grab = null;
-  h.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); grab = e.clientY - h.getBoundingClientRect().top; h.setPointerCapture(e.pointerId); });
-  h.addEventListener("pointermove", e => { if (grab === null) return; const y = e.clientY - grab - list.getBoundingClientRect().top - 6; list.scrollTop = range() * Math.min(1, Math.max(0, y / track())); });
-  h.addEventListener("pointerup", () => grab = null);
-  h.addEventListener("pointercancel", () => grab = null);
+  let grab = null;   // where on the grip the finger is, so it doesn't jump when picked up
+  const follow = e => { list.scrollTop = range() * Math.min(1, Math.max(0, (e.clientY - grab - strip.getBoundingClientRect().top - 6) / track())); };
+  strip.addEventListener("pointerdown", e => {
+    if (e.button || grab !== null) return;
+    e.preventDefault(); e.stopPropagation(); strip.setPointerCapture(e.pointerId);
+    const onGrip = h.contains(e.target);
+    grab = onGrip ? e.clientY - h.querySelector("svg").getBoundingClientRect().top : 27;
+    if (!onGrip) follow(e);   // on the track the grip comes to the finger
+  });
+  strip.addEventListener("pointermove", e => { if (grab !== null) follow(e); });
+  strip.addEventListener("pointerup", () => grab = null);
+  strip.addEventListener("pointercancel", () => grab = null);
   place();
 }
 function sfFade(body){
@@ -964,19 +974,61 @@ function applyTheme(){
 const TEXT_COLOURS = ["white", "grey", "cream", "ice", "amber"];
 // the fonts on offer. Narrow is the phone’s own, the rest are in the fonts folder
 const TEXT_FONTS = { slab: "tx-slab, sans-serif", condensed: "sans-serif-condensed, 'Roboto Condensed', sans-serif", exo: "tx-exo, sans-serif", oswald: "tx-oswald, sans-serif" };
+// Tablets and computers have room for thin text, phones need card details and tags bold to be readable
+const bigScreen = () => Math.min(screen.width, screen.height) >= 600;
+const textBase = (name, px) => parseInt(getComputedStyle(document.documentElement).getPropertyValue(name), 10) || px;
+// each part of the app's text: its size to begin with, how far that can go down and up, and its weight (0 normal, 1 bold, 2 extra bold)
+const TEXT_PARTS = {
+  tHead: { z: () => textBase("--txh", 26), lo: -4, hi: 8, w: () => 1 },
+  tTitle: { z: () => 15, lo: -3, hi: 7, w: () => 1 },
+  tMeta: { z: () => textBase("--txm", 13), lo: -2, hi: 5, w: () => bigScreen() ? 0 : 1 },
+  tTags: { z: () => 12, lo: -2, hi: 5, w: () => bigScreen() ? 0 : 1 },
+  tSide: { z: () => 15, lo: -3, hi: 5, w: () => 0 },
+  tButtons: { z: () => textBase("--txk", 15), lo: -2, hi: 3, w: () => 0 },
+  tDesc: { z: () => 13, lo: -2, hi: 5, w: () => 0 }
+};
+const TEXT_ALL = [-3, 5];
+// "part:number" pairs, kept only for the parts that were changed
+const textPairs = key => { const o = {}; String(db.settings[key] || "").split(" ").forEach(x => { const [k, v] = x.split(":"); if (TEXT_PARTS[k] && v !== "" && isFinite(v)) o[k] = Math.round(+v); }); return o; };
+const textPair = (key, k, v) => { const o = textPairs(key); if (v === null) delete o[k]; else o[k] = v; db.settings[key] = Object.keys(o).map(x => x + ":" + o[x]).join(" "); };
+const textHas = (key, k) => String(db.settings[key] || "").split(" ").includes(k);
+const textAll = () => Math.max(TEXT_ALL[0], Math.min(TEXT_ALL[1], Math.round(+db.settings.tAll) || 0));
+const textBy = k => { const p = TEXT_PARTS[k]; return Math.max(p.lo, Math.min(p.hi, textAll() + (textPairs("tSize")[k] || 0))); };
+const textWeight = k => { const w = textPairs("tWeight")[k]; return w === 0 || w === 1 || w === 2 ? w : TEXT_PARTS[k].w(); };
+// Settings from an earlier version or an older backup had a list of bold parts and a list of bigger ones
+function textMend(s){
+  if (s.tV2) return;
+  const list = v => String(v || "").split(" ").filter(k => TEXT_PARTS[k]), bold = list(s.tBold), W = [], Z = [];
+  bold.forEach(k => { if (k === "tTitle" || k === "tHead") W.push(k + ":2"); else if (k !== "tMeta" && k !== "tTags") W.push(k + ":1"); });
+  // switched off by hand, as these two were bold to begin with
+  if (s.tB1) ["tMeta", "tTags"].forEach(k => { if (!bold.includes(k)) W.push(k + ":0"); });
+  list(s.tBig).forEach(k => { if (k !== "tTags") Z.push(k + ":" + ({ tHead: 4, tButtons: 1 }[k] || 2)); });
+  if (W.length) s.tWeight = W.join(" ");
+  if (Z.length) s.tSize = Z.join(" ");
+  delete s.tBold; delete s.tBig; delete s.tB1; s.tV2 = 1;
+}
 function applyText(){
   const s = db.settings, r = document.documentElement;
-  // card details and tags start out bold, being hard to read on a phone. Done once, so switching them off sticks
-  if (!s.tB1) { s.tBold = [...new Set(String(s.tBold || "").split(" ").filter(Boolean).concat("tMeta", "tTags"))].join(" "); s.tB1 = 1; }
+  textMend(s);
   [["data-tt", s.tTitle], ["data-tm", s.tMeta], ["data-tg", s.tTags], ["data-tv", s.tSide], ["data-tk", s.tButtons], ["data-th", s.tHead], ["data-td", s.tDesc]].forEach(([a, v]) => TEXT_COLOURS.includes(v) ? r.setAttribute(a, v) : r.removeAttribute(a));
   [["t", s.tFTitle], ["m", s.tFMeta], ["g", s.tFTags], ["v", s.tFSide], ["k", s.tFButtons], ["h", s.tFHead], ["d", s.tFDesc]].forEach(([k, v]) => {
     const on = Object.prototype.hasOwnProperty.call(TEXT_FONTS, v);
     r.toggleAttribute("data-f" + k, on);
     if (on) r.style.setProperty("--f" + k, TEXT_FONTS[v]); else r.style.removeProperty("--f" + k);
   });
-  // each part remembers its own switches, as a list of part names
-  r.setAttribute("data-tb", String(s.tBold || ""));
-  r.setAttribute("data-tz", String(s.tBig || ""));
+  const keys = Object.keys(TEXT_PARTS), put = (a, on) => r.setAttribute(a, keys.filter(on).join(" "));
+  // the parts that look as they always did are left out, except card details and tags, which differ between phones and tablets
+  const own = k => k === "tMeta" || k === "tTags" || textWeight(k) !== TEXT_PARTS[k].w();
+  put("data-tn", k => own(k) && textWeight(k) === 0);
+  put("data-tb", k => own(k) && textWeight(k) === 1);
+  put("data-te", k => textWeight(k) === 2);
+  put("data-ti", k => textHas("tItalic", k));
+  put("data-tc", k => textHas("tCaps", k));
+  put("data-tz", k => textBy(k) !== 0);
+  keys.forEach(k => { const z = textBy(k); if (z) r.style.setProperty("--z-" + k, z + "px"); else r.style.removeProperty("--z-" + k); });
+  const all = Math.min(3, textAll());
+  r.toggleAttribute("data-ta", !!all);
+  if (all) r.style.setProperty("--z-all", all + "px"); else r.style.removeProperty("--z-all");
   r.toggleAttribute("data-ts", !!s.tSolid);
 }
 if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", () => { if (db.settings.theme === "system") applyTheme(); });

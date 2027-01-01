@@ -52,58 +52,75 @@ function dvErrorDialog(){
   const m = modal({ title: "Error page preview", body: '<div class="ksd-list">' + list.map(([k, n]) => '<button type="button" class="ksd-row" data-dv="' + k + '">' + IC.ext + '<span><b>' + n + '</b></span></button>').join("") + '</div>', actions: [{ label: "Done", cls: "pri" }] });
   m.body.onclick = e => { const b = e.target.closest("[data-dv]"); if (b) { m.close(); nat("previewError", b.dataset.dv); } };
 }
-// One part of the app at a time, with a sample of it at the top, so there is only one row of colours to look at
+// Every part of the app's text by name with a sample of it. Tapping one shows its choices. A button that is lit is on, also when it was so to begin with
 function textDialog(){
   const s = db.settings, dark = document.documentElement.getAttribute("data-theme") !== "light";
   const names = [["", "Standard"], ["white", dark ? "White" : "Black"], ["cream", dark ? "Cream" : "Brown"], ["ice", dark ? "Ice blue" : "Deep blue"], ["amber", "Amber"]];
-  const card = '<div class="ttl">Can I use</div><div class="meta"><span class="dm">caniuse.com</span><span class="dot"></span><span class="fold">' + IC.folder + 'Dev</span></div><div class="tags"><span class="tg">web</span><span class="tg">reference</span></div>';
-  const side = (icon, name, n) => '<div class="side-item">' + icon + '<span class="nm">' + name + '</span><span class="ct">' + n + '</span></div>';
   // the name, the sample, and what Standard looks like. Where Standard is already white, Grey takes White's place
   const parts = {
-    tTitle: ["Card titles", card, "--ink"], tMeta: ["Card details", card, "--tx-detail"], tTags: ["Tags", card, "--tx-tag"],
-    tSide: ["Side bar", side(IC.layers, "All links", 13) + side(IC.later, "Reading list", 3), "--muted"],
-    tButtons: ["Buttons", '<div class="tx-btns"><span class="btn">Reorder</span><span class="btn">Select</span><span class="btn pri">Save</span></div>', "--ink"],
-    tHead: ["Headings", '<h1>All links</h1><div class="sec-t">' + IC.pin + 'Pinned</div>', "--ink"],
-    tDesc: ["Descriptions", '<div class="sw"><div class="st"><b>Full screen</b><span>Hides the status bar, and the navigation buttons if you use them</span></div></div>', "--tx-descr"]
+    tHead: ["Headings", "<h1>All links</h1>", "--ink"],
+    tTitle: ["Card titles", '<div class="ttl">Can I use</div>', "--ink"],
+    tMeta: ["Card details", '<div class="meta"><span class="dm">caniuse.com</span><span class="dot"></span><span class="fold">' + IC.folder + 'Dev</span></div>', "--tx-detail"],
+    tTags: ["Tags", '<div class="tags"><span class="tg">web</span><span class="tg">reference</span></div>', "--tx-tag"],
+    tSide: ["Side bar", '<div class="side-item">' + IC.later + '<span class="nm">Reading list</span></div>', "--muted"],
+    tButtons: ["Buttons", '<div class="tx-btns"><span class="btn">Reorder</span><span class="btn">Select</span></div>', "--ink"],
+    tDesc: ["Descriptions", '<div class="sw"><div class="st"><span>Hides the status bar</span></div></div>', "--tx-descr"]
   };
   const fonts = [["", "Standard"], ["slab", "Roboto Slab"], ["condensed", "Narrow"], ["exo", "Exo"], ["oswald", "Oswald"]];
   const fontKey = () => "tF" + part.slice(1);
+  const step = (id, what) => '<div class="txl-step" id="' + id + '"><button type="button" data-by="-1" aria-label="' + what + ' smaller">A</button><output></output><button type="button" data-by="1" aria-label="' + what + ' bigger">A</button></div>';
+  const tool = (k, name, face) => '<div data-w="' + k + '"><button type="button" class="txl-b" data-k="' + k + '" aria-label="' + name + '">' + face + '</button><small>' + (k === "extra" ? "Extra" : k === "solid" ? "Solid" : name) + '</small></div>';
   let part = "tTitle";
   const m = modal({ title: "App text", icon: IC.edit,
-    body: '<div class="tx-prev" id="txPrev"></div>' +
-      '<div class="tx-picks"><label><span>Section</span><select class="field tx-part" id="txPart">' + Object.keys(parts).map(k => '<option value="' + k + '">' + parts[k][0] + '</option>').join("") + '</select></label>' +
-      '<label><span>Font</span><select class="field tx-part" id="txFont">' + fonts.map(([k, n]) => '<option value="' + k + '">' + n + '</option>').join("") + '</select></label></div>' +
-      '<div class="tx-cols" id="txCols"></div>' +
-      '<div id="txSw"></div>',
-    actions: [{ label: "Back to standard", id: "txReset", keep: true, fn: () => {
+    body: '<div class="txl"><div class="txl-list tx-prev"><div class="txl-all"><span>All text</span>' + step("txAll", "All text") + '</div><div class="txl-rows" id="txRows">' +
+      Object.keys(parts).map(k => '<button type="button" class="txl-row" data-part="' + k + '"><span>' + parts[k][0] + '</span><span class="txl-eg">' + parts[k][1] + '</span></button>').join("") + '</div></div>' +
+      '<div><div class="txl-top"><b id="txName"></b><select class="field" id="txFont" aria-label="Font">' + fonts.map(([k, n]) => '<option value="' + k + '">' + n + '</option>').join("") + '</select></div>' +
+      '<div class="txl-tools" id="txTools"><div class="txl-size">' + step("txSize", "Text") + '<small>Size</small></div>' +
+        tool("bold", "Bold", "B") + tool("extra", "Extra bold", "B") + tool("italic", "Italic", "I") + tool("caps", "Capitals", "AA") + tool("solid", "Solid tags", "<i></i>") + '</div>' +
+      '<div class="tx-cols" id="txCols"></div></div></div>',
+    actions: [{ label: "Restore defaults", id: "txReset", keep: true, fn: () => {
       const was = {}; TXK.forEach(k => { was[k] = s[k]; });
-      const put = o => { Object.assign(s, o); change(); if (!m.closed) draw(); };
-      put(TXS); toast("App text is back to standard", { action: "Undo", fn: () => put(was) });
+      const put = o => { Object.assign(s, o); change(); };
+      put(TXS); toast("App text is back to the defaults", { action: "Undo", fn: () => put(was) });
     } }] });
-  // everything this window can change, and how it is to begin with. Card details and tags start out bold
+  // everything this window can change, and how it is to begin with
   const TXK = Object.keys(DEFAULTS).filter(k => /^t[A-Z]/.test(k)), TXS = {};
-  TXK.forEach(k => { TXS[k] = k === "tBold" ? "tMeta tTags" : DEFAULTS[k]; });
-  const same = k => k === "tBold" ? String(s[k] || "").split(" ").sort().join(" ") === TXS[k] : (s[k] || "") === (TXS[k] || "");
-  const q = k => m.body.querySelector(k), offer = () => { m.foot.querySelector("#txReset").disabled = TXK.every(same); };
+  TXK.forEach(k => { TXS[k] = DEFAULTS[k]; });
+  const q = k => m.body.querySelector(k);
   // the text is all styled by CSS, so the page behind isn't rebuilt (that could flash)
-  const change = () => { persist(); applyText(); queueFit(); offer(); };
-  const has = key => String(s[key] || "").split(" ").includes(part);
-  const flip = (key, on) => { s[key] = String(s[key] || "").split(" ").filter(x => x && x !== part).concat(on ? [part] : []).join(" "); change(); };
+  const change = () => { persist(); applyText(); queueFit(); if (!m.closed) draw(); };
+  const flip = key => { const L = String(s[key] || "").split(" ").filter(Boolean); s[key] = (L.includes(part) ? L.filter(x => x !== part) : L.concat(part)).join(" "); };
+  const setWeight = w => textPair("tWeight", part, w === TEXT_PARTS[part].w() ? null : w);
+  const stepper = (id, text, low, high) => { const b = q(id).querySelectorAll("button"); q(id).querySelector("output").textContent = text; b[0].disabled = low; b[1].disabled = high; };
   const draw = () => {
-    const [, sample, std] = parts[part];
-    q("#txPrev").innerHTML = sample;
+    const std = parts[part][2], p = TEXT_PARTS[part], w = textWeight(part), by = textBy(part), all = textAll();
+    m.body.querySelectorAll("[data-part]").forEach(b => { b.classList.toggle("on", b.dataset.part === part); b.setAttribute("aria-pressed", b.dataset.part === part); });
+    q("#txName").textContent = parts[part][0];
     q("#txFont").value = s[fontKey()] || "";
+    stepper("#txAll", (all > 0 ? "+" : "") + all, all <= TEXT_ALL[0], all >= TEXT_ALL[1]);
+    stepper("#txSize", p.z() + by, by <= p.lo, by >= p.hi);
+    q('[data-w="solid"]').hidden = part !== "tTags";
+    const on = { bold: w === 1, extra: w === 2, italic: textHas("tItalic", part), caps: textHas("tCaps", part), solid: !!s.tSolid };
+    m.body.querySelectorAll("[data-k]").forEach(b => { b.classList.toggle("on", on[b.dataset.k]); b.setAttribute("aria-pressed", on[b.dataset.k]); });
     q("#txCols").innerHTML = names.map(c => c[0] === "white" && std === "--ink" ? ["grey", "Grey"] : c).map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + ((s[part] || "") === k ? "on" : "") + '"><i style="background:var(' + (k ? "--tx-" + k : std) + ')"></i><span>' + n + '</span></button>').join("");
-    // the two switches always do something to the part being shown. Titles and headings are bold to begin with
-    const tags = part === "tTags", heavy = part === "tTitle" || part === "tHead";
-    q("#txSw").innerHTML = toggleHtml("txOne", tags ? "Solid tags" : "Bigger text", "", tags ? !!s.tSolid : has("tBig")) + toggleHtml("txBold", heavy ? "Extra bold" : "Bold", "", has("tBold"));
-    bindToggle(m.body, "txOne", on => { if (tags) { s.tSolid = on; change(); } else flip("tBig", on); });
-    bindToggle(m.body, "txBold", on => flip("tBold", on));
+    m.foot.querySelector("#txReset").disabled = TXK.every(k => (s[k] || "") === (TXS[k] || ""));
   };
-  q("#txPart").onchange = e => { part = e.target.value; draw(); };
+  q("#txRows").onclick = e => { const b = e.target.closest("[data-part]"); if (b) { part = b.dataset.part; draw(); } };
   q("#txFont").onchange = e => { s[fontKey()] = e.target.value; change(); };
-  q("#txCols").onclick = e => { const b = e.target.closest("button"); if (!b) return; s[part] = b.dataset.v; draw(); change(); };
-  draw(); offer();
+  q("#txCols").onclick = e => { const b = e.target.closest("button"); if (b) { s[part] = b.dataset.v; change(); } };
+  q("#txAll").onclick = e => { const b = e.target.closest("button"); if (b) { s.tAll = textAll() + +b.dataset.by; change(); } };
+  q("#txTools").onclick = e => {
+    const by = e.target.closest("[data-by]"), b = e.target.closest("[data-k]"), k = b && b.dataset.k;
+    if (by) { const z = textBy(part) + +by.dataset.by - textAll(); textPair("tSize", part, z || null); }
+    else if (k === "bold") setWeight(textWeight(part) === 1 ? 0 : 1);
+    else if (k === "extra") setWeight(textWeight(part) === 2 ? 0 : 2);
+    else if (k === "italic") flip("tItalic");
+    else if (k === "caps") flip("tCaps");
+    else if (k === "solid") s.tSolid = !s.tSolid;
+    else return;
+    change();
+  };
+  draw();
 }
 // Settings is split into sections. Wide screens list them down the side, narrow ones show a menu that opens one at a time.
 const KSET_WIDE = window.matchMedia("(min-width: 720px)");
@@ -111,7 +128,7 @@ function settingsDialog(start){
   const s = db.settings;
   const look =
     '<div class="fld"><span class="lbl">Theme</span>' + segHtml("sTheme", [["system", "Device"], ["dark", "Dark"], ["light", "Light"]], s.theme) + '<div class="kth-row">' + ["dark", "light"].map(k => '<label data-kth-for="' + k + '"><span>' + (k === "dark" ? "Dark colours" : "Light colours") + '</span><div class="kse-box"><span class="kth-now"></span><select class="field" aria-label="' + (k === "dark" ? "Dark colours" : "Light colours") + '">' + Object.keys(THEMES[k]).map(v => '<option value="' + v + '" data-kth="' + k + '">' + THEMES[k][v][0] + '</option>').join("") + '</select></div></label>').join("") + '</div></div>' +
-    '<div class="ksd-list tx-row"><button type="button" class="ksd-row" data-s="cardtext">' + IC.edit + '<span><b>App text</b><i>Fonts, colours and bold</i></span></button></div>' +
+    '<div class="ksd-list tx-row"><button type="button" class="ksd-row" data-s="cardtext">' + IC.edit + '<span><b>App text</b><i>Size, font, bold and colours</i></span></button></div>' +
     toggleHtml("sPinIcons", "Show pinned links as icons", "Off shows the Pinned row as cards. On shows small icon tiles.", !s.pinCards) +
     '<div class="fld"><span class="lbl">Launch animation</span>' + segHtml("sSplash", [["on", "On"], ["day", "Off for a day"], ["week", "Off for a week"], ["off", "Off"]], splashChoice()) + '<span class="hint">A short logo animation when KlickDock opens. Tap it to skip.</span></div>' +
     toggleHtml("sSplashSound", "Launch sound", "A short jingle with the launch animation", s.splashSound !== false) +
