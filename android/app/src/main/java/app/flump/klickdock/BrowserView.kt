@@ -2049,7 +2049,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
             p.onScrolled = { y, _, _ -> if (t === current) { barsFollow(y); snapSoon(t, 350L) } }
-            p.onDragStart = { barsFresh() }
+            p.onDragStart = { x, y -> barsFresh(x, y) }
             p.canDrag = { up -> t === current && barsCan(up) && !barsQuick(p, up) }
             p.onDrag = { d -> if (t !== current || barsQuick(p, d > 0)) d else barsDrag(d) }
             p.onDragEnd = { speed, had -> if (t === current) barsRelease(speed, had) }
@@ -3849,10 +3849,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun barsAt(): Float = -column.translationY   // how far they have gone
     private fun barsStay() = address.hasFocus() || findBar.visibility == View.VISIBLE
 
-    private fun barsFresh() {
+    /** A finger has come down, [x] and [y] on the screen. */
+    private fun barsFresh(x: Float, y: Float) {
         // the real page shows as soon as it is touched, or as soon as it fits when it is touched before that
         if (switchPic != null) { if (switchReady) switchDone() else switchTouched = true }
         barsFinger = true
+        pinX = x; pinY = y
         if (barsGoing == null) pinStart()   // bars that are sliding finish first
     }
 
@@ -3907,8 +3909,23 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun pinDone() { pinAsked = 0L; val go = pinThen; pinThen = null; go?.invoke() }
     private var pinAsked = 0L        // when a finger came down on a page that has something to pin, 0 once it is dealt with
 
+    private var pinX = 0f; private var pinY = 0f   // where the last finger came down, on the screen
+
+    /** The finger is on something at the bottom that scrolls by itself. A still picture of that would hide what the finger does. */
+    private fun pinScrolls(t: Tab): Boolean {
+        val web = IntArray(2); t.web.getLocationOnScreen(web)
+        val wide = t.web.width.toFloat()
+        if (wide <= 0f) return false
+        val x = (pinX - web[0]) / wide; val y = (pinY - web[1]) / wide
+        return (0 until t.stuck.length()).any { i ->
+            val r = t.stuck.optJSONArray(i)
+            r != null && r.optInt(5) == 1 && x >= r.optDouble(0) && x <= r.optDouble(2) && y >= r.optDouble(1) && y <= r.optDouble(3)
+        }
+    }
+
     private fun pinStart() {
         val t = current ?: return
+        if (pinScrolls(t)) { if (pinned != null) pinEnd(t); return }
         val turn = ++pinTurn
         pinAsked = 0L
         if (pinned != null) { pinHide(t, turn); return }   // still up from the last touch

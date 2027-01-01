@@ -77,7 +77,7 @@ class PullWeb(context: Context) : WebView(context) {
 
     // The bars take the finger over from the page and hand it back, so the two never move at once. They only take it once the page
     // itself has scrolled, which leaves maps, links and boxes that scroll on their own alone.
-    var onDragStart: (() -> Unit)? = null
+    var onDragStart: ((Float, Float) -> Unit)? = null
     var canDrag: ((Boolean) -> Boolean)? = null   // would the bars move if the finger went up (true) or down
     var onDrag: ((Float) -> Float)? = null        // the finger moved up (more than 0) or down, gives back what the bars had no use for
     var onDragEnd: ((Float, Boolean) -> Unit)? = null   // the finger lifted: how fast it was going up, and whether the bars had it
@@ -157,7 +157,7 @@ class PullWeb(context: Context) : WebView(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 barX = event.rawX; barY = event.rawY; lastY = event.rawY; axis = 0; held = false; pageWay = 0; run = 0f
-                onDragStart?.invoke()
+                onDragStart?.invoke(event.rawX, event.rawY)
             }
             MotionEvent.ACTION_MOVE -> {
                 val d = lastY - event.rawY

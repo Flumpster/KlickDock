@@ -4,6 +4,8 @@ package app.flump.klickdock
  * While the browser's bars are showing, the bottom of the page is off the bottom of the screen by the height of the bars. This lifts
  * whatever a page has stuck to its bottom edge (a cookie box, a menu, a round button) by the same amount, so it stays on the edge
  * of the screen as the bars come and go. __kdb(r, s) takes the height of the page on screen over its width, and 1 for s once all is still.
+ * It answers with the parts that can be shown as a still picture meanwhile. Left out are those with something in front that can scroll,
+ * such as a cookie window, as that would be in the picture too. The last number is 1 for parts that can scroll themselves.
  */
 object BarLift {
     const val JS = """(function(){
@@ -41,18 +43,32 @@ if(e.shadowRoot&&deep<4&&e.shadowRoot!==root)look(e.shadowRoot,x,y,deep+1);
 for(var a=e;a&&a.nodeType==1;a=a.assignedSlot||a.parentElement||(a.getRootNode().host)){var p=getComputedStyle(a).position;if(p=='fixed'||(p=='sticky'&&!f))f=a}
 if(f)take(f)}}
 function scan(){due=0;if(!ratio||!document.body){put();return}
-var ys=[3,24,60,110,180,260],xs=[.04,.25,.5,.75,.96];
-for(var i=0;i<ys.length;i++){if(ys[i]>innerHeight*.5)break;for(var j=0;j<xs.length;j++)look(document,innerWidth*xs[j],innerHeight-ys[i],0)}
+var ys=[3,24,60,110,180,260],xs=[.04,.25,.5,.75,.96,.12,.88];
+for(var i=0;i<ys.length;i++){if(ys[i]>innerHeight*.5)break;for(var j=0;j<(ys[i]==60?7:5);j++)look(document,innerWidth*xs[j],innerHeight-ys[i],0)}
 put()}
 function soon(){if(!due)due=setTimeout(scan,120)}
 function parts(e,d,l){var r=e.getBoundingClientRect(),c=getComputedStyle(e),h=innerHeight-lift();
 if(l.length>11||r.width<2||r.height<2||r.top>=h||r.bottom<=0||c.visibility=='hidden'||(d&&c.opacity==0))return;
 var m=c.backgroundColor.match(/[0-9.]+/g)||[],solid=(m.length>3?+m[3]:m.length?1:0)>.4||c.backgroundImage!='none'||c.backdropFilter&&c.backdropFilter!='none'||/^(IMG|SVG|VIDEO|CANVAS|IFRAME|BUTTON)$/i.test(e.tagName);
 if(!solid&&(e.shadowRoot||e).children.length){if(d<12)for(var i=0,k=(e.shadowRoot||e).children;i<k.length;i++)parts(k[i],d+1,l);return}
-l.push([r.left/innerWidth,r.top/innerWidth,r.right/innerWidth,Math.min(r.bottom,h)/innerWidth,(parseFloat(c.borderTopLeftRadius)||0)/innerWidth])}
-function boxes(){var l=[];list.forEach(function(o){if(o.k>2)return;if(cov){if(o.pin)l.push([0,0,0,0,0]);return}
+l.push([r.left/innerWidth,r.top/innerWidth,r.right/innerWidth,Math.min(r.bottom,h)/innerWidth,(parseFloat(c.borderTopLeftRadius)||0)/innerWidth,c.pointerEvents=='none'?-1:0])}
+function up(a){return a.assignedSlot||a.parentElement||a.getRootNode().host}
+function rolls(e){if(/^I?FRAME$/i.test(e.tagName))return 1;var c=getComputedStyle(e);return /auto|scroll/.test(c.overflowY)&&e.scrollHeight>e.clientHeight+1||/auto|scroll/.test(c.overflowX)&&e.scrollWidth>e.clientWidth+1?1:0}
+function over(o,p){if(p[5]<0)return 0;var at=[[.5,.5],[.1,.5],[.9,.5],[.5,.15],[.5,.85]],own=0;
+for(var i=0;i<5;i++){var x=(p[0]+(p[2]-p[0])*at[i][0])*innerWidth,y=(p[1]+(p[3]-p[1])*at[i][1])*innerWidth,e=document.elementFromPoint(x,y);
+while(e&&e.shadowRoot){var q=e.shadowRoot.elementFromPoint(x,y);if(!q||q==e)break;e=q}
+if(!e)continue;
+var roll=0,held=-1,mine=0;
+for(var a=e;a&&a.nodeType==1&&a!=document.body&&a!=document.documentElement;a=up(a)){if(rolls(a))roll=1;if(a==o.e){mine=1;break}if(/fixed|sticky/.test(getComputedStyle(a).position))held=roll}
+if(mine)own=own||roll;else if(held)return 2}
+return own}
+function boxes(){var l=[],loose=0;list.forEach(function(o){if(o.k>2)return;if(cov){if(o.pin){var q=[];parts(o.e,0,q);if(q.some(function(p){return over(o,p)==2}))loose=1;l.push([0,0,0,0,0,0])}return}
 o.pin=0;var r=o.e.getBoundingClientRect();if(o.k==2&&Math.abs(innerHeight-lift()-parseFloat(o.b)-r.bottom)>3)return;
-if(getComputedStyle(o.e).opacity==0)return;var n=l.length;parts(o.e,0,l);if(l.length>n)o.pin=1});return l}
+if(getComputedStyle(o.e).opacity==0)return;var m=[],own=0;parts(o.e,0,m);if(!m.length)return;
+for(var i=0;i<m.length;i++){var w=over(o,m[i]);if(w==2)return;own=own||w}
+m.forEach(function(p){p[5]=own?1:0;l.push(p)});o.pin=1});
+if(loose){list.forEach(function(o){o.pin=0});put();return[]}
+return l}
 window.__kdb=function(r,s,c){var first=rest&&!s;ratio=r;rest=s;cov=c?1:0;if(s||first)scan();else put();return s?boxes():0};
 addEventListener('resize',function(){scan();soon()});
 new MutationObserver(function(){if(ratio)soon()}).observe(document,{childList:true,subtree:true});
