@@ -128,7 +128,7 @@ class MainActivity : Activity() {
         picSearch = PicSearch(this, root, { web }, browser)
         root.addView(browser, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setContentView(root)
-        if (Build.VERSION.SDK_INT >= 30) root.viewTreeObserver.addOnPreDrawListener { clearTop(); slideTop(); keyboardRoom(); true }
+        if (Build.VERSION.SDK_INT >= 30) root.viewTreeObserver.addOnPreDrawListener { if (clearTop()) false else { slideTop(); keyboardRoom(); true } }   // a frame that is still to be laid out again is never shown
         if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(android.content.res.Resources.ID_NULL)
         // after a change of screen the cover stays on until the page has drawn
         DevTools.quickWords(this)?.let { words ->
@@ -696,15 +696,17 @@ class MainActivity : Activity() {
     private var topCleared = false
     /** Outside full screen nothing belongs under the status bar. A tablet using gestures can still draw the app under it, once the
      *  app is let run under the gesture line, so whatever is really covered is left clear. Otherwise this does nothing. */
-    private fun clearTop() {
-        val ins = window.decorView.rootWindowInsets ?: return
+    private fun clearTop(): Boolean {
+        val ins = window.decorView.rootWindowInsets ?: return false
         // a screen being tried lays itself out
-        if (browser.devMode && DevTools.fakeScreen(this)) { topCleared = false; return }
+        if (browser.devMode && DevTools.fakeScreen(this)) { topCleared = false; return false }
         val rest = restingTop()
         val want = if (topHidden) 0 else maxOf(0, ins.getInsets(android.view.WindowInsets.Type.statusBars()).top - rest)
-        if (want == 0 && !topCleared) return
-        if (root.paddingTop != want) root.setPadding(root.paddingLeft, want, root.paddingRight, root.paddingBottom)
+        if (want == 0 && !topCleared) return false
+        val moved = root.paddingTop != want
+        if (moved) root.setPadding(root.paddingLeft, want, root.paddingRight, root.paddingBottom)
         topCleared = want > 0
+        return moved
     }
 
     /** Where the app sits in the window, leaving out any slide it is in the middle of. */
@@ -744,6 +746,10 @@ class MainActivity : Activity() {
         web.layoutParams = lp
     }
 
+    /** How much further down the library would reach than the web page does now. Behind the browser it keeps the size it has in front,
+     *  or it would be drawn again at each switch and its bottom would be seen moving. */
+    private fun libSpare(): Int = if (browser.isOpen && !pageUnder && !navHidden && !(browser.devMode && DevTools.fakeScreen(this))) gestureGap() else 0
+
     private var keysWanted = 0
     private val keysArrived = Runnable { if (!browser.isOpen) setKeyboardRoom(keysWanted) }
 
@@ -754,7 +760,8 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT < 30) return
         val mode = if (browser.isOpen) android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE else android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         if (window.attributes.softInputMode and android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST != mode) window.setSoftInputMode(mode)
-        if (browser.isOpen) { web.removeCallbacks(keysArrived); keysWanted = 0; setKeyboardRoom(0); return }
+        if (browser.isOpen) { web.removeCallbacks(keysArrived); keysWanted = 0; setKeyboardRoom(-libSpare()); return }
+        if ((web.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin < 0) setKeyboardRoom(0)
         val want = keyboardOverlap()
         if (want == keysWanted) return
         keysWanted = want
@@ -806,16 +813,28 @@ class MainActivity : Activity() {
         val gap = gestureGap()
         val free = !navHidden && gap > 0 && !(browser.devMode && DevTools.fakeScreen(this))
         val library = free && browser.visibility != View.VISIBLE
-        libUnder = if (library) gap else 0
+        libUnder = if (library || (free && browser.isOpen)) gap else 0   // the library is told the same while it waits behind the browser
         tellGap()
         val on = library || (free && topHidden)
-        if (on == pageUnder && !on) return
+        if (on == pageUnder && !on) { fitLibrary(); return }
+        // Android takes the room for the status bar away or gives it back together with the bottom, so the app's own changes in the same go
+        if (on != pageUnder && !topHidden && ::root.isInitialized) {
+            val top = if (on) window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0 else 0
+            root.setPadding(root.paddingLeft, top, root.paddingRight, root.paddingBottom)
+            topCleared = top > 0
+        }
         pageUnder = on
         val f = window.decorView.systemUiVisibility
         if (on) window.decorView.systemUiVisibility = f or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         else if (!navHidden) window.decorView.systemUiVisibility = f and View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION.inv()
         window.isNavigationBarContrastEnforced = !on
         paintNav()
+        fitLibrary()
+    }
+
+    private fun fitLibrary() {
+        if (browser.isOpen) setKeyboardRoom(-libSpare())
+        else if ((web.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin < 0) setKeyboardRoom(0)
     }
 
     /** The height of the gesture line's strip, or 0 with buttons or a taskbar, which nothing should go under. */

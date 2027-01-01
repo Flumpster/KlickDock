@@ -126,6 +126,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var bareHttp: String? = null
         var icon: Bitmap? = null   // the page's own small icon, shown at the start of the address bar
         var iconHost = ""
+        var iconPile: ArrayList<Bitmap>? = null   // icons that came in one go, see pileIcon
+        var pileHost = ""
         var iconWait = false   // a page is loading and may still bring an icon, so the tab spins and doesn't show a letter yet
         var iconRun = 0
         var spinner: android.graphics.drawable.Drawable? = null
@@ -1062,10 +1064,12 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         address.clearFocus()
         hideKeyboard()
         under = true
+        act.underNav()
     }
     fun comeUp() {
         if (!under) return
         under = false
+        act.underNav()
         current?.let { it.web.onResume(); if (!keysUp()) it.web.requestFocus() }
         refreshStar()
         buildStart()   // a pinned link may have a new name or picture
@@ -3035,6 +3039,47 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             f.outputStream().use { icon.compress(Bitmap.CompressFormat.PNG, 100, it) }
         } catch (e: Exception) { }
     }
+    /**
+     * A site can name several icons, and the engine hands them all over one after the other, again each time the page wakes up. Shown as
+     * they came, the tab flickered through them. So they are gathered for a moment: the one already shown stays if it is among them.
+     */
+    private fun pileIcon(t: Tab, view: WebView, icon: Bitmap) {
+        val host = hostOf(view.url ?: t.url)
+        t.iconPile?.let { if (t.pileHost == host) { it.add(icon); return } }
+        val pile = arrayListOf(icon)
+        t.iconPile = pile; t.pileHost = host
+        postDelayed({
+            if (t.iconPile !== pile) return@postDelayed
+            t.iconPile = null
+            if (t.closing || t.web !== view || (t !in normalTabs && t !in privateTabs) || hostOf(view.url ?: t.url) != host) return@postDelayed
+            var news = false
+            pile.forEach { if (keepPale(host, it, t.priv)) news = true }
+            // a white one is no use on light colours, and on dark ones it stands in by itself
+            val fit = pile.filter { toneOf(it) != PALE_ICON }.ifEmpty { pile }
+            val had = ownIcon(t, host)
+            val pick = had?.takeIf { h -> fit.any { alike(it, h) } } ?: fit.asReversed().maxByOrNull { it.width * it.height } ?: icon
+            t.icon = pick; t.iconHost = host
+            keepIcon(host, pick, t.priv)
+            if (t === current) updateNav()
+            if (news) redrawChips() else tabMark(t, sideMode())
+        }, 300L)
+    }
+    /** The same picture, give or take what saving it does to its see-through edges. */
+    private fun alike(a: Bitmap, b: Bitmap): Boolean {
+        if (a === b || a.sameAs(b)) return true
+        if (a.width != b.width || a.height != b.height) return false
+        val n = a.width * a.height
+        val p = IntArray(n); val q = IntArray(n)
+        a.getPixels(p, 0, a.width, 0, 0, a.width, a.height)
+        b.getPixels(q, 0, b.width, 0, 0, b.width, b.height)
+        for (i in 0 until n) {
+            val x = p[i]; val y = q[i]
+            val ax = x ushr 24; val ay = y ushr 24
+            if (kotlin.math.abs(ax - ay) > 8) return false
+            for (s in 0..16 step 8) if (kotlin.math.abs((x shr s and 255) * ax - (y shr s and 255) * ay) > 8 * 255) return false
+        }
+        return true
+    }
     /** The white version of a site's icon, kept beside the other once the site has handed one over. */
     private val paleIcons = HashMap<String, Bitmap?>()
     private fun paleIconFile(host: String) = java.io.File(iconDir, Uri.encode(host) + ".pale.png")
@@ -3058,6 +3103,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         siteIcons.clear()
         paleIcons.clear()
         bareSites.clear()
+        startDark.clear(); prefs.edit().remove("dkyes").remove("dkno").apply()
         try { iconDir.deleteRecursively() } catch (e: Exception) { }
     }
 
@@ -3887,6 +3933,52 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun hex(c: Int) = String.format("#%06X", c and 0xFFFFFF)
 
+    // ---- dark see-through icons on the new tab page get a light tile, as they do on tabs and in the library ----
+    private val SEEN_DARK = "zdk"
+    private val startDark: HashMap<String, Boolean> by lazy {
+        HashMap<String, Boolean>().also { m ->
+            prefs.getStringSet("dkno", null)?.forEach { m[it] = false }
+            prefs.getStringSet("dkyes", null)?.forEach { m[it] = true }
+        }
+    }
+    private val toneAsked = HashSet<String>()
+    private val toneWork by lazy { java.util.concurrent.Executors.newFixedThreadPool(2) }
+    /** The page tests what it may read itself and asks for the rest, which come straight from a site. */
+    private val DARK_JS = """(function(){
+        function test(im){try{var c=document.createElement('canvas');c.width=c.height=32;var x=c.getContext('2d');x.drawImage(im,0,0,32,32);
+            var p=x.getImageData(0,0,32,32).data,n=0,d=0;for(var i=0;i<p.length;i+=4)if(p[i+3]>128){n++;if(p[i]*.299+p[i+1]*.587+p[i+2]*.114<80)d++}
+            return n>0&&n<=870&&d>=n*.85}catch(e){return null}}
+        window.kdTone=function(u,on){document.querySelectorAll('a i img').forEach(function(im){if(im.getAttribute('src')===u)im.classList.toggle('zdk',on)})};
+        document.querySelectorAll('a i img').forEach(function(im){
+            function go(){if(!im.naturalWidth)return;var t=test(im);if(t===null)KDStart.tone(im.getAttribute('src'));else im.classList.toggle('zdk',t)}
+            if(im.complete)go();else im.addEventListener('load',go)})
+    })();"""
+    private fun startTone(u: String) {
+        if (priv || !u.startsWith("http")) return   // nothing of a private link is fetched or kept
+        fun tell(on: Boolean) { startViews[0]?.evaluateJavascript("window.kdTone&&kdTone(" + org.json.JSONObject.quote(u) + "," + on + ")", null) }
+        startDark[u]?.let { tell(it); return }
+        if (!toneAsked.add(u)) return
+        toneWork.execute {
+            val icon = try {
+                val bytes = android.util.Base64.decode(org.json.JSONObject(Net.image(u)).optString("data").substringAfter(','), android.util.Base64.DEFAULT)
+                val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+                size.inSampleSize = maxOf(1, maxOf(size.outWidth, size.outHeight) / 96)
+                size.inJustDecodeBounds = false
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+            } catch (e: Throwable) { null }
+            act.runOnUiThread {
+                toneAsked.remove(u)
+                if (icon == null) return@runOnUiThread
+                val on = toneOf(icon) == DARK_ICON
+                if (startDark.size > 300) startDark.clear()
+                startDark[u] = on
+                prefs.edit().putStringSet("dkyes", startDark.filterValues { it }.keys.toSet()).putStringSet("dkno", startDark.filterValues { !it }.keys.toSet()).apply()
+                tell(on)
+            }
+        }
+    }
+
     @android.annotation.SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     private fun buildStart() {
         if (startData.isEmpty() && startView == null) return
@@ -3916,6 +4008,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         pinMenu(id, u, t, android.graphics.Rect(loc[0] + (l * d).toInt(), loc[1] + (tp * d).toInt(), loc[0] + (r * d).toInt(), loc[1] + (b * d).toInt()))
                     }
                 }
+                @android.webkit.JavascriptInterface fun tone(u: String) { post { startTone(u) } }
                 @android.webkit.JavascriptInterface fun shield() { post { current?.let { showShield(it) } } }
             }, "KDStart")
             content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).also { it.bottomMargin = barsExtra() + barsOdd })
@@ -3923,6 +4016,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             startFit()
         }
         var logo = ""; val tiles = StringBuilder()
+        val dim = !light || priv
         try {
             val o = org.json.JSONObject(if (startData.isEmpty()) "{}" else startData)
             logo = o.optString("logo")
@@ -3935,7 +4029,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val col = Color.HSVToColor(floatArrayOf(e.optDouble("h", 0.0).toFloat(), if (light) 0.71f else 0.60f, if (light) 0.59f else 0.89f))
                 val ic = e.optString("i")
                 val own = e.optInt("o", 0) == 1
-                val inner = if (ic.isNotEmpty()) "<img" + (if (own) " class=\"own\"" else "") + " src=\"" + android.text.TextUtils.htmlEncode(ic) + "\" referrerpolicy=\"no-referrer\" onerror=\"this.remove()\">" else ""
+                val inner = if (ic.isNotEmpty()) "<img class=\"" + (if (own) "own" else "") + (if (startDark[ic] == true) " $SEEN_DARK" else "") + "\" src=\"" + android.text.TextUtils.htmlEncode(ic) + "\" referrerpolicy=\"no-referrer\" onerror=\"this.remove()\">" else ""
                 tiles.append("<a href=\"#\" draggable=\"false\" data-d=\"" + android.text.TextUtils.htmlEncode(e.optString("d")) + "\" data-t=\"" + android.text.TextUtils.htmlEncode(e.optString("t")) + "\" data-u=\"" + android.text.TextUtils.htmlEncode(e.optString("u")) + "\"><i style=\"color:" + hex(col) + "\"><b>" + android.text.TextUtils.htmlEncode(e.optString("c")) + "</b>" + inner + "</i><span>" + android.text.TextUtils.htmlEncode(e.optString("t")) + "</span></a>")
             }
         } catch (ex: Exception) { }
@@ -3952,7 +4046,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             "a{width:88px;color:" + hex(inkC) + ";text-decoration:none;font-size:13px}" +
             "a i{position:relative;display:grid;place-items:center;width:64px;height:64px;margin:0 auto 8px;border-radius:50%;background:" + hex(chipC) + ";font-style:normal;overflow:hidden}" +
             "a i b{font-size:26px}a i img{position:absolute;width:38px;height:38px;border-radius:9px;object-fit:contain;background:" + hex(chipC) + "}" +
-            "a i img.own{width:100%;height:100%;border-radius:0;object-fit:cover}a:active i{box-shadow:0 0 0 2px " + hex(accent) + "}" +
+            "a i img.own{width:100%;height:100%;border-radius:0;object-fit:cover}" +
+            (if (dim) "a i img.$SEEN_DARK{background:#e8eaef}a i img.$SEEN_DARK:not(.own){box-sizing:border-box;padding:4px;border-radius:11px}" else "") +
+            "a:active i{box-shadow:0 0 0 2px " + hex(accent) + "}" +
             ".sp{flex:1;min-height:28px}.sh{display:flex;align-items:center;gap:10px;padding:12px 20px;border:1px solid " + hex(lineC) + ";border-radius:24px;background:" + hex(chipC) + ";color:" + hex(inkC) + ";font-size:15px}.sh:active{box-shadow:0 0 0 2px " + hex(accent) + "}" +
             "a span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}" +
             "</style></head><body><div class=\"br\">" + logo + "<em>Klick<b>Dock</b></em></div><div class=\"g\">" + tiles + "</div>" +
@@ -3971,10 +4067,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             "g.addEventListener('pointermove',function(e){if(Math.abs(e.clientX-sx)>12||Math.abs(e.clientY-sy)>12){clearTimeout(tm);at=null}});" +
             "['pointerup','pointercancel'].forEach(function(n){g.addEventListener(n,function(){clearTimeout(tm);at=null})});" +
             "g.addEventListener('click',function(e){var a=e.target.closest('a');if(!a)return;e.preventDefault();if(held){held=false;return}KDStart.open(a.dataset.u)});" +
+            (if (dim) DARK_JS else "") +
             (if (devMode && DevTools.slow(act)) DevTools.slowJs(true) else "") +
             "</script></body></html>"
-        if (sv.tag != html) {   // loading the same page again would blink its icons
-            sv.tag = html
+        val same = html.replace(" $SEEN_DARK\"", "\"")   // a tile found since then is on the page already
+        if (sv.tag != same) {   // loading the same page again would blink its icons
+            sv.tag = same
             sv.setBackgroundColor(bgC)
             sv.loadDataWithBaseURL("https://klickdock.invalid/", html, "text/html", "utf-8", null)
         }
@@ -4724,7 +4822,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         engBtn.visibility = if (blank || typing) View.VISIBLE else View.GONE
         startViews[if (priv) 0 else 1]?.visibility = View.INVISIBLE
         startView?.let { sv -> if (blank) { sv.visibility = View.VISIBLE; if (content.indexOfChild(sv) != content.childCount - 1) sv.bringToFront() }   // a new tab's page view can be added after it and hide it, so it is brought up again
-            if (blank) { startHeld = null; Shield.flush(); val n = Shield.week(); sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + (if (n == 0L) "Shield is on" else "$n blocked this week") + "'", null) }
+            if (blank) { startHeld = null; startCount(sv) }
              else hideStart(sv) }
         engBtn.text = "▾"
         act.getDrawable(curEngine().pic)?.let { d -> d.setBounds(0, 0, dp(20), dp(20)); engBtn.setCompoundDrawablesRelative(d, null, null, null) }
@@ -4742,6 +4840,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         backBtn.alpha = if (backBtn.isEnabled) 1f else 0.35f
         fwdBtn.alpha = if (fwdBtn.isEnabled) 1f else 0.35f
         reloadBtn.setImageResource(if (progress.visibility == View.VISIBLE) R.drawable.ic_close else R.drawable.ic_reload)
+    }
+
+    private fun startCount(sv: WebView) {
+        Shield.flush()
+        val n = Shield.week()
+        sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + (if (n == 0L) "Shield is on" else "$n blocked this week") + "'", null)
     }
 
     private var startHeld: Tab? = null   // the tab the start page is making way for
@@ -5996,6 +6100,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             t.asking = ""
             if (url.startsWith("http") && !t.errorShown && !t.httpFail) t.failed.remove(url)
             settleIcon(t)
+            if (t === current) postDelayed({ startView?.let { if (it.visibility != View.VISIBLE) startCount(it) } }, 1500)   // the number is right before the next new tab shows it
             if (url.startsWith("http") && !t.errorShown) view.postDelayed({ findOwnIcon(t, url) }, 900)   // after the engine has had its turn
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
@@ -6467,11 +6572,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
 
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
             if (icon == null) return
-            t.icon = icon; t.iconHost = hostOf(view.url ?: t.url)
-            keepIcon(t.iconHost, icon, t.priv)
-            val news = keepPale(t.iconHost, icon, t.priv)
-            if (t === current) updateNav()
-            if (news) redrawChips() else tabMark(t, sideMode())
+            pileIcon(t, view, icon)
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {
