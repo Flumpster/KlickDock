@@ -6381,7 +6381,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         if (w == null) return
         easyButtons(w)
         val r = dp(22).toFloat()
-        w.setBackgroundDrawable(goldTop(fill, r, 0f))
+        w.setBackgroundDrawable(goldTop(fill, r, if (devMode) DevTools.foot else 0f))
         // the panel's colour runs on under the gesture bar, to the very bottom of the screen
         w.addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
         if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false)

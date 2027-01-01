@@ -834,8 +834,7 @@ object DevTools {
         val want = layout(act)
         val phone = want == "phone"
         val frame = framed(act, want)
-        // a frame covers the screen's corners itself
-        if (frame) { root.clipToOutline = false; root.elevation = 0f }
+        if (frame) root.elevation = 0f
         val w = min(holder.width, wide)
         var top = 0
         if (phone) top = surround(act, holder, want)
@@ -859,7 +858,35 @@ object DevTools {
             lp.width = w; lp.height = h; lp.gravity = g; lp.topMargin = rootTop
             root.post { root.layoutParams = lp }
         }
+        if (frame) {
+            val m = model(act, want)
+            val edge = if (phone) PhoneShape.ALL[m.id].let { b -> bodyOf(m).let { if (b != null && it != null) b.corner * it.unit * px else 62 * m.short * px / HOLE_W } }
+                else if (tablet != null) (TabletShape.ALL[m.id]?.corner ?: 0f) * (rim(m)?.first ?: 0f) * px else 0f
+            roundOff(root, if (full) 0 else -((if (phone) PHONE_TOP else TAB_TOP) * px).toInt(), if (phone) (m.long * px).toInt() else whole, edge)
+        }
         rail(act, holder)
+    }
+
+    private var rounded = ""
+
+    /** How round the bottom of a window has to be to follow the screen it stands on. Nothing while the fake buttons are under it. */
+    var foot = 0f
+        private set
+
+    /**
+     * Cuts the app to the rounded screen it is on, or its square corners show outside a frame that is thin and very round.
+     * The screen starts [from] the top of the app, which is above it when the fake bars are showing. It is a little less round
+     * than the glass, so the cut itself stays hidden under the frame.
+     */
+    private fun roundOff(root: View, from: Int, high: Int, corner: Float) {
+        foot = if (full) corner else 0f
+        val key = "${System.identityHashCode(root)} $from $high $corner"
+        if (key == rounded) return
+        rounded = key
+        root.clipToOutline = corner > 0f
+        root.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, from, v.width, from + high, corner * 0.9f) }
+        }
     }
 
     /** How big the tablet's frame is round a screen of this size, or null while there isn't room for it, as with the keyboard up. */
