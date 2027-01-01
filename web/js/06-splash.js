@@ -69,7 +69,7 @@ function showSplash(){
     el.classList.add(fast ? "fast" : "out");
     if (fast) splashStopSound();
     const k = modals.indexOf(box); if (k >= 0) modals.splice(k, 1);
-    setTimeout(() => { el.remove(); splashEl = null; }, fast ? 260 : 420);
+    slidOff(el, () => { el.remove(); splashEl = null; });
   }
   el.addEventListener("pointerdown", () => leave(true));
   const go = s => {

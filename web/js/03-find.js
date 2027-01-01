@@ -124,7 +124,7 @@ function openFinder(o){
     let at = null;
     const b = tab === "web" && shownUrl && !menu ? box() : null;
     if (b) {
-      const r = b.getBoundingClientRect(), t = document.querySelector("#toasts .toast");
+      const r = b.getBoundingClientRect(), t = document.querySelector("#toasts .toast:last-child");
       const low = t ? Math.min(r.bottom, t.getBoundingClientRect().top - 6) : r.bottom;
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + 20);
       if (r.width > 50 && low - r.top > 50 && top && b.contains(top)) at = [r.left, r.top, r.width, low - r.top, innerWidth];

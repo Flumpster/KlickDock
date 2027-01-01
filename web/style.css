@@ -169,6 +169,9 @@ body.selecting #toasts { bottom: 74px; }
 .tile { width: 92px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px 10px; border-radius: 16px; position: relative; text-align: center; }
 .tile .ic { width: 52px; height: 52px; border-radius: 15px; background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; overflow: hidden; position: relative; }
 .tile .ic.hasimg .ltr { visibility: hidden; }
+.tile .ic.fbl .ltr { animation: fade .25s ease-out; }
+img.fb { transition: opacity .25s ease-out; }
+img.fb.fbq { opacity: 0; }
 .tile .ic img { width: 30px; height: 30px; object-fit: contain; border-radius: 6px; }
 .tile .ic .ltr { font-size: 22px; font-weight: 800; color: hsl(var(--h) 70% 62%); }
 .tile .nm { font-size: 12.5px; line-height: 1.25; max-width: 84px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
@@ -394,8 +397,16 @@ html[data-theme="light"] .ckd-moved.has svg { color: #0b7fa8; }
 
 /* ---------- toasts ---------- */
 #toasts { position: fixed; left: 0; right: 0; bottom: 24px; z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 14px; }
-.toast { pointer-events: auto; max-width: min(520px, 100%); display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 18px; border-radius: 16px; background: var(--surface3); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow); animation: up .18s ease-out; font-weight: 500; }
-.toast button { height: 34px; padding: 0 12px; border-radius: 10px; font-weight: 700; color: var(--accent); background: var(--accent-soft); }
+.toast { pointer-events: auto; max-width: min(520px, 100%); display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: 16px; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg); color: var(--ink); border: 1px solid var(--accent); box-shadow: var(--shadow); animation: up .18s ease-out; font-weight: 600; }
+.toast > span { overflow-wrap: anywhere; }
+.toast > span:last-child { padding-right: 6px; }
+#toasts .toast:not(:last-child) { display: none; }
+.toast button { flex: none; height: 38px; padding: 0 16px; border-radius: 11px; font-weight: 700; color: var(--accent-ink); background: var(--accent); }
+@media (min-width: 900px) {
+  .toast { font-size: 15.5px; min-height: 60px; }
+  /* what was done in the side menu is answered there, as wide as its rows */
+  .toast.ts-side { align-self: flex-start; width: 247px; margin-left: -4px; justify-content: space-between; }
+}
 
 /* ---------- phones ---------- */
 @media (max-width: 899px) {
@@ -415,7 +426,7 @@ html[data-theme="light"] .ckd-moved.has svg { color: #0b7fa8; }
   .head .btn.reorderbtn:not(.on) { width: 32px; padding: 0; justify-content: center; }
   .head .btn.reorderbtn:not(.on) .rlbl { display: none; }
   .head .btn.reorderbtn + .btn[data-act="select"] { margin-left: 0; }
-  .head .btn.openall[data-act="openAll"], .head .btn.openall[data-act="updateAll"] { order: 2; }
+  .head .btn.openall[data-act="openAll"], .head .btn.openall:is([data-act="updateAll"], [data-act="clearRecent"]) { order: 2; }
   .head .sortsel { order: 3; flex: 1 1 0; min-width: 120px; width: auto; font-size: 14px; padding: 0 24px 0 10px; text-overflow: ellipsis; }
   .head .seg { order: 4; margin-left: auto; }
   .head .btn.openall { padding: 0 10px; font-size: 14px; gap: 6px; }
@@ -855,7 +866,7 @@ textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
 .head.two { row-gap: 0; }
 .head.two .btn.reorderbtn { order: 3; align-self: auto; margin: 0; }
 .head.two .btn.openall[data-act="select"] { order: 4; align-self: auto; margin: 0; }
-.head.two .btn.openall[data-act="openAll"], .head.two .btn.openall[data-act="updateAll"] { order: 5; align-self: auto; margin: 0; }
+.head.two .btn.openall[data-act="openAll"], .head.two .btn.openall:is([data-act="updateAll"], [data-act="clearRecent"]) { order: 5; align-self: auto; margin: 0; }
 .head.two .sortsel { order: 6; flex: 1 1 0; width: auto; min-width: 80px; margin: 0; }
 .head.two .btn.openall[data-act="select"] { font-size: 0; gap: 0; width: 40px; padding: 0; justify-content: center; }
 .head.two .btn.reorderbtn, .head.two .btn.openall, .head.two .sortsel { margin-top: 10px; }
@@ -867,14 +878,14 @@ textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
   .head.two .btn.reorderbtn { order: 1; margin: 0; }
   .head.two .btn.openall[data-act="select"] { order: 2; margin: 0; font-size: 14px; gap: 6px; width: auto; padding: 0 12px; }
   .head.two .btn.openall[data-act="select"] svg { width: 16px; height: 16px; }
-  .head.two .btn.openall[data-act="openAll"], .head.two .btn.openall[data-act="updateAll"] { order: 3; margin: 0; }
+  .head.two .btn.openall[data-act="openAll"], .head.two .btn.openall:is([data-act="updateAll"], [data-act="clearRecent"]) { order: 3; margin: 0; font-size: 14px; gap: 6px; padding: 0 12px; }
   .head.two .seg { order: 4; }
   .head.two .sortsel { order: 5; flex: 1 1 100%; width: 100%; min-width: 0; margin: 0; }
   .head.two { row-gap: 10px; }
 }
 @media (max-width: 560px) {
   #content .head.two .sortsel { font-size: 13px; padding: 0 20px 0 9px; }
-  #content .head.two .btn.openall[data-act="openAll"], #content .head.two .btn.openall[data-act="updateAll"] { font-size: 13px; padding: 0 9px; gap: 5px; }
+  #content .head.two .btn.openall[data-act="openAll"], #content .head.two .btn.openall:is([data-act="updateAll"], [data-act="clearRecent"]) { font-size: 13px; padding: 0 9px; gap: 5px; }
 }
 /* when there is room, Select shows its label */
 @media (max-width: 560px) {
@@ -942,7 +953,7 @@ textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
 .in-slide { flex: 0 0 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 54px 26px 10px; }
 .in-art { width: 300px; height: calc(250px * var(--k)); display: grid; place-items: center; margin-bottom: 14px; }
 .in-art .ia { width: 300px; height: 250px; position: relative; transform: scale(var(--k)); transform-origin: center; }
-.in-slide h2 { font-size: 27px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; max-width: 360px; margin: 10px 0 12px; opacity: 0; transform: translateY(18px); }
+.in-slide h2 { text-wrap: balance; font-size: 27px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; max-width: 360px; margin: 10px 0 12px; opacity: 0; transform: translateY(18px); }
 .in-slide h2 b { color: var(--atxt); font-weight: 800; }
 .in-slide p { font-size: 15.5px; line-height: 1.5; color: var(--muted); max-width: 350px; opacity: 0; transform: translateY(18px); }
 .in-slide.on h2 { animation: inUp .7s .12s cubic-bezier(.2,.9,.3,1) both; } .in-slide.on p { animation: inUp .7s .26s cubic-bezier(.2,.9,.3,1) both; }
@@ -1188,8 +1199,8 @@ textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
 @keyframes inK3 { 0%, 66% { left: 30%; } 78%, 94% { left: 78%; } 99%, 100% { left: 30%; } }
 
 /* ---- launch animation (timed to launch.mp3: the build, then the hit at 2.6s) ---- */
-.splash { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: flex; align-items: center; justify-content: center; overflow: hidden; opacity: 1; transition: opacity .9s ease; }
-.splash.out { opacity: 0; } .splash.fast { opacity: 0; transition-duration: .22s; }
+.splash { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: flex; align-items: center; justify-content: center; overflow: hidden; opacity: 1; transition: opacity .6s ease; }
+.splash.out { opacity: 0; pointer-events: none; } .splash.fast { opacity: 0; transition-duration: .22s; }
 .splash.wait, .splash.wait * , .splash.wait *::after { animation-play-state: paused !important; }
 .sp-glow { position: absolute; width: 440px; height: 440px; border-radius: 50%; left: 50%; top: 46%; margin: -220px 0 0 -220px; background: radial-gradient(circle, var(--accent) 0%, transparent 68%); opacity: 0; filter: blur(30px); animation: spGlow 5.4s .05s ease-out both; }
 .sp-glow.g2 { background: radial-gradient(circle, #3b6cf4 0%, transparent 68%); width: 340px; height: 340px; margin: -120px 0 0 -40px; animation-delay: .6s; }
@@ -1560,7 +1571,7 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 /* only the shade behind fades, never the window itself, so nothing shows through it */
 #layer .modal:not(.km-wrap):not(.iex-wrap) { animation: sfDim .2s ease-out; }
 #layer .modal.sf-swap:not(.km-wrap):not(.iex-wrap) { animation: none; }
-#layer .modal.sf-gone:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .2s ease-in forwards; }
+#layer .modal.sf-gone:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .2s ease-in forwards, epGone .2s forwards; }
 #layer .modal.sf-gone:not(.km-wrap):not(.iex-wrap) { pointer-events: none; animation: sfUndim .2s ease-in forwards; }
 @keyframes sfDim { from { background-color: transparent; } }
 @keyframes sfUndim { to { background-color: transparent; } }
@@ -1570,15 +1581,17 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 /* a window on the bottom edge of the screen with no buttons runs straight off it */
 @media (max-width: 719px) { #layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more:has(+ .sh-foot:empty) { -webkit-mask-image: none; mask-image: none; } }
 #layer .modal.ep-win > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); will-change: transform; }
-#layer .modal.ep-win.ep-out > .sheet { animation: epDown .2s ease-in forwards; pointer-events: none; }
+#layer .modal.ep-win.ep-out > .sheet { animation: epDown .2s ease-in forwards, epGone .2s forwards; pointer-events: none; }
 #layer .modal.ep-win.ep-out { background: transparent; transition: background .2s; }
-#layer .modal.ep-wait:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .22s ease-in forwards; pointer-events: none; }
+#layer .modal.ep-wait:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .22s ease-in forwards, epGone .22s forwards; pointer-events: none; }
 #layer .modal.ep-back:not(.km-wrap):not(.iex-wrap) > .sheet, #layer .modal.m-over.ep-in > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }
-#layer .modal.m-over.ep-in.ep-out > .sheet { animation: epDown .2s ease-in forwards; }
+#layer .modal.m-over.ep-in.ep-out > .sheet { animation: epDown .2s ease-in forwards, epGone .2s forwards; }
 @media (min-width: 600px) { #layer .modal.ep-in > .sheet { max-width: 544px; } }
 #layer .modal.ep-win.ep-hold > .sheet.sheet, #layer .modal.m-over.ep-in.ep-hold > .sheet.sheet { animation: none; transform: translateY(100vh); }
 @keyframes epUp { from { transform: translateY(100vh); } to { transform: none; } }
-@keyframes epDown { from { visibility: visible; transform: none; } to { visibility: hidden; transform: translateY(100vh); } }
+/* hiding is kept apart from the slide: together, the slide would wait for whatever else the page is busy with */
+@keyframes epDown { from { transform: none; } to { transform: translateY(100vh); } }
+@keyframes epGone { from { visibility: visible; } to { visibility: hidden; } }
 #layer .modal.m-over, #layer .modal.m-over .sheet { animation: none; }
 .ftray-i.nodrop { outline: 3px solid var(--bad); outline-offset: 1px; border-color: var(--bad); }
 
@@ -2054,7 +2067,7 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 /* a window that slides out from under the one before it. The clip moves with it, so it never shows above that window's bottom edge */
 #layer .modal.m-over.m-tuck:not(.km-wrap) { background: transparent; animation: none; align-items: flex-start; }
 #layer .modal.m-over.m-tuck > .sheet { animation: tkOut .3s cubic-bezier(.2,.8,.2,1); border-top-left-radius: 0; border-top-right-radius: 0; }
-#layer .modal.m-over.m-tuck.ep-out > .sheet { animation: tkIn .2s ease-in forwards; }
+#layer .modal.m-over.m-tuck.ep-out > .sheet { animation: tkIn .2s ease-in forwards, epGone .2s forwards; }
 /* no gold line where the two meet */
 #layer .modal.m-over.m-tuck:not(.km-wrap) > .sheet::before { display: none; }
 #layer .ab-credits { text-align: center; }
@@ -2062,7 +2075,7 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 #layer .modal.m-tuck.m-tight .sh-head { padding-top: 10px; padding-bottom: 6px; }
 #layer .modal.m-tuck.m-tight .sh-body { padding-bottom: 8px; }
 @keyframes tkOut { from { transform: translateY(-100%); clip-path: inset(100% -40px -40px -40px); } to { transform: none; clip-path: inset(0 -40px -40px -40px); } }
-@keyframes tkIn { from { transform: none; clip-path: inset(0 -40px -40px -40px); } to { visibility: hidden; transform: translateY(-100%); clip-path: inset(100% -40px -40px -40px); } }
+@keyframes tkIn { from { transform: none; clip-path: inset(0 -40px -40px -40px); } to { transform: translateY(-100%); clip-path: inset(100% -40px -40px -40px); } }
 
 /* a window over another: one shade behind both, and the lower one steps back into it */
 #layer .modal.sf-over:not(.km-wrap) { background: transparent; animation: none; }
@@ -2072,10 +2085,10 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 #layer .modal.sf-gone.sf-under:not(.km-wrap):not(.iex-wrap) { background: transparent; animation: none; }
 /* the one going stays in front of the new window's shade, so it isn't darkened on the way out */
 #layer .modal.sf-gone.sf-under:not(.km-wrap):not(.iex-wrap) { z-index: 51; }
-#layer .modal.m-over.m-tuck.sf-gone:not(.km-wrap) > .sheet { animation: tkIn .2s ease-in forwards; }
+#layer .modal.m-over.m-tuck.sf-gone:not(.km-wrap) > .sheet { animation: tkIn .2s ease-in forwards, epGone .2s forwards; }
 /* one window at a time: the next starts to rise as the one before is on its way down (sfStack) */
 #layer .modal.sf-after:not(.km-wrap):not(.iex-wrap):not(.sf-gone):not(.ep-out):not(.ep-wait) > .sheet, #layer .modal.sf-return:not(.km-wrap):not(.iex-wrap):not(.sf-gone):not(.ep-out):not(.ep-wait) > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1) .2s backwards; }   /* only once the one before has gone, so one thing moves at a time */
-#layer .modal.sf-away:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .2s ease-in forwards; pointer-events: none; }
+#layer .modal.sf-away:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epDown .2s ease-in forwards, epGone .2s forwards; pointer-events: none; }
 
 /* a drop-down's names stay on one line, with the tick a little way off */
 .km-drop .mi > span { white-space: nowrap; }
@@ -2115,6 +2128,7 @@ input.cw-v::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height
 /* gesture phones and tablets: the library runs under the thin gesture line, --nb is its height (set by the app) */
 #fab { bottom: calc(22px + var(--nb, 0px)); }
 #toasts { bottom: calc(24px + var(--nb, 0px)); }
+#toasts.ts-lift { bottom: calc(84px + var(--nb, 0px)); }
 #selbar { padding-bottom: calc(8px + var(--nb, 0px)); }
 body.selecting #toasts { bottom: calc(74px + var(--nb, 0px)); }
 .vnav { padding-bottom: calc(8px + max(env(safe-area-inset-bottom, 0px), var(--nb, 0px))); }

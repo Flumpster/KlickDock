@@ -170,7 +170,7 @@ function boot(){
   document.documentElement.classList.remove("pre");   // a first run goes straight to the welcome slides, with no flash of the empty library
   if (db.links.length && !window.__DEMO && (window.__quick || !splashWanted())) softStart();
   render();
-  setTimeout(warmPictures, 600);
+  setTimeout(warmPictures, 600); setTimeout(badAgain, 6000);
   syncStart();
   getAppVersion().then(v => { appVersion = v; setTimeout(atStart, 1000); });
   setTimeout(() => { window.__shared(); checkClipboard(); }, 400);

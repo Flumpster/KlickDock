@@ -9,6 +9,7 @@ async function enrich(l, force, added, quiet){
   if (!force && l.title && l.icon && (l.img || l.noimg)) return;
   const r = await unbroken(() => ask("fetchMeta", [l.url], null, 30000), r => r && !r.err);
   if (!r || r.err || !byId(l.id)) return;
+  badPic(r.img, false); badPic(r.icon, false);   // just looked up, so they get a fresh try
   if (r.title && (force || !l.title)) l.title = String(r.title).slice(0, 300);
   if (r.desc && (force || !l.desc)) l.desc = String(r.desc).slice(0, 600);
   if (r.img && !l.noimg && (force || !l.img)) l.img = String(r.img);
@@ -105,7 +106,7 @@ async function icoFit(src){
 // a window that slides down and away when it closes. A second tap while it goes does nothing.
 function slideShut(m){
   const shut = m.close; let going = false;
-  m.close = v => { if (going) return; going = true; if (sfUnseen(m.el)) return shut(v); m.el.classList.remove("ep-back", "ep-wait", "ep-hold"); m.el.classList.add("ep-out"); setTimeout(() => shut(v), 200); };
+  m.close = v => { if (going) return; going = true; if (sfUnseen(m.el)) return shut(v); m.el.classList.remove("ep-back", "ep-wait", "ep-hold"); m.el.classList.add("ep-out"); slidOff(m.el, () => shut(v)); };
 }
 function openEditor(link, pre){
   const isNew = !link;

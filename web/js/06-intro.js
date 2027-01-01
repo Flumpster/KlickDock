@@ -94,7 +94,7 @@ function startIntro(){
     const im = introM, drop = () => { const k = modals.indexOf(im); if (k >= 0) modals.splice(k, 1); };
     if (!tour) drop();   // with a tour coming, the intro keeps the box slot until the tour has it, so an update prompt can't pop up in between
     introM = null; removeEventListener("resize", fit); removeEventListener("keydown", keys, true);
-    setTimeout(() => { el.remove(); if (tour) setTimeout(() => { startTour(); drop(); }, 200); }, 380);
+    slidOff(el, () => { el.remove(); if (tour) setTimeout(() => { startTour(); drop(); }, 200); });
   }
   function keys(e){
     if (e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); idx < N - 1 ? show(idx + 1) : done(true); }
@@ -141,13 +141,13 @@ function startTour(){
   const all = [
     { sel: "#fab", title: "Add a link", text: "Tap here to save a link. You can also share a page to KlickDock from any app, or copy a link and a small bar will offer to save it." },
     { sel: "#search", title: "Search", text: "Find anything by title, address, tag or note. Results appear as you type." },
-    ...(wide ? [{ sel: "#side", title: "Your library", text: "Folders, Reading list, Passwords, Dead links and Trash live here. Make folders and drag them into each other." }] : [
+    ...(wide ? [{ sel: "#side", title: "Your library", text: "Folders, tags, your Reading list and Trash live here. Make folders and drag them into each other." }] : [
       { sel: "#menuBtn", title: "Your library", text: "Tap this button to open your library. Press Next and we will tap it for you." },
-      { sel: "#side", title: "Your library", text: "Folders, Reading list, Passwords, Dead links and Trash live here. You can drag folders into each other." }]),
+      { sel: "#side", title: "Your library", text: "Folders, tags, your Reading list and Trash live here. You can drag folders into each other." }]),
     { sel: ".seg", title: "Change the layout", text: "Switch between cards, a compact list and a launcher grid. KlickDock remembers your choice." },
     { sel: '[data-act="select"]', title: "Select links", text: "Tap here, tick several links, then move, tag, pin, open or delete them together." },
     { sel: ".reorderbtn", title: "Drag to arrange", text: "Tap this, then hold a card and drag it where you like. Drop it on the Pinned row to pin it, or on a folder to file it." },
-    { sel: "#toolsBtn", title: "The menu", text: "Passwords, dead links, duplicates, backup and Settings are all here. You can replay this tour from here at any time." }
+    { sel: "#toolsBtn", title: "The menu", text: "Passwords, dead links, duplicates, backup and Settings are all here. To see this tour again, open About." }
   ];
   const usable = () => all.filter(s => { const t = document.querySelector(s.sel); if (!t) return false; const r = t.getBoundingClientRect(); return r.width > 4 && r.height > 4; });
   let steps = usable(); if (!steps.length) return;
@@ -196,7 +196,7 @@ function startTour(){
     if (document.body.classList.contains("drawer")) closeDrawer();
     const k = modals.indexOf(tourM); if (k >= 0) modals.splice(k, 1);
     removeEventListener("resize", onr); removeEventListener("keydown", keys, true);
-    el.classList.add("out"); setTimeout(() => el.remove(), 300);
+    el.classList.add("out"); slidOff(el, () => el.remove());
   }
   const onr = () => { steps = usable(); if (i >= steps.length) i = steps.length - 1; if (!steps.length) end(); else place(true); };
   const keys = e => {

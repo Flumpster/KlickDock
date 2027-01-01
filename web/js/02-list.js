@@ -460,14 +460,14 @@ function coverFor(l, url){
 // Fetches the page pictures quietly after start-up, so opening a folder doesn't wait for them.
 const warmed = new Map();
 function warmPictures(){
-  const todo = db.links.filter(l => !l.pic && /^https?:/i.test(l.img) && !warmed.has(l.img)).map(l => l.img).slice(0, 120);
+  const todo = db.links.filter(l => !l.pic && /^https?:/i.test(l.img) && !warmed.has(l.img) && !badPics.has(l.img)).map(l => l.img).slice(0, 120);
   let i = 0;
   const next = () => {
     if (i >= todo.length) return;
     const src = todo[i++], im = new Image();
     warmed.set(src, im);
     im.referrerPolicy = "no-referrer"; im.decoding = "async";
-    im.onload = im.onerror = next;
+    im.onload = next; im.onerror = () => { badPic(src, true); next(); };
     im.src = src;
   };
   for (let n = 0; n < 4; n++) next();
@@ -495,10 +495,10 @@ function cardHtml(l, i){
   const st = isDead(l) || isMoved(l) || isShaky(l) ? "" : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<article class="card' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '">' +
     '<div class="prev" style="--h:' + h + '"><div class="ph"><span>' + esc(letter(l)) + '</span></div>' +
-    '<img class="pv fb"' + (i < 12 ? '' : ' loading="lazy"') + ' decoding="async" src="' + esc(l.pic || l.img || coverFor(l)) + '" alt="" referrerpolicy="no-referrer">' +
+    '<img class="pv fb' + picNew(l.pic || okPic(l.img)) + '"' + (i < 12 ? '' : ' loading="lazy"') + ' decoding="async" src="' + esc(l.pic || okPic(l.img) || coverFor(l)) + '" alt="" referrerpolicy="no-referrer">' +
     '<div class="flags">' + flagsHtml(l) + '</div>' +
     (st ? '<span class="cst">' + st + '</span>' : "") +
-    '<div class="fav"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:#fff;width:100%;height:100%;padding:5px">' : "") + '</div>' +
+    '<div class="fav"><b>' + esc(letter(l)) + '</b>' + (okPic(l.icon) ? '<img class="fb' + picNew(l.icon) + '" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:#fff;width:100%;height:100%;padding:5px">' : "") + '</div>' +
     '<button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>' +
     '<div class="cbody"><div class="ttl">' + mark(l.title || d) + '</div>' +
     '<div class="meta"><span class="dm">' + mark(d) + '</span>' + fold + '</div>' +
@@ -509,7 +509,7 @@ function rowHtml(l){
   const d = domain(l.url), h = linkHue(l);
   const st = isDead(l) ? '<span class="dotst bad" title="Offline"></span>' : isMoved(l) ? '<span class="dotst moved" title="New address"></span>' : isShaky(l) ? '<span class="dotst moved" title="Not sure"></span>' : (l.st ? '<span class="dotst ok" title="Working"></span>' : "");
   return '<div class="row' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '" style="--h:' + h + '">' +
-    '<div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
+    '<div class="ric"><b>' + esc(letter(l)) + '</b>' + (okPic(l.icon) ? '<img class="fb' + picNew(l.icon) + '" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
     '<div class="rb"><div class="ttl">' + (st || '<span class="dotst none" title="Not checked yet"></span>') + mark(l.title || d) + '</div><div class="meta"><span class="dm">' + mark(d) + '</span>' +
     foldHtml(l) +
     (l.tags.length ? '<span class="dot rtg"></span><span class="dm rtg">' + mark(l.tags.slice(0, 3).join(", ")) + '</span>' : "") + '</div>' + whyHtml(l) + '</div>' +
@@ -527,8 +527,8 @@ function nearTileContent(e, tile){
 }
 function tileHtml(l){
   const d = domain(l.url);
-  return '<div class="tile' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '" style="--h:' + linkHue(l) + '" role="button" tabindex="0"><div class="ic' + ((l.ico || l.pic || l.img || l.icon) ? " hasimg" : "") + '"><span class="ltr">' + esc(letter(l)) + '</span>' +
-    (l.ico ? '<img class="fb" decoding="sync" src="' + esc(l.ico) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : (l.pic || l.img) ? '<img class="fb" decoding="sync" src="' + esc(l.pic || l.img) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : l.icon ? '<img class="fb" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:var(--surface);width:100%;height:100%;padding:11px">' : "") + '</div><span class="nm">' + mark(l.title || d) + '</span><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
+  return '<div class="tile' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + l.id + '" style="--h:' + linkHue(l) + '" role="button" tabindex="0"><div class="ic' + ((l.ico || l.pic || okPic(l.img) || okPic(l.icon)) ? " hasimg" : "") + '"><span class="ltr">' + esc(letter(l)) + '</span>' +
+    (l.ico ? '<img class="fb" decoding="sync" src="' + esc(l.ico) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : (l.pic || okPic(l.img)) ? '<img class="fb' + picNew(l.pic || okPic(l.img)) + '" decoding="sync" src="' + esc(l.pic || okPic(l.img)) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0">' : okPic(l.icon) ? '<img class="fb' + picNew(l.icon) + '" decoding="sync" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute;background:var(--surface);width:100%;height:100%;padding:11px">' : "") + '</div><span class="nm">' + mark(l.title || d) + '</span><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
 
 // today, yesterday, or the date, with the year when it isn't this one
@@ -546,7 +546,7 @@ const trashItem = id => (db.trash || []).find(x => x.l.id === id);
 function trashPlace(x){ const id = fids(x.l)[0]; return folderById(id) ? folderName(id) : x.f && x.f[0] && x.f[0].length ? x.f[0][x.f[0].length - 1] : ""; }
 function trashRow(x){
   const l = x.l, d = domain(l.url), to = trashPlace(x);
-  return '<div class="row trow' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + esc(l.id) + '" style="--h:' + linkHue(l) + '"><div class="ric"><b>' + esc(letter(l)) + '</b>' + (l.icon ? '<img class="fb" loading="lazy" decoding="async" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
+  return '<div class="row trow' + (sel.has(l.id) ? " sel" : "") + '" data-id="' + esc(l.id) + '" style="--h:' + linkHue(l) + '"><div class="ric"><b>' + esc(letter(l)) + '</b>' + (okPic(l.icon) ? '<img class="fb' + picNew(l.icon) + '" loading="lazy" decoding="async" src="' + esc(l.icon) + '" alt="" referrerpolicy="no-referrer" style="position:absolute">' : "") + '</div>' +
     '<div class="rb"><div class="ttl">' + mark(l.title || d) + '</div><div class="meta"><span class="dm">' + mark(d) + '</span><span class="dot"></span><span class="trs-at">' + esc(dayLabel(x.at)) + '</span>' + (to ? '<span class="dot"></span><span class="fold">' + IC.folder + '<span class="fnm">' + mark(to) + '</span></span>' : "") + '</div>' + whyHtml(l) + '</div>' +
     '<button class="btn sm trs-back" data-tact="restore" aria-label="Restore">' + IC.undo + '<span>Restore</span></button><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
@@ -634,7 +634,7 @@ function trashMenu(x, btn){
     { icon: IC.trash, label: "Delete for good", danger: true, fn: () => trashAct("del", l.id) }
   ], l.url, null, btn);
   m.el.classList.add("lt-menu");
-  const pic = l.ico || l.icon;
+  const pic = l.ico || okPic(l.icon);
   m.el.querySelector(".kw-tile").innerHTML = "<b>" + esc(letter(l)) + "</b>" + (pic ? '<img class="fb' + (l.ico ? " lt-own" : "") + '" src="' + esc(pic) + '" alt="" referrerpolicy="no-referrer">' : "");
 }
 // the bar while selecting in Trash
@@ -680,7 +680,7 @@ function noneActs(){
 let lastPinSig = "";
 // Cards off screen are only given a guessed height, so the same scroll number after a redraw can show a different place.
 // The links on screen are noted first and the list is moved until they sit where they were.
-let drawnAs = "";
+let drawnAs = "", spotKey = "";
 function screenSpot(){
   const c = $("content"), top = c.getBoundingClientRect().top;
   return [...c.querySelectorAll("#items > [data-id]")].filter(el => el.getBoundingClientRect().bottom > top + 1).slice(0, 8).map(el => [el.dataset.id, el.getBoundingClientRect().top - top]);
@@ -688,8 +688,9 @@ function screenSpot(){
 let tallFrom = null;
 function heights(){
   const old = [...document.querySelectorAll("#items > [data-id]")], m = new Map(); if (!old.length) return m;
-  const cs = getComputedStyle(old[0]), pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-  old.forEach(el => m.set(el.dataset.id, el.clientHeight - pad));
+  const cs = getComputedStyle(old[0]), pad = ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce((n, k) => n + parseFloat(cs[k]), 0);
+  // to the fraction: rounded, the rows above add up to a few pixels and the list slips
+  old.forEach(el => m.set(el.dataset.id, el.getBoundingClientRect().height - pad));
   return m;
 }
 function backToSpot(spot){
@@ -754,9 +755,11 @@ function renderMain(){
   // the Pinned row is kept as it is when nothing in it changed, so its icons don't flash when the layout is switched
   const oldStrip = $("pinStrip"), pm = h.match(/<div class="strip[^"]*" id="pinStrip">[\s\S]*?<\/div><div class="sec-t">/);
   const pinSig = pm ? pm[0] + "|" + reordering : "";
+  const along = oldStrip && spotKey === layoutKey() ? oldStrip.scrollLeft : 0; spotKey = layoutKey();   // how far along the Pinned row was
   const keepStrip = oldStrip && pinSig && pinSig === lastPinSig ? oldStrip : null;
   $("content").innerHTML = h;
   if (keepStrip) { const ns = $("pinStrip"); if (ns) ns.replaceWith(keepStrip); }
+  if (along) { const ns = $("pinStrip"); if (ns) ns.scrollTo({ left: along, behavior: "instant" }); }
   lastPinSig = pinSig;
   if (tall.size) document.querySelectorAll("#items > [data-id]").forEach(el => { const t = tall.get(el.dataset.id); if (t > 0) el.style.containIntrinsicBlockSize = "auto " + t + "px"; });
   $("content").scrollTo({ top, behavior: "instant" });
@@ -1003,7 +1006,7 @@ function linkMenu(l, btn){
   if (isPrivLink(l)) m.shows = () => true;
   // the header shows the link's own icon (the chosen one first), its letter if there is none, and the rows get icon tiles
   m.el.classList.add("lt-menu");
-  const pic = l.ico || l.icon;
+  const pic = l.ico || okPic(l.icon);
   m.el.querySelector(".kw-tile").innerHTML = "<b>" + esc(letter(l)) + "</b>" + (pic ? '<img class="fb' + (l.ico ? " lt-own" : "") + '" src="' + esc(pic) + '" alt="" referrerpolicy="no-referrer">' : "");
 }
 

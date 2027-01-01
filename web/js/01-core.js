@@ -602,13 +602,20 @@ async function saveTextFile(name, mime, text){
 }
 
 // ---- messages ----
+// Where the last press was, so on a wide screen the message comes up on that side. A press in a window or menu leaves it as it was.
+let tsSide = false;
+window.addEventListener("pointerdown", e => { const t = e.target; if (!t || !t.closest) return; if (t.closest("#side")) tsSide = true; else if (t.closest("#app, header, main")) tsSide = false; }, true);
 function toast(msg, o){
   o = o || {};
   const box = $("toasts"), t = document.createElement("div");
-  t.className = "toast"; if (o.secret) t.dataset.priv = "1";   // names a private link, so it goes when the folder locks
+  t.className = "toast" + (tsSide ? " ts-side" : ""); if (o.secret) t.dataset.priv = "1";   // names a private link, so it goes when the folder locks
   t.innerHTML = "<span>" + esc(msg) + "</span>" + (o.action ? "<button>" + esc(o.action) + "</button>" : "");
   const kill = () => { if (t.parentNode) t.remove(); };
-  if (o.action) t.querySelector("button").onclick = () => { kill(); try { o.fn(); } catch (e) {} };
+  if (o.action) t.querySelector("button").onclick = () => {
+    kill();
+    const b = box.lastChild; if (b && b._stay) b._stay();   // the one before it shows again, with time to tap that as well
+    try { o.fn(); } catch (e) {}
+  };
   if (o.at) {
     // shown next to an element instead of at the bottom of the screen
     const r = o.at.getBoundingClientRect();
@@ -618,8 +625,13 @@ function toast(msg, o){
     return;
   }
   while (box.children.length > 2) box.firstChild.remove();
-  box.appendChild(t);
-  setTimeout(kill, o.ms || (o.action ? 6500 : 2600));
+  // only the newest is seen (style.css), the ones before wait behind it
+  let tm = 0;
+  const ms = o.ms || (o.action ? 7000 : 2600);
+  t._stay = () => { clearTimeout(tm); tm = setTimeout(kill, ms); };
+  // on a phone it goes above Add link, never over it
+  const add = $("fab"); box.classList.toggle("ts-lift", innerWidth < 900 && !modals.length && !selecting && !add.hidden && add.offsetWidth > 0);
+  box.appendChild(t); t._stay();
 }
 
 // ---- dialogs ----
@@ -646,6 +658,18 @@ async function sfAside(){
 }
 // still waiting below the screen for the one before to go, so there is nothing to slide down
 function sfUnseen(wrap){ return Date.now() - (wrap._in || 0) < 200; }
+// Runs fn once the window has really slid off, or faded out. The slide starts with the next picture on the screen, which comes late when the library is
+// being drawn again, so counting the time from here would take the window away before it got there.
+function slidOff(wrap, fn){
+  let done = false; const end = () => { if (!done) { done = true; fn(); } };
+  setTimeout(end, 1500);
+  requestAnimationFrame(() => {
+    const s = wrap.querySelector(".sheet") || wrap, a = s.getAnimations ? s.getAnimations() : [];   // the launch and welcome screens fade as a whole
+    if (!a.length) return end();
+    setTimeout(end, 900);
+    Promise.all(a.map(x => x.finished)).then(end, end);
+  });
+}
 function sfLeave(wrap){
   if (["km-wrap", "iex-wrap", "sf-own", "ep-out", "sf-away"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
   if (sfUnseen(wrap)) return;
@@ -654,7 +678,7 @@ function sfLeave(wrap){
   ghost.classList.remove("ep-win", "ep-back", "ep-wait"); ghost.classList.add("sf-gone"); ghost.setAttribute("aria-hidden", "true");
   wrap.before(ghost); ghost.querySelector(".sh-body").scrollTop = top;
   // with another window straight after, that one keeps the shade and this one only slides away behind it
-  queueMicrotask(() => { if (sfOpened !== opened) ghost.classList.add("sf-under"); setTimeout(() => ghost.remove(), 210); });
+  queueMicrotask(() => { if (sfOpened !== opened) ghost.classList.add("sf-under"); slidOff(ghost, () => ghost.remove()); });
 }
 // the end of a long window fades out while there is more below
 // The yellow grip of the long lists, for a list that scrolls inside a window. It sits beside the list so it never covers a row.
@@ -1035,12 +1059,42 @@ function applyText(){
 }
 if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", () => { if (db.settings.theme === "system") applyTheme(); });
 
+// Pictures that wouldn't load. They are left out from then on, also after a restart, or every redraw would try them again and the card would
+// flicker. badAgain tries them out of sight, and one that works again comes back. A private link's picture is never written down.
+const badPics = new Set();
+try { JSON.parse(localStorage.getItem("kdbad") || "[]").forEach(s => badPics.add(s)); } catch (e) {}
+const okPic = s => s && !badPics.has(s) ? s : "";
+// One not shown before since the app opened stays clear until it is ready, then fades in, so a broken one is never seen. The rest are drawn at once.
+const picSeen = new Set();
+const picNew = s => /^https?:/i.test(s || "") && !picSeen.has(s) ? " fbq" : "";
+document.addEventListener("load", e => { const t = e.target; if (t && t.tagName === "IMG" && t.classList.contains("fb")) { const s = t.getAttribute("src") || ""; if (/^https?:/i.test(s)) picSeen.add(s); t.classList.remove("fbq"); } }, true);
+let badT = 0;
+function badKeep(){
+  clearTimeout(badT);
+  badT = setTimeout(() => {
+    const own = new Set(); db.links.forEach(l => { if (!isPrivLink(l)) own.add(l.img).add(l.icon); });
+    try { localStorage.setItem("kdbad", JSON.stringify([...badPics].filter(s => own.has(s)).slice(-600))); } catch (e) {}
+  }, 1000);
+}
+// with no connection every picture fails, which says nothing about the picture
+function badPic(s, on){ if (!/^https?:/i.test(s || "")) return; if (on) badPics.add(s); else badPics.delete(s); if (!on || navigator.onLine !== false) badKeep(); }
+function badAgain(){
+  const todo = [...badPics]; let i = 0, back = 0, busy = 0;
+  const next = () => {
+    if (i >= todo.length) { if (!busy && back) { back = 0; render(); } return; }
+    const s = todo[i++], im = new Image(), end = ok => { busy--; if (ok) { back++; badPic(s, false); } next(); };
+    busy++; im.referrerPolicy = "no-referrer"; im.onload = () => end(true); im.onerror = () => end(false); im.src = s;
+  };
+  for (let n = 0; n < 3; n++) next();
+}
+window.addEventListener("online", () => setTimeout(badAgain, 1500));
 // Broken images (a preview or icon that fails to load) simply disappear, so the colour tile shows through.
 document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && t.classList.contains("fb")) {
+  const src = t.getAttribute("src") || ""; badPic(src, true);
   // a card picture that won't load gets a drawn cover instead
   const card = t.classList.contains("pv") && t.closest(".card[data-id]"), cl = card && byId(card.dataset.id);
-  if (cl && t.src.slice(0, 5) !== "data:") { t.src = coverFor(cl); return; }
-  const ic = t.parentNode; t.remove(); if (ic && ic.classList && !ic.querySelector("img")) ic.classList.remove("hasimg"); } }, true);
+  if (cl && t.src.slice(0, 5) !== "data:") { t.classList.add("fbq"); t.src = coverFor(cl); return; }
+  const ic = t.parentNode; t.remove(); if (ic && ic.classList && !ic.querySelector("img") && ic.classList.contains("hasimg")) ic.classList.replace("hasimg", "fbl"); } }, true);
 
 // a see-through icon with only dark drawing on it disappears on the dark theme, so it is marked for a light tile.
 // Kept in memory only, so nothing about private links is written anywhere
