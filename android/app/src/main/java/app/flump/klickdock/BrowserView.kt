@@ -451,7 +451,43 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val shieldBtn = ImageView(act)   // left of the site's icon: solid while ads are blocked on the page, struck through and grey while not
     private val shieldLine = View(act)
     private val siteIcon = ImageView(act)   // the page's icon (or a padlock) at the start of the address bar, like Chrome
-    private val addrBox = FrameLayout(act)
+    // with one bar a finger drawn along the address goes to the tab beside this one, as in Chrome
+    private val addrBox = object : FrameLayout(act) {
+        private var x0 = 0f; private var y0 = 0f
+        private var mine = false; private var never = false
+        private var speed: android.view.VelocityTracker? = null
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                mine = false; x0 = e.rawX; y0 = e.rawY
+                never = !oneBar() || address.hasFocus()
+                speed?.recycle(); speed = if (never) null else android.view.VelocityTracker.obtain()
+            }
+            speed?.addMovement(e)
+            if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && !mine) never = true
+            if (e.actionMasked == MotionEvent.ACTION_MOVE && !mine && !never) {
+                val dx = Math.abs(e.rawX - x0); val dy = Math.abs(e.rawY - y0)
+                val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                if (dy > slop && dy > dx) never = true
+                else if (dx > slop * 1.5f && dx > dy * 2f) {
+                    if (flickStart()) {
+                        mine = true; x0 = e.rawX
+                        val off = MotionEvent.obtain(e); off.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(off)   // no tap or hold on what the finger came down on
+                        off.recycle()
+                    } else never = true
+                }
+            }
+            if (!mine) return super.dispatchTouchEvent(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_MOVE -> flickMove(e.rawX - x0)
+                MotionEvent.ACTION_UP -> { speed?.computeCurrentVelocity(1000); flickEnd(e.rawX - x0, speed?.xVelocity ?: 0f); mine = false; never = true }
+                MotionEvent.ACTION_CANCEL -> { flickEnd(0f, 0f); mine = false; never = true }
+            }
+            return true
+        }
+    }
+    private val tabsBtn = FrameLayout(act)   // one bar: how many tabs are open, a tap shows them as cards
+    private val tabsNum = TextView(act)
     // the new tab page has one view for normal tabs and one for private, so switching never shows the other one while it redraws
     private val startViews = arrayOfNulls<WebView>(2)
     private val startView: WebView? get() = startViews[if (priv) 1 else 0]
@@ -568,8 +604,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    // The side list needs a wide screen. A phone, even sideways, stays on the top strip.
-    private fun sideMode(): Boolean = sideTabs && resources.configuration.screenWidthDp >= 720
+    /** Phones have one bar: a row of tabs shows barely two there, so they are behind a button with their number. */
+    private fun oneBar(): Boolean = !isTablet()
+
+    // The side list needs a wide screen
+    private fun sideMode(): Boolean = sideTabs && !oneBar() && resources.configuration.screenWidthDp >= 720
 
     init {
         sideTabs = prefs.getBoolean("side", false)
@@ -634,6 +673,13 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         downBtn = icon(R.drawable.ic_home, "Home") { if (android.os.SystemClock.uptimeMillis() - cameAt > DOUBLE_TAP) { leftAt = android.os.SystemClock.uptimeMillis(); hide() } }
         downBtn.translationZ = 1f   // over the tabs that slide under it, and first to get the touch
         downBtn.outlineProvider = null   // no shadow from being raised
+        tabsNum.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12.5f)
+        tabsNum.setTypeface(null, Typeface.BOLD)
+        tabsNum.gravity = Gravity.CENTER
+        tabsNum.includeFontPadding = false
+        tabsBtn.addView(tabsNum, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        tabsBtn.setOnClickListener { openCards() }
+        tabsBtn.setOnLongClickListener { tabsHeld(); true }
         backBtn = icon(R.drawable.ic_back, "Back") { current?.let { stepBack(it) } }
         fwdBtn = icon(R.drawable.ic_forward, "Forward") { current?.web?.let { if (it.canGoForward()) it.goForward() } }
         reloadBtn = icon(R.drawable.ic_reload, "Reload") { reloadOrStop() }
@@ -868,6 +914,10 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             b.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
             b.setPadding(0, 0, 0, 0)
         }
+        tabsBtn.background = ripple(0)
+        tabsNum.setTextColor(inkC)
+        tabsNum.background = GradientDrawable().also { it.cornerRadius = dp(7).toFloat(); it.setColor(0); it.setStroke(dp(2), inkC) }
+        cardsAgain()
         // on phones Share and the private button live in the menu (the mask stays while private mode is on, as the way out and the reminder)
         val narrow = resources.configuration.screenWidthDp < 600
         shareBtn.visibility = if (narrow) View.GONE else View.VISIBLE
@@ -908,7 +958,14 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     fun updateTopGap() {
         val g = if (act.libFull) dp(3) else 0
         if (sideMode() && railBox.paddingTop != g) railBox.setPadding(0, g, dp(2), dp(12))
-        if (topRow.paddingTop == g) return
+        val high = dp(52) + if (oneBar()) g else 0
+        val barMoved = bar.layoutParams.height != high
+        if (barMoved) {
+            bar.layoutParams.height = high
+            bar.setPadding(bar.paddingLeft, high - dp(48), bar.paddingRight, bar.paddingBottom)
+            bar.requestLayout()
+        }
+        if (topRow.paddingTop == g) { if (barMoved) post { barsFitSoon(60L) }; return }
         topRow.setPadding(0, g, 0, 0)
         (topRow.layoutParams as? LinearLayout.LayoutParams)?.let { it.height = dp(TOP_H) + g; topRow.layoutParams = it }
         startFit()
@@ -1042,6 +1099,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     fun show() {
+        dropCards()
         if (tabs.isEmpty()) newTab()
         visibility = View.VISIBLE
         syncNavBar()
@@ -1078,6 +1136,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     fun hide() {
+        dropCards()
+        flickDone()
         switchDone()
         closeFind()
         hideAf()
@@ -1213,6 +1273,264 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             else if (tabs.size < maxTabs) addTab(u, true)
             else act.toast("Too many tabs open. Close a few first.")
         })
+    }
+
+    // ---------- one bar, for phones: the tabs as cards, and a swipe along the address to the next one ----------
+
+    private var cards: TabCards? = null
+    private var cardsAsked = false   // the page is being copied for them
+    /** The tabs there are to see. One a page has just opened is left out until it has been checked. */
+    private fun shownTabs(): List<Tab> = tabs.filter { it.popupFrom == null || it.popupShown }
+
+    private var counted = 0
+    private fun countTabs() {
+        val n = shownTabs().size
+        if (n == counted) return
+        val more = n > counted && counted > 0
+        counted = n
+        tabsNum.text = n.toString()
+        tabsBtn.contentDescription = if (n == 1) "1 tab open" else "$n tabs open"
+        if (more && tabsNum.isShown) {   // a tab opened out of sight is noticed
+            tabsNum.animate().cancel()
+            tabsNum.animate().scaleX(1.2f).scaleY(1.2f).setDuration(110).withEndAction { tabsNum.animate().scaleX(1f).scaleY(1f).setDuration(140).start() }.start()
+        }
+    }
+
+    /** The part of the page that is on screen, seen from this view. */
+    private fun pageSpot(): android.graphics.Rect {
+        val own = IntArray(2); getLocationInWindow(own)
+        val at = IntArray(2); body.getLocationInWindow(at)
+        val x = at[0] - own[0]; val y = (at[1] - own[1]).coerceIn(0, height)
+        return android.graphics.Rect(x, y, x + body.width, height)
+    }
+
+    private fun openCards() {
+        if (cards != null || cardsAsked || !isOpen) return
+        closeFind(); hideAf(); hideSuggest(); flickDone()
+        val t = current
+        val spot = pageSpot()
+        if (t == null || Build.VERSION.SDK_INT < 26 || spot.width() <= 0 || spot.height() <= 0) { showCards(null, spot); return }
+        // the page is copied off the screen first, and that picture shrinks into its card
+        cardsAsked = true
+        val turn = ++cardsTurn
+        fun go(b: Bitmap?) { if (!cardsAsked || turn != cardsTurn) return; cardsAsked = false; if (isOpen && oneBar()) showCards(b, spot) }
+        val own = IntArray(2); getLocationInWindow(own)
+        try {
+            val big = Bitmap.createBitmap(spot.width(), spot.height(), Bitmap.Config.ARGB_8888)
+            val from = android.graphics.Rect(spot); from.offset(own[0], own[1])
+            android.view.PixelCopy.request(act.window, from, big, { res ->
+                if (res != android.view.PixelCopy.SUCCESS || t !== current) { go(null); return@request }
+                if (t.painted || t.url.isEmpty()) {
+                    val small = Bitmap.createScaledBitmap(big, dp(200), (big.height * (dp(200).toFloat() / big.width)).toInt().coerceAtLeast(1), true)
+                    t.shot = small
+                    if (t.painted) keepShot(t, small)
+                }
+                big.setHasMipMap(true)   // stays sharp as it gets smaller
+                go(big)
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+            postDelayed({ go(null) }, 200L)
+        } catch (e: Throwable) { go(null) }
+    }
+    private var cardsTurn = 0
+
+    private fun cardItems(): List<TabCards.Item> = shownTabs().map { t ->
+        val host = hostOf(t.url)
+        val blank = t.url.isEmpty() && t.web.url == null
+        val pic = if (blank) null else markFor(t.url) ?: iconOf(t, host)
+        val letter = (host.firstOrNull { it.isLetterOrDigit() } ?: 'K').uppercase()
+        TabCards.Item(t, t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else host }, t === current, if (blank) "new" else if (pic != null) "p" + pic.generationId else letter + tabColor(t)) {
+            if (blank) logoMark(dp(26)) else if (pic != null) roundMark(backed(pic)) else letterMark(letter, tabColor(t))
+        }
+    }
+
+    private fun letterMark(letter: String, colour: Int) = object : android.graphics.drawable.Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        override fun draw(c: Canvas) {
+            paint.textSize = bounds.height() * 0.8f
+            c.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (paint.ascent() + paint.descent()) / 2, paint)
+        }
+        override fun setAlpha(a: Int) { paint.alpha = a }
+        override fun setColorFilter(f: android.graphics.ColorFilter?) { paint.colorFilter = f }
+        @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    private fun cardCount(): String = "Tabs " + (if (priv) normalTabs.count { it.popupFrom == null || it.popupShown } else shownTabs().size)
+
+    private fun makeCards(): TabCards {
+        val c = TabCards(act, TabCards.Look(barC, bgC, chipC, chipOnC, edgeC, inkC, mutedC, accent, onAccent, light, if (act.libFull) dp(3) else 0, priv, privateSupported()), cardHost)
+        cards = c
+        c.update(cardItems(), cardCount())
+        addView(c, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        attachHandle(act, c.box, c.scroll, 1) { dp(70) }   // it stops above the New tab button
+        shell.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        return c
+    }
+
+    private fun showCards(pic: Bitmap?, spot: android.graphics.Rect) { makeCards().enter(pic, spot, current) }
+
+    /** Back to the page that is open, which grows out of its card. */
+    private fun closeCards() {
+        val c = cards ?: return
+        if (c.busy) return
+        // the bars come back when a tab is picked, so the page is measured as it is now
+        c.leave(pageSpot(), current) { if (cards === c) dropCards() }
+    }
+
+    private fun dropCards() {
+        cardsAsked = false
+        val c = cards ?: return
+        cards = null
+        removeCallbacks(cardsNew); removeCallbacks(cardsNow)
+        removeView(c)
+        shell.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        current?.let { snapSoon(it, 600L) }
+    }
+
+    // the colours or the set of tabs changed: the cards are made again where they were
+    private val cardsNew = Runnable {
+        val c = cards
+        if (c != null) { removeView(c); makeCards().appear(current) }
+    }
+    private fun cardsAgain() { if (cards != null) { removeCallbacks(cardsNew); post(cardsNew) } }
+    private val cardsNow = Runnable { cards?.update(cardItems(), cardCount()) }
+    private fun cardsFresh() { if (cards != null) { removeCallbacks(cardsNow); post(cardsNow) } }
+
+    private val cardHost = object : TabCards.Host {
+        override fun pick(key: Any) {
+            val t = key as? Tab ?: return
+            if (t !in tabs) return
+            if (t !== current) select(t)
+            closeCards()
+        }
+        override fun close(key: Any) { (key as? Tab)?.let { closeTabNow(it, true) } }
+        override fun move(from: Int, to: Int) {
+            val seen = shownTabs()
+            val t = seen.getOrNull(from) ?: return
+            val at = seen.getOrNull(to) ?: return
+            val place = tabs.indexOf(at)
+            tabs.remove(t)
+            tabs.add(place.coerceIn(0, tabs.size), t)
+            tabs.forEach { x -> x.chip?.let { row.removeView(it); row.addView(it, chipParams(sideMode())) } }
+            saveTabs()
+            redrawChips()
+        }
+        override fun newTab() {
+            this@BrowserView.newTab()
+            if (current?.url?.isEmpty() == true) closeCards()   // not when there are too many
+        }
+        override fun mode(priv: Boolean) {
+            if (!priv) { switchMode(false); if (normalTabs.isEmpty()) this@BrowserView.newTab(); return }
+            if (!privateSupported()) { act.toast("Private mode needs a newer Android System WebView"); return }
+            act.requireUnlock({
+                val none = privateTabs.isEmpty()
+                enterPrivate()
+                if (none) dropCards()   // straight to the new private tab
+            })
+        }
+        override fun menu(from: View) {
+            val items = ArrayList<MItem>()
+            if (shownTabs().size > 1) items.add(MItem("Search tabs", icon = R.drawable.ic_menu_find) { showTabSearch() })
+            items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { if (tabs.size < 2) closeAll() else askCloseAll() })
+            if (priv) items.add(MItem("Exit private mode", icon = R.drawable.ic_menu_private) { leavePrivate(false); act.toast("Private tabs closed and cleared") })
+            showThemedMenu(from, true, items, tiles = true)
+        }
+        override fun picture(key: Any, done: (Bitmap) -> Unit) {
+            val t = key as? Tab ?: return
+            t.shot?.let { done(it); return }
+            if (t.priv) return
+            shotWork.execute { savedShot(t)?.let { b -> act.runOnUiThread { done(b) } } }
+        }
+    }
+
+    /** Holding the number. */
+    private fun tabsHeld() {
+        val t = current ?: return
+        val items = ArrayList<MItem>()
+        items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab) { newTab() })
+        if (!priv) items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private) { newPrivateTab() })
+        items.add(MItem("# Close") { })
+        items.add(MItem("Close this tab", icon = R.drawable.ic_menu_close) { closeTab(t) })
+        items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { if (tabs.size < 2) closeAll() else askCloseAll() })
+        showThemedMenu(tabsBtn, true, items, tiles = true)
+    }
+
+    // The page follows a finger drawn along the address, with a picture of the tab beside it coming in from that side.
+    private var flickPic: TopPic? = null      // the picture, which also stays up until the page under it has drawn
+    private var flickTo: Tab? = null
+    private var flickSide = 0
+    private var flickRun: android.animation.ValueAnimator? = null
+    private var flickTurn = 0
+    private fun flickStep(): Float = (body.width + dp(12)).toFloat()
+
+    private fun flickStart(): Boolean {
+        if (cards != null || cardsAsked || flickRun != null || current == null || shownTabs().size < 2) return false
+        flickDone()
+        current?.let { snap(it) }   // before anything has moved
+        return true
+    }
+
+    private fun flickMove(dx: Float) {
+        val side = if (dx < 0f) 1 else if (dx > 0f) -1 else flickSide
+        if (side != flickSide) {
+            flickSide = side
+            flickPic?.let { removeView(it) }; flickPic = null
+            val l = shownTabs()
+            val t = l.getOrNull(l.indexOf(current) + side)
+            flickTo = t
+            if (t != null) {
+                val spot = pageSpot()
+                val v = TopPic(act, if (t.pageBg != 0) t.pageBg else bgC)
+                v.pic = t.shot ?: savedShot(t)
+                if (v.pic == null) cardItems().firstOrNull { it.key === t }?.let { v.empty = it.icon() }
+                flickPic = v
+                addView(v, FrameLayout.LayoutParams(spot.width(), spot.height()).also { it.leftMargin = spot.left; it.topMargin = spot.top })
+            }
+        }
+        val x = if (flickTo == null) dx * 0.2f else dx   // nothing on that side, so it only gives a little
+        content.translationX = x
+        flickPic?.translationX = x + side * flickStep()
+    }
+
+    private fun flickEnd(dx: Float, speed: Float) {
+        val to = flickTo
+        val side = flickSide
+        val go = to != null && to in tabs && (Math.abs(dx) > body.width * 0.35f || (Math.abs(speed) > dp(500) && speed * dx > 0f))
+        val turn = ++flickTurn
+        val from = content.translationX
+        val end = if (go) -side * flickStep() else 0f
+        flickRun = android.animation.ValueAnimator.ofFloat(from, end).apply {
+            duration = (220 * Math.abs(end - from) / flickStep()).toLong().coerceIn(90L, 220L)
+            interpolator = android.view.animation.DecelerateInterpolator(1.4f)
+            addUpdateListener { if (turn == flickTurn) { val x = it.animatedValue as Float; content.translationX = x; flickPic?.translationX = x + side * flickStep() } }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (turn != flickTurn) return
+                    flickRun = null
+                    content.translationX = 0f
+                    val t = to
+                    if (!go || t == null || t !in tabs) { flickDone(); return }
+                    val v = flickPic
+                    flickPic?.translationX = 0f
+                    flickTo = null; flickSide = 0
+                    select(t)
+                    // the real page takes a moment to draw, and the picture is over it until then
+                    fun off() { if (turn == flickTurn && v != null && flickPic === v) v.animate().alpha(0f).setDuration(90).withEndAction { if (flickPic === v) { flickPic = null; removeView(v); snapSoon(t, 400L) } }.start() }
+                    t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) { postDelayed({ off() }, 48L) }
+                    })
+                    postDelayed({ off() }, 500L)
+                }
+            })
+            start()
+        }
+    }
+
+    private fun flickDone() {
+        flickTurn++
+        flickRun?.cancel(); flickRun = null
+        flickPic?.let { it.animate().cancel(); removeView(it) }; flickPic = null
+        flickTo = null; flickSide = 0
+        content.translationX = 0f
     }
 
     private fun newTab() {
@@ -1762,6 +2080,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun snap(t: Tab, done: () -> Unit = {}) {
         val w = t.web
         if (android.os.Build.VERSION.SDK_INT < 26 || !isOpen || t !== current || !t.painted || !w.isShown || w.width <= 0 || w.height <= 0) return
+        if (cards != null || cardsAsked || flickPic != null || content.translationX != 0f) return   // something else is over the page
         // the picture is copied off the screen. Asking the page to draw itself again made it blink
         val at = IntArray(2); w.getLocationInWindow(at)
         val own = IntArray(2); shell.getLocationInWindow(own)
@@ -1873,7 +2192,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun closeTab(t: Tab) {
         if (t.closing) return
         val chip = t.chip
-        if (chip == null || !chip.isAttachedToWindow) { closeTabNow(t); return }
+        if (chip == null || !chip.isShown) { closeTabNow(t); return }
         t.closing = true
         chip.animate().cancel()
         val lp = chip.layoutParams as? LinearLayout.LayoutParams ?: run { closeTabNow(t); return }
@@ -2110,6 +2429,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         priv = on
         tabs = if (on) privateTabs else normalTabs
         row.removeAllViews()
+        flickDone()
         tabs.forEach { t -> t.chip?.let { row.addView(it, chipParams(sideMode())); sizeChip(t, sideMode()) } }
         if (current == null || !tabs.contains(current)) current = tabs.lastOrNull()
         act.setSecure(on)
@@ -2388,6 +2708,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private fun redrawChips() {
         val side = sideMode()
+        countTabs()
         tabs.forEach { t ->
             val on = t === current
             val look = "$on $side $chipOnC $chipC $accent $lineC"
@@ -2415,6 +2736,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         // the bar only scrolls when a different tab is picked. A title arriving moves tabs about, and following that
         // dragged you back while you were looking at other tabs
         (if (side) rail else strip).post { if (!chipWaits) bringChip(true) }
+        cardsFresh()
     }
 
     private var chipWaits = false   // the tabs have moved and are not laid out in their new place yet
@@ -2916,10 +3238,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Puts the tabs and the buttons where the chosen layout wants them: along the top, or in a slim list down the side. */
     private fun applyTabLayout() {
         val side = sideMode()
+        val one = oneBar()
+        if (!one) { dropCards(); flickDone() }
+        downBtn.visibility = View.VISIBLE; tabsBtn.visibility = View.VISIBLE
         chipShown = null; chipWaits = true   // a new layout starts with the current tab in view
         syncNavBar()
         (row.parent as? ViewGroup)?.removeView(row)
-        listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, addBtn).forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        listOf(downBtn, layoutBtn, maskBtn, backBtn, fwdBtn, addrBox, reloadBtn, moreBtn, shareBtn, closeBtn, micBtn, starBtn, translateBtn, closeTabBtn, rail, railDiv, addBtn, tabsBtn).forEach { (it.parent as? ViewGroup)?.removeView(it) }
         bar.removeAllViews()
         railBox.removeAllViews()
         railMid.removeAllViews()
@@ -2933,7 +3258,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         layoutBtn.setImageResource(if (side) R.drawable.ic_layout_top else R.drawable.ic_layout_side)
         layoutBtn.contentDescription = if (side) "Tabs on top" else "Tabs on the side"
         val addr = LinearLayout.LayoutParams(0, dp(40), 1f).also { it.setMargins(dp(4), 0, dp(4), 0) }
-        topRow.visibility = if (side) View.GONE else View.VISIBLE
+        topRow.visibility = if (side || one) View.GONE else View.VISIBLE
         column.setLayerType(if (side) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
         railBox.visibility = if (side) View.VISIBLE else View.GONE
         railLine.visibility = View.GONE
@@ -2963,6 +3288,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             railBox.addView(closeTabBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.topMargin = dp(4); it.bottomMargin = dp(4) })
             railBox.clipToPadding = false
             railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.bottomMargin = -dp(28) })   // the three sit low, 16dp off the end of the rail
+        } else if (one) {
+            railBox.setPadding(0, 0, 0, 0)
+            bar.setPadding(dp(8), bar.layoutParams.height - dp(48), dp(4), dp(4))
+            val room = resources.configuration.screenWidthDp >= 600   // turned sideways there is space for the buttons that are in the menu otherwise
+            bar.addView(downBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
+            if (room) { bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(reloadBtn, btn()) }
+            bar.addView(maskBtn, btn())
+            bar.addView(addrBox, addr)
+            addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
+            if (room) bar.addView(shareBtn, btn())
+            bar.addView(tabsBtn, LinearLayout.LayoutParams(dp(42), dp(44)))
+            bar.addView(moreBtn, btn())
         } else {
             railBox.setPadding(0, 0, 0, 0)
             bar.setPadding(dp(12), dp(4), dp(4), dp(4))   // the back arrow stands off the screen edge, in line with the house above
@@ -3464,7 +3801,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private var barsLead = 0f                // how much further they are about to come back
     private var barsFinger = false           // there is a finger on the page
     private var barsSlide: android.animation.ValueAnimator? = null
-    private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode()) 0 else topRow.layoutParams.height).toFloat()
+    private fun barsHigh(): Float = (bar.layoutParams.height + if (sideMode() || oneBar()) 0 else topRow.layoutParams.height).toFloat()
     private var barsOdd = 0   // a hair more height, so the page is a whole number of its own pixels and what is stuck to its bottom edge reaches the edge
     private fun barsExtra(): Int = -(column.layoutParams as LinearLayout.LayoutParams).bottomMargin - barsOdd   // how much of the page is off the screen with the bars showing
     private fun barsAt(): Float = -column.translationY   // how far they have gone
@@ -4096,6 +4433,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         syncAddrBtns()
         val phone = resources.configuration.screenWidthDp < 600
         maskBtn.visibility = if (phone && (typing || !priv)) View.GONE else View.VISIBLE   // on a phone only the search engine button stays beside the address while typing
+        if (oneBar()) (if (typing && phone) View.GONE else View.VISIBLE).let { downBtn.visibility = it; tabsBtn.visibility = it }
         moreBtn.visibility = if (typing && phone && moreBtn.parent === bar) View.GONE else View.VISIBLE   // only a phone needs the room while typing, bigger screens keep the menu button
         val pageUrl = current?.let { t -> listOf(t.web.url, t.url).firstOrNull { it != null && it.startsWith("http") } } ?: ""
         starBtn.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
@@ -4267,6 +4605,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (customView != null) { leaveFullscreen(); return }
         // menus that leave the keyboard alone (cut and copy, password fill) don't get the Back press themselves
         menuPw?.let { if (it.isShowing) { it.dismiss(); return } }
+        if (cards != null) { closeCards(); return }
         if (listShown) { hideAf(); return }
         if (address.hasFocus()) { address.clearFocus(); hideKeyboard(); return }
         if (findBar.visibility == View.VISIBLE) { closeFind(); return }
@@ -4603,7 +4942,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     val wasPriv = priv
                     closeTabNow(t, true)
                     if (tabs.isEmpty() || !isOpen || priv != wasPriv) dlg?.dismiss() else fill()
-                }, pageMark(ctx, url, letter, color, t)) { dlg?.dismiss(); if (t in tabs) select(t) })
+                }, pageMark(ctx, url, letter, color, t)) { dlg?.dismiss(); if (t in tabs) { select(t); dropCards() } })
                 n++
             }
             if (n == 0) body.addView(txt(ctx, "Nothing matches.", 14f, mutedC))
@@ -5114,6 +5453,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val hasPage = url.startsWith("http")
         val items = ArrayList<MItem>()
         // the first two groups are rows of icon buttons under short names, so those items carry a `brief`
+        if (oneBar() && backBtn.parent == null) {   // one bar on an upright phone has no room for these
+            val loading = progress.visibility == View.VISIBLE
+            items.add(MItem("# Go") { })
+            items.add(MItem("Back", null, backBtn.isEnabled, icon = R.drawable.ic_back, brief = "Back") { current?.let { stepBack(it) } })
+            items.add(MItem("Forward", null, t.web.canGoForward(), icon = R.drawable.ic_forward, brief = "Forward") { if (t.web.canGoForward()) t.web.goForward() })
+            items.add(MItem(if (loading) "Stop loading" else "Refresh", null, hasPage, icon = if (loading) R.drawable.ic_close else R.drawable.ic_reload, brief = if (loading) "Stop" else "Refresh") { reloadOrStop() })
+            items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab, brief = "New tab") { newTab() })
+        }
         if (!priv) {
             items.add(MItem("# Browse") { })
             items.add(MItem("Bookmarks", icon = R.drawable.ic_menu_star, brief = "Bookmarks") { showPlaces(false) })
@@ -5166,9 +5513,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }, icon = R.drawable.ic_menu_theme) { })
         items.add(MItem("Text size", side = prefs.getInt("textzoom", 100).toString() + "%", icon = R.drawable.ic_menu_text, fly = { row -> showTextSizes(row) }) {})
         items.add(MItem("# Tabs") { })
-        if (!isTablet() && tabs.size > 1) items.add(MItem("Search tabs", icon = R.drawable.ic_menu_find) { showTabSearch() })
         items.add(MItem("Close this tab", icon = R.drawable.ic_menu_close) { closeTab(t) })
-        items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { if (tabs.size < 2) closeAll() else askCloseAll() })
+        if (!oneBar()) items.add(MItem("Close all tabs", icon = R.drawable.ic_menu_closeall) { if (tabs.size < 2) closeAll() else askCloseAll() })   // with one bar it is on the cards and behind a hold on their button
         if (priv) items.add(MItem("Exit private mode", icon = R.drawable.ic_menu_private) { leavePrivate(false); act.toast("Private tabs closed and cleared") })
         showThemedMenu(moreBtn, true, items)
     }
@@ -6473,10 +6819,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     /** Everything about the ad blocker in one window that opens over the Shield panel, with a tab for each part: statistics, filter lists, custom rules, query log and the check tool. */
     /** From under the row of tabs to the bottom of the screen. */
     private fun underTabs(): Int {
-        if (!topRow.isShown || topRow.height == 0) return (resources.displayMetrics.heightPixels * 0.9f).toInt()
-        val at = IntArray(2); topRow.getLocationOnScreen(at)
+        val over = if (oneBar()) bar else topRow
+        if (!over.isShown || over.height == 0) return (resources.displayMetrics.heightPixels * 0.9f).toInt()
+        val at = IntArray(2); over.getLocationOnScreen(at)
         val all = act.window.decorView; val base = IntArray(2); all.getLocationOnScreen(base)
-        return base[1] + all.height - (at[1] + topRow.height) - dp(4)
+        return base[1] + all.height - (at[1] + over.height) - dp(4)
     }
     /** Height for the Shield panel and Filters window: under the tabs on phones, otherwise most of the screen. */
     private fun filtersHeight(): Int {
