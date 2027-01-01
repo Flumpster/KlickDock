@@ -409,6 +409,9 @@ function ntOpen(n, typed){
     let r = s.getRangeAt(0).getBoundingClientRect(); if (!r.height) { const d = lineOf(s.anchorNode); if (!d) return; r = d.getBoundingClientRect(); }
     const b = sc.getBoundingClientRect(); if (r.bottom > b.bottom - 14) sc.scrollTop += r.bottom - b.bottom + 28; else if (r.top < b.top + 6) sc.scrollTop -= b.top - r.top + 20;
   }
+  // KlickDock on Android makes the page shorter for the keyboard. Where the keyboard only lies over the page, the window ends above it instead
+  const vv = window.visualViewport, above = () => { if (!vv || done) return; const gap = vv.scale > 1.05 ? 0 : Math.round(innerHeight - vv.height - vv.offsetTop); m.el.style.bottom = gap > 90 ? gap + "px" : ""; see(); };
+  if (vv) { vv.addEventListener("resize", above); vv.addEventListener("scroll", above); above(); }
   const grown = window.ResizeObserver ? new ResizeObserver(() => { fitTitle(); see(); }) : null; if (grown) grown.observe(sc);
 
   // ---- the buttons ----
@@ -524,7 +527,7 @@ function ntOpen(n, typed){
     const y = sc.scrollTop; save();
     // one that was emptied isn't worth keeping, though it can be brought back
     if (!done && here() && ntEmpty(n)) db.notes = db.notes.filter(x => x !== n);
-    done = true; ntOn = ntOn === me ? null : ntOn; document.removeEventListener("selectionchange", selCh); if (grown) grown.disconnect();
+    done = true; ntOn = ntOn === me ? null : ntOn; document.removeEventListener("selectionchange", selCh); if (grown) grown.disconnect(); if (vv) { vv.removeEventListener("resize", above); vv.removeEventListener("scroll", above); }
     try { if (m.el.contains(document.activeElement)) document.activeElement.blur(); } catch (e) {}
     shut(v);
     document.querySelectorAll("#layer .sf-gone .nte-s").forEach(g => { g.scrollTop = y; });
