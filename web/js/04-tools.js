@@ -201,7 +201,7 @@ function mergeImport(data, replace, withPriv){
   // the file's folder ids are cleaned the same way as the links' so they still match
   data.folders = data.folders.map(f => { const id = safeId(f.id); return { ...f, id, parent: up.get(id) || null }; });
   const priv = withPriv ? fixData({ folders: [{ id: PRIV, name: "Private" }], links: (data.priv || []).map(l => l && { ...l, folder: PRIV, xf: [] }) }).links : [];
-  const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash || [] });
+  const before = libSnap();
   const order = db.folders.map(f => f.id), linkOrder = db.links.map(l => l.id), byHand = !!db.settings.folderMine;
   const hidden = new Set(privOpen ? [] : loadPriv().map(l => l.id));
   const find = linkFinder(own), was = db.links.filter(l => !isPrivLink(l)), libToo = !data.noLib;

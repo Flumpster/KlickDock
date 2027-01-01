@@ -171,7 +171,7 @@ function boot(){
   if (db.links.length && !window.__DEMO && (window.__quick || !splashWanted())) softStart();
   render();
   setTimeout(warmPictures, 600); setTimeout(badAgain, 6000);
-  syncStart();
+  syncStart(); picTidySoon(20000);
   getAppVersion().then(v => { appVersion = v; setTimeout(atStart, 1000); });
   setTimeout(() => { window.__shared(); checkClipboard(); }, 400);
   nat("pageReady");

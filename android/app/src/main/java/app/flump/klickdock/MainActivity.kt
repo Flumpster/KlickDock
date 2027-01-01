@@ -1322,6 +1322,57 @@ class MainActivity : Activity() {
             mirrorWriter.submit(java.util.concurrent.Callable { java.io.File(filesDir, "library/lib.kept.json").let { if (it.exists()) it.readText(Charsets.UTF_8) else "" } }).get()
         } catch (e: Exception) { "" }
 
+        // ---- own pictures and icons, one file each ----
+        // The library only holds their names. Every step goes through the same single worker as the library, so a tidy-up can't
+        // overtake a picture that was saved after it was asked for.
+        private val picOk = Regex("^[a-z0-9]{6,60}$")
+        private fun picDir() = java.io.File(filesDir, "library/pics")
+
+        /** Writes one picture, and only says true once it is safely in place. */
+        @JavascriptInterface
+        fun picSave(name: String, text: String): Boolean {
+            if (!picOk.matches(name) || text.isEmpty()) return false
+            return try {
+                mirrorWriter.submit(java.util.concurrent.Callable {
+                    val dir = picDir(); dir.mkdirs()
+                    val tmp = java.io.File(dir, "$name.tmp")
+                    tmp.outputStream().use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+                    val ok = tmp.renameTo(java.io.File(dir, name))
+                    if (!ok) tmp.delete()
+                    ok
+                }).get()
+            } catch (e: Exception) { false }
+        }
+
+        /** The pictures with these names (one on each line), each as its name, a tab and the text. Missing ones are left out. "!" when one is there but can't be read. */
+        @JavascriptInterface
+        fun picLoad(names: String): String = try {
+            mirrorWriter.submit(java.util.concurrent.Callable {
+                val dir = picDir(); val out = StringBuilder()
+                for (n in names.split("\n")) {
+                    if (!picOk.matches(n)) continue
+                    val f = java.io.File(dir, n)
+                    if (f.exists()) out.append(n).append('\t').append(f.readText(Charsets.UTF_8)).append('\n')
+                }
+                out.toString()
+            }).get()
+        } catch (e: Throwable) { "!" }
+
+        /** Deletes the pictures that aren't in this list and that no copy of the library still uses. A "*" in it keeps all of the Private folder's. */
+        @JavascriptInterface
+        fun picTidy(keep: String) {
+            mirrorWriter.execute {
+                try {
+                    val names = keep.split("\n").toHashSet(); val used = Regex("kp:([a-z0-9]+)")
+                    for (n in arrayOf("lib.json", "lib.prev.json", "lib.kept.json")) {
+                        val f = java.io.File(filesDir, "library/$n")
+                        if (f.exists()) used.findAll(f.readText(Charsets.UTF_8)).forEach { names.add(it.groupValues[1]) }
+                    }
+                    picDir().listFiles()?.forEach { if (it.name !in names && !(it.name.startsWith("p") && "*" in names)) it.delete() }
+                } catch (e: Exception) { }
+            }
+        }
+
         /** A second copy of the private folder, already locked by the page with this phone's key. An empty string removes it. */
         @JavascriptInterface
         fun privMirror(sealed: String) {

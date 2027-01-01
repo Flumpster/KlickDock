@@ -214,6 +214,7 @@ function endSearch(){
   render();
   tallFrom = null;
   if (!same || !f.top) return;
+  drawRest();
   $("content").scrollTo({ top: f.top, behavior: "instant" });
   // and again for a few frames, as the cards on screen get their real height
   const again = n => { backToSpot(f.spot); if (n) requestAnimationFrame(() => { if (!query) again(n - 1); }); };
@@ -230,13 +231,14 @@ function layoutKey(){ return view.t === "vault" ? "vault:" + (query ? "search" :
 // "vault" alone is the one choice all password lists used to share, still the start for any not yet picked
 function layoutMode(){ const k = layoutKey(), v = db.settings.views || {}; return v[k] || (k.startsWith("vault:") && v.vault) || (k === "recent" ? "list" : db.settings.view); }
 function setLayout(mode){ if (mode !== layoutMode()) kzForget(layoutKey()); db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
+let atTop = false;   // the list about to be drawn starts at its top, wherever the one before it was
 function setView(t, id){
-  const came = view.t;
+  const came = view.t, moved = t !== came || (id || "") !== view.id || !!query;
   query = ""; searchHere = searchFrom = null;
   view = { t, id: id || "" };
   shown = 120; clearSel(); reordering = false; VAULT.forPriv = false;
   closeDrawer();
-  render();
+  atTop = moved; render(); atTop = false;   // the same section tapped again glides up instead
   $("content").scrollTop = 0;
   if (t === "vault" && came !== "vault") askPhoneLock();
 }
@@ -249,16 +251,24 @@ function toggleShut(id, open){
   db.settings.shut = s; persist();
 }
 function sideItem(t, id, icon, name, count, extra){
-  const on = (!query || hereOnly()) && view.t === t && (t !== "folder" && t !== "tag" || view.id === id);
-  return '<button class="side-item' + (on ? " on" : "") + (extra || "") + '" data-view="' + t + '" data-id="' + esc(id || "") + '">' + icon + '<span class="nm">' + esc(name) + '</span>' + (count != null ? '<span class="ct">' + count + '</span>' : "") + '</button>';
+  return '<button class="side-item' + (extra || "") + '" data-view="' + t + '" data-id="' + esc(id || "") + '">' + icon + '<span class="nm">' + esc(name) + '</span>' + (count != null ? '<span class="ct">' + count + '</span>' : "") + '</button>';
 }
 // While a card or folder is being carried the lists are not redrawn. A redraw under the finger (details arriving after a restore, say)
 // left two copies of what was carried, and dropping it saved one copy over something else. The redraw happens after the drop instead.
 let dragEnd = null, dragMissed = false;
 const held = () => dragEnd ? (dragMissed = true) : false;
-function dragOver(){ dragEnd = null; setTimeout(() => { if (dragMissed && !dragEnd) { dragMissed = false; render(); } }, 500); }
+function dragOver(){ dragEnd = null; lastSide = ""; setTimeout(() => { if (dragMissed && !dragEnd) { dragMissed = false; render(); } }, 500); }
 const searchKey = () => query ? "on" + hereOnly() : "";
 let drawnSearch = "";
+// What the side menu was last made from, without the mark on the section being looked at. The same again means it is left alone and only the mark moves.
+let lastSide = "";
+function sideMark(){
+  const here = !query || hereOnly(), id = view.t === "tag" ? view.id.toLowerCase() : view.id;
+  $("side").querySelectorAll("[data-view]").forEach(el => {
+    const t = el.dataset.view, i = el.dataset.id;
+    el.classList.toggle("on", here && view.t === t && (t === "folder" ? i === id : t === "tag" ? i.toLowerCase() === id : true));
+  });
+}
 // the reading list in the top bar of wide screens, with how many are unread
 function laterTop(n){
   const b = $("laterBtn"), t = n > 99 ? "99+" : n;
@@ -313,13 +323,17 @@ function renderSide(){
     h += '<div class="side-h"><span>Tags</span><span class="side-btns"><button class="addbtn" data-act="editTags" aria-label="Edit tags">' + IC.edit + '<span>Edit</span></button></span></div><div class="tagcloud">';
     // the one being looked at is always among them
     const mine = t => (!query || hereOnly()) && view.t === "tag" && view.id.toLowerCase() === t.name.toLowerCase();
-    tags.filter((t, i) => i < SIDE_TAGS || mine(t)).forEach(t => { h += '<button class="tagpill' + (mine(t) ? " on" : "") + '" data-view="tag" data-id="' + esc(t.name) + '"><span>' + esc(t.name) + '</span> <i>' + t.n + '</i></button>'; });
+    tags.filter((t, i) => i < SIDE_TAGS || mine(t)).forEach(t => { h += '<button class="tagpill" data-view="tag" data-id="' + esc(t.name) + '"><span>' + esc(t.name) + '</span> <i>' + t.n + '</i></button>'; });
     if (tags.length > SIDE_TAGS) h += '<button class="tagpill fdx-all" data-act="editTags">All ' + tags.length + '</button>';
     h += '</div>';
   }
-  const sideTop = $("side").scrollTop;
-  $("side").innerHTML = h;
-  $("side").scrollTop = sideTop;
+  if (h !== lastSide) {
+    const sideTop = $("side").scrollTop;
+    $("side").innerHTML = h;
+    $("side").scrollTop = sideTop;
+    lastSide = h;
+  }
+  sideMark();
   document.body.classList.toggle("freordering", folderReordering);
 }
 
@@ -596,7 +610,7 @@ async function trashBack(ids, many){
     db.trash = db.trash.filter(x => !out.has(x));
   };
   // worked out first, as the message says where they went
-  const before = JSON.stringify({ links: db.links, folders: db.folders, trash: db.trash });
+  const before = libSnap();
   doIt();
   const undo = undoer(before);
   persist(); render();
@@ -705,12 +719,13 @@ function backToSpot(spot){
 function renderMain(){
   if (held()) return;
   kzApply();   // each section has its own pinched size
-  if (view.t === "vault") { renderVaultMain(); return; }
+  if (view.t === "vault") { restDrop(); drawnAs = ""; renderVaultMain(); return; }
   lit = searchTerms(query).map(x => x.t); whyPaths = lit.length ? folderPaths() : null;
   if (trashOn()) { renderTrash(); return; }
   const list = visibleLinks();
   const total = db.links.filter(l => !isPrivLink(l)).length;
-  const mode = layoutMode();
+  const mode = layoutMode(), drawing = layoutKey() + (view.t === "later" ? view.id : "") + "|" + query + "|" + mode;
+  let rest2 = null; restDrop();
   // a folder deleted on another device takes its page with it
   if (view.t === "folder" && view.id !== PRIV && !folderById(view.id)) { view = { t: "all", id: "" }; render(); return; }
   const own = !query && (view.t === "tag" || view.t === "folder" && view.id !== PRIV), up = own && view.t === "folder" ? folderById(folderById(view.id).parent) : null;
@@ -741,12 +756,15 @@ function renderMain(){
       // no heading over nothing, though while reordering it stays as somewhere to drop a card to unpin it
       (reordering || list.some(l => !l.pin) ? '<div class="sec-t">' + IC.layers + (view.t === "all" ? "Everything" : "Everything else") + '</div>' : "");
     const rest = (pinned.length || (reordering && canPin)) ? list.filter(l => !l.pin) : list;
-    const part = rest.slice(0, shown);
+    const all = rest.slice(0, shown), first = restFirst(mode);
+    // A list just opened, at its top, gets its first screen now and the rest as soon as that has been painted. One drawn again is drawn whole, so nothing moves.
+    const part = all.length > first + 12 && !reordering && !tallFrom && (atTop || !$("content").scrollTop) && drawing !== drawnAs ? all.slice(0, first) : all;
+    if (part !== all) rest2 = { all, mode, more: rest.length - shown, drawing };
     h += '<div id="items" class="' + (mode === "list" ? "rows" : mode === "grid" ? "grid-tiles" : "cards") + '">' + part.map(mode === "list" ? rowHtml : mode === "grid" ? tileHtml : cardHtml).join("") + '</div>';
-    if (rest.length > shown) h += '<button class="btn more-btn" data-act="showMore">Show ' + Math.min(120, rest.length - shown) + ' more</button>';
+    if (rest.length > shown && part === all) h += '<button class="btn more-btn" data-act="showMore">Show ' + Math.min(120, rest.length - shown) + ' more</button>';
   }
-  const top = $("content").scrollTop;
-  const drawing = layoutKey() + (view.t === "later" ? view.id : "") + "|" + query + "|" + mode, spot = drawing === drawnAs && top > 0 ? screenSpot() : [];
+  const top = atTop ? 0 : $("content").scrollTop;
+  const spot = drawing === drawnAs && top > 0 ? screenSpot() : [];
   drawnAs = drawing;
   // a redraw of the same list keeps the heights already seen, so what is off screen doesn't fall back to a guess and move your place
   const tall = new Map();
@@ -772,6 +790,34 @@ function renderMain(){
   document.body.classList.toggle("reordering", reordering);
   if (reordering) document.querySelectorAll("#items > [data-id], #pinStrip > [data-id]").forEach(el => el.insertAdjacentHTML("afterbegin", '<span class="grip" aria-label="Drag to move">' + GRIP + '</span>'));
   renderClip();
+  if (rest2) restSoon(rest2); else watchMore();
+}
+// ---- the rest of a list whose first screen has just been drawn ----
+// how many links fill the screen, learned for each layout and width, as pinched launcher icons can be tiny
+const restN = new Map();
+const restKey = mode => mode + innerWidth + "x" + innerHeight + "|" + JSON.stringify(kzSize[layoutKey()] || "");
+const restFirst = mode => restN.get(restKey(mode)) || 24;
+let restWait = null, restT = 0;
+function restDrop(){ restWait = null; clearTimeout(restT); }
+function restAdd(list, mode, from){
+  $("items").insertAdjacentHTML("beforeend", list.map((l, i) => (mode === "list" ? rowHtml : mode === "grid" ? tileHtml : cardHtml)(l, i + from)).join(""));
+}
+function restSoon(w){
+  restWait = w;
+  const c = $("content").getBoundingClientRect(), el = $("items").firstElementChild, a = el.getBoundingClientRect(), box = $("items").getBoundingClientRect();
+  const fit = Math.max(1, Math.round(box.width / Math.max(1, a.width))) * (Math.ceil((c.bottom - Math.max(c.top, Math.min(a.top, c.bottom))) / Math.max(1, a.height)) + 1);
+  const had = $("items").children.length;
+  if (fit > had) { restN.set(restKey(w.mode), fit); restAdd(w.all.slice(had, fit), w.mode, had); }
+  requestAnimationFrame(() => { if (restWait === w) restT = setTimeout(() => { if (restWait === w) drawRest(); }, 40); });   // the first screen is out before the page gets busy again
+}
+function drawRest(){
+  const w = restWait; if (!w) return;
+  restDrop();
+  const items = $("items"); if (!items || drawnAs !== w.drawing) return;
+  const had = items.children.length;
+  // the same links as were counted when it was drawn, without any that have gone since
+  restAdd(w.all.slice(had), w.mode, had);
+  if (w.more > 0) items.insertAdjacentHTML("afterend", '<button class="btn more-btn" data-act="showMore">Show ' + Math.min(120, w.more) + ' more</button>');
   watchMore();
 }
 // The next batch is added to the end as you near it, leaving what is already on screen alone.
@@ -1305,7 +1351,7 @@ function initFolderReorder(){
       if (!f || !into && !moved) { renderSide(); return; }
       const from = f.parent || null, away = to !== from;
       if (away && folderTwin(f.name, to, f.id)) { toast(folderClash(f.name, to)); renderSide(); return; }
-      const before = JSON.stringify({ links: db.links, folders: db.folders }), mine = db.settings.folderMine;
+      const before = libSnap(), mine = db.settings.folderMine;
       ownFolderOrder();
       f.parent = to;
       if (into) toggleShut(to, true);

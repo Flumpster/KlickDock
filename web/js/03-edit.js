@@ -666,7 +666,7 @@ function privStuck(){
   const m = modal({ title: "Private folder can’t be read", icon: IC.lock, body: '<p class="muted" style="margin:6px 0 8px">Your private links are still here, but this device can’t unlock them. It happens when KlickDock was reinstalled or moved from another device. Nothing has been changed.</p><p class="muted" style="margin:6px 0 8px">Restore an encrypted backup to bring them back, or start with an empty folder.' + (sync ? " Drive sync then puts back the links it has." : "") + '</p>',
     actions: [{ label: "Start empty", fn: async () => {
       if (!(await confirmBox("Delete the unreadable links?", "The private links on this device are gone for good after this." + (sync ? " Drive sync puts back the ones it has." : ""), "Delete", true))) return false;
-      privBad = false; lsSet(PKEY, ""); privCopy(""); if (window.syForgetPriv) syForgetPriv();
+      privBad = false; privClear(); if (window.syForgetPriv) syForgetPriv();
       m.close(); unlockPriv(); setView("folder", PRIV);
     } }, { label: "Restore", fn: () => { m.close(); backupDialog(); } },
     { label: "Try again", cls: "pri", fn: () => { loadPriv(); if (privBad) { toast("It still can’t be read"); return false; } m.close(); unlockPriv(); setView("folder", PRIV); } }] });
@@ -703,7 +703,7 @@ function lockPriv(){
   privOpen = false; guardRecents();
   if (inPriv()) { view = { t: "all", id: "" }; reordering = false; searchHere = searchFrom = null; }
   if (inside) { clearSel(); query = ""; }   // a search or ticks in the library have nothing to do with it and stay
-  render(); pushHues();
+  render(); pushHues(); picForget();
 }
 // the Lock buttons: the next way in asks again
 function lockNow(){ lockPriv(); nat("privForget"); closeDrawer(); }

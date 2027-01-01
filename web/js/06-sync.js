@@ -1,7 +1,7 @@
 "use strict";
 // ---- Google Drive sync ----
-// One file in the app's own hidden Drive folder, locked with the sync password before it leaves the device (the same format as an encrypted
-// backup, so Import can open it too). Each sync compares this device and the cloud copy with what they looked like last time (only short
+// One file in the app's own hidden Drive folder, locked with the sync password before it leaves the device. Own pictures and icons are files
+// of their own beside it, sent once each and locked with a key that is only inside the main file. Each sync compares this device and the cloud copy with what they looked like last time (only short
 // fingerprints of that are kept), so a change or a delete on one device reaches the other without one side overwriting the other.
 const SKEY = "kdsync", SFILE = "klickdock-sync.json", SMARK = "same-install";
 // settings that belong to one device only
@@ -10,6 +10,7 @@ const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "vaultPhoneOff", "f
 const syOwnLook = k => ["view", "views", "sort", "sorts", "recentSort", "themeDark", "themeLight"].includes(k) || /^t[A-Z]/.test(k);
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }
 function sySave(s){ lsKeep(SKEY, JSON.stringify(s)); syTopSoon(); }
+const SPIC = "klickdock-pic";
 const syOn = () => !!syState().on;
 
 // the same data always gives the same text, whatever order the keys were added in
@@ -26,7 +27,7 @@ function syHash(v){
   return (b >>> 0).toString(36) + (a >>> 0).toString(36);
 }
 // opening or checking a link isn't an edit
-const syLinkSig = l => syHash(Object.assign({}, l, { n: 0, opened: 0, st: null }));
+const syLinkSig = l => syHash(Object.assign({}, picSlim(l), { n: 0, opened: 0, st: null }));
 // only what a person can edit. A picture, icon or drawn cover the app put in by itself isn't an edit either
 const syOwnSig = l => syHash(SY_EDIT.map(k => syEd(l, k)));
 const syMap = (list, sig) => { const o = {}; list.forEach(x => { o[x.id] = sig(x); }); return o; };
@@ -36,7 +37,8 @@ const syMap = (list, sig) => { const o = {}; list.forEach(x => { o[x.id] = sig(x
 // pictures and titles the app fetches by itself, opens and link checks don't.
 const SY_EDIT = ["url", "title", "tags", "note", "folder", "xf", "pin", "later", "read", "noimg", "ico", "pic", "hue", "openIn", "name", "parent"];
 // Opening a link marks it read, so read isn't an edit. It counts as unread here rather than being left out, or every fingerprint kept from before would be wrong.
-const syEd = (x, k) => k === "read" ? x[k] === undefined ? undefined : false : x[k];
+// a picture counts by its name, which changes with what is in it
+const syEd = (x, k) => k === "read" ? x[k] === undefined ? undefined : false : k === "pic" || k === "ico" ? picRef(x[k]) : x[k];
 let sySeen = new Map();
 const syShort = v => typeof v === "string" && v.startsWith("data:") ? v.length + v.slice(-80) : v;
 function syStamp(){
@@ -270,10 +272,88 @@ const DRIVE = {
     if (!done || !done.id) throw syErr("busy");
     return done;
   },
+  // a small file in one go, as bytes
+  async add(name, bytes){
+    const b = "kd" + uid(), body = new Blob(["--" + b + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + JSON.stringify({ name, parents: ["appDataFolder"] }) + "\r\n--" + b + "\r\nContent-Type: application/octet-stream\r\n\r\n", bytes, "\r\n--" + b + "--"]);
+    const r = await this.call("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", { method: "POST", headers: { "Content-Type": "multipart/related; boundary=" + b }, body }, r => r.json(), 120000);
+    if (!r || !r.id) throw syErr("busy");
+    return r.id;
+  },
+  // null when there is no such file
+  async bytes(id){ const b = await this.call("https://www.googleapis.com/drive/v3/files/" + id + "?alt=media", null, r => r.arrayBuffer(), 120000); return b && new Uint8Array(b); },
+  async pics(){
+    const out = []; let page = "";
+    do {
+      const r = await this.call("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&pageSize=1000&fields=nextPageToken,files(id)&q=" + encodeURIComponent("name contains '" + SPIC + "'") + (page ? "&pageToken=" + encodeURIComponent(page) : ""), null, r => r.json());
+      ((r && r.files) || []).forEach(f => out.push(f.id)); page = (r && r.nextPageToken) || "";
+    } while (page);
+    return out;
+  },
   async remove(id){ await this.call("https://www.googleapis.com/drive/v3/files/" + id, { method: "DELETE" }); },
   // which Google account it is, so two devices on different ones can be spotted
   async who(){ const j = await this.call("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)", null, r => r.json()); return (j && j.user && j.user.emailAddress) || ""; }
 };
+
+// ---- the pictures on Drive ----
+// The main file holds pk (the key they are locked with), pics (name to Drive file) and drop: ones no link uses now, as [file, since when].
+// Those are deleted after a week, as another device may still be working from a main file that has them.
+const SY_DROP = 7 * 86400000;
+const syKey = pk => crypto.subtle.importKey("raw", unb64(pk), "AES-GCM", false, ["encrypt", "decrypt"]);
+// a few at a time, and the first one that fails stops the rest
+async function syEach(list, fn){ let i = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (i < list.length) { try { await fn(list[i++]); } catch (e) { i = list.length; throw e; } } })); }
+const syTwig = d => (Array.isArray(d.links) ? d.links : []).concat(Array.isArray(d.priv) ? d.priv : []).filter(l => l && typeof l === "object");
+// Pictures that came down stay here until their sync has finished, so one cut off halfway doesn't fetch them again
+const syGot = new Map();
+// Puts the pictures into the links of a cloud copy. Only ones this device doesn't have are fetched. Answers with the links
+// whose picture is gone from Drive: they go back up still naming it, so a device that has it sends it again instead of losing it too.
+async function syPicsIn(theirs){
+  const links = syTwig(theirs), names = picNames(links), all = new Map();
+  const lost = new Map();
+  if (!names.length) return lost;
+  if (!privOpen && picNames(theirs.priv || []).length) loadPriv();   // so that its pictures are known
+  names.forEach(n => { const d = picBy.get(n) || syGot.get(n); if (d) all.set(n, d); });
+  const want = names.filter(n => !all.has(n)), at = theirs.pics || {};
+  if (want.length) {
+    const key = await syKey(theirs.pk);
+    await syEach(want, async n => {
+      const b = at[n] ? await DRIVE.bytes(at[n]) : null;
+      let d = ""; try { if (b) d = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.subarray(0, 12) }, key, b.subarray(12))); } catch (e) {}
+      if (isPic(d) && picHash(d) === n) { all.set(n, d); syGot.set(n, d); } else delete at[n];
+    });
+  }
+  links.forEach(l => ["pic", "ico"].forEach(k => { if (picNames([{ [k]: l[k] }]).some(n => !all.has(n))) lost.set(l.id, Object.assign(lost.get(l.id) || {}, { [k]: l[k] })); }));
+  picFill(links, all);
+  return lost;
+}
+// Sends the pictures Drive doesn't have and fills in up.pk, up.pics and up.drop. Answers with the files to delete once the main file is there.
+// What was sent is noted at once, so a sync that is cut off doesn't send it again.
+async function syPicsOut(up, theirs, full){
+  let st = syState();
+  const had = (theirs && theirs.pics) || {}, drop = Object.assign({}, theirs && theirs.drop), old = [];
+  const mine = syPassOpen(st.upk);
+  up.pk = (theirs && theirs.pk) || mine || b64(crypto.getRandomValues(new Uint8Array(32)));
+  if (mine !== up.pk) { old.push(...Object.values(st.ups || {})); st.upk = syPassSeal(up.pk); st.ups = {}; sySave(st); }
+  up.pics = {}; const send = [];
+  full.forEach((d, n) => {
+    const id = had[n] || (drop[n] && drop[n][0]) || (st.ups || {})[n];
+    delete drop[n];
+    if (id) up.pics[n] = id; else send.push([n, d]);
+  });
+  if (send.length) {
+    const key = await syKey(up.pk);
+    await syEach(send, async ([n, d]) => {
+      const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(d));
+      const id = await DRIVE.add(SPIC, new Blob([iv, ct]));
+      up.pics[n] = id;
+      st = syState(); if (!st.on) throw syErr("busy");
+      st.ups = Object.assign({}, st.ups, { [n]: id }); sySave(st);
+    });
+  }
+  Object.keys(had).forEach(n => { if (!up.pics[n]) drop[n] = [had[n], now()]; });
+  Object.keys(drop).forEach(n => { if (now() - drop[n][1] > SY_DROP) { old.push(drop[n][0]); delete drop[n]; } });
+  if (Object.keys(drop).length) up.drop = drop;
+  return old;
+}
 
 // ---- one sync ----
 function syPassSeal(p){ const s = nat("privSeal", p); return typeof s === "string" && s ? s : p; }
@@ -303,7 +383,7 @@ function syApply(out, mine){
   const stays = new Set(out.links.map(l => l.id)), privStays = new Set((out.priv || []).map(l => l.id));
   trashLinks(mine.links.filter(l => !stays.has(l.id) && !privStays.has(l.id) && !(out.same && out.same.has(l.id))));
   let priv = db.links.filter(isPrivLink), saved = true;
-  if (out.priv && mine.priv && syStable(out.priv) !== syStable(mine.priv)) {
+  if (out.priv && mine.priv && syStable(out.priv.map(picSlim)) !== syStable(mine.priv.map(picSlim))) {
     if (privOpen) priv = out.priv.map(own);
     else saved = privWrite(out.priv);
   }
@@ -377,14 +457,20 @@ async function syRun(manual, again){
     const env = await vaultBackupEnv();
     if (sySent(syLocal(), syVaultSig(env)) === st.sent) { syWaits = false; st = syState(); if (!st.on) return; st.last = now(); st.err = st.need = ""; sySave(st); return; }
   }
-  let theirs = null;
+  let theirs = null, lost = new Map();
   if (file && !st.redo) {
     syStep(2);
     theirs = await syOpen(await DRIVE.get(file.id), pass);
+    // A picture that isn't there any more was most likely tidied away with a newer main file, so that one is read instead
+    lost = await syPicsIn(theirs);
+    if (lost.size && again < 3) { const late = await DRIVE.find(file.id); if (late && String(late.version) !== String(file.version)) return syRun(manual, again + 1); }
   }
   st = syState(); if (!st.on) return;
   // a copy that isn't the one this device last synced with says nothing about what was deleted since
-  if (st.redo || (st.fid && file && file.id !== st.fid)) { st.base = null; st.sent = ""; }
+  if (st.redo || (st.fid && file && file.id !== st.fid)) { st.base = null; st.sent = ""; st.rev = ""; }
+  // Two devices saving in the same second: the later one replaces a copy it never saw. Then what was noted after that save isn't true,
+  // and the edits in it would look undone by the other device. What was noted before it is used instead, so they go out again.
+  if (theirs && st.rev && theirs.rev !== st.rev && !(theirs.seen || []).includes(st.rev)) { st.base = st.was || null; st.sent = ""; }
   syStep(3);
   const vault = await syVault(theirs && theirs.vault, st);
   if (!syState().on) return;
@@ -448,13 +534,19 @@ async function syRun(manual, again){
   }
   // how many passwords there are, for the sync window, as a locked set can't be counted
   const vn = vault.held ? st.vn : !vault.env ? 0 : theirs && vault.env === theirs.vault ? theirs.vn : VAULT.open && VAULT.data ? VAULT.data.items.length : st.vn;
-  const up = { app: "KlickDock", v: 2, saved: now(), vn, folders: out.folders, links: out.links, priv: out.priv || [], vault: vault.env || undefined, settings: out.settings, shield: out.shield || undefined };
+  const up = { app: "KlickDock", v: 2, saved: now(), vn, folders: out.folders, links: out.links.map(l => Object.assign({}, l)), priv: (out.priv || []).map(l => Object.assign({}, l)), vault: vault.env || undefined, settings: out.settings, shield: out.shield || undefined };
   const upSig = sySent({ folders: up.folders, links: up.links, priv: up.priv, settings: up.settings, shield: out.shield }, syVaultSig(vault.env));
   const theirSig = theirs && sySent({ folders: theirs.folders || [], links: theirs.links || [], priv: theirs.priv || [], settings: theirs.settings, shield: theirs.shield || null }, syVaultSig(theirs.vault));
   const did = theirs ? { in: came, out: syCount(theirs.links || [], out.links) } : { in: [0, 0, 0], out: [out.links.length, 0, 0] };
   let ver = file && String(file.version), fid = file && file.id;
-  if (upSig !== theirSig || st.npass) {
+  const full = new Map(); syTwig(up).forEach(l => [l.pic, l.ico].forEach(v => { if (isPic(v)) full.set(picName(v), v); }));
+  const unsent = theirs && (!theirs.pk || [...full.keys()].some(n => !(theirs.pics || {})[n]));
+  if (upSig !== theirSig || st.npass || unsent) {
     syStep(4);
+    const slim = l => { const o = picSlim(l), w = !l.noimg && lost.get(l.id); return w ? Object.assign({}, o, { pic: o.pic || w.pic || "", ico: o.ico || w.ico || "" }) : o; };
+    up.links = up.links.map(slim); up.priv = up.priv.map(slim);
+    up.rev = uid(); up.seen = theirs ? [theirs.rev].concat(theirs.seen || []).filter(Boolean).slice(0, 60) : [];
+    const old = await syPicsOut(up, theirs, full);
     const text = await encryptText(JSON.stringify(up), st.npass ? syPassOpen(st.npass) : pass);
     // the other device may have saved while this one was working
     const latest = await DRIVE.find(fid);
@@ -467,11 +559,19 @@ async function syRun(manual, again){
     if (!syState().on) return;
     const res = await DRIVE.put(latest && latest.id, text);
     ver = String(res.version); fid = res.id;
+    const s3 = syState(); delete s3.ups; if (s3.on) sySave(s3);
+    // only a tidy-up, so nothing about it can fail the sync. Starting over leaves the pictures of the copy that was replaced
+    (async () => {
+      const keep = new Set(Object.values(up.pics).concat(Object.values(up.drop || {}).map(x => x[0]))), gone = st.redo ? (await DRIVE.pics()).filter(id => !keep.has(id)) : old;
+      await syEach(gone, id => DRIVE.remove(id));
+    })().catch(() => {});
   }
+  syGot.clear();
   const end = syState(); if (!end.on) return;
   if (st.npass) { end.pass = st.npass; delete end.npass; }
   if (did.in.concat(did.out).some(Boolean)) end.did = Object.assign(did, { at: now() });
   delete end.redo;
+  if (up.rev) { end.rev = up.rev; end.was = st.base || null; } else { delete end.rev; delete end.was; }
   const vsig = syVaultSig(await vaultBackupEnv());
   // What the next sync compares the Private folder against. There is none when this phone couldn't read it, or every link
   // would look deleted here. When saving it failed, only what really is on this phone counts.
@@ -696,7 +796,7 @@ function syncDialog(btn){
       const st = syState();
       clearTimeout(syTimer); sySave(Object.assign({}, st, { on: false }));
       await syRunning;
-      try { let f, n = 0; while (n++ < 20 && (f = await DRIVE.find())) await DRIVE.remove(f.id); }
+      try { let f, n = 0; while (n++ < 20 && (f = await DRIVE.find())) await DRIVE.remove(f.id); await syEach(await DRIVE.pics(), id => DRIVE.remove(id)); }
       catch (er) { sySave(Object.assign({}, st, { on: true })); syncSoon(30000); toast("Couldn’t delete it. " + er.message.replace(" It will try again by itself.", ""), { ms: 6000 }); return; }
       sySave({}); toast("Cloud copy deleted");
     }

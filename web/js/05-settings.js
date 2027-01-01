@@ -263,7 +263,7 @@ function settingsDialog(start){
         (st.on && !st.need ? "The copy in Google Drive stays, and turning sync on again brings it back." : s.lastBackup ? "Your last backup was " + ago(s.lastBackup) + "." : "You haven’t made a backup yet."), "Reset everything", true))) return;
       if (NATIVE && nat("factoryReset") === true) return;   // Android wipes all the app's data and closes it
       // no app around (a web page), so reset what the page holds
-      if (pn) { lockPriv(); lsSet(PKEY, ""); privCopy(""); }
+      if (pn) { lockPriv(); privClear(); }
       vaultDelete();
       keptWrite("");
       lsSet(SKEY, "");
