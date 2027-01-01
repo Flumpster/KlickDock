@@ -879,6 +879,14 @@ textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
 .head.two .btn.reorderbtn, .head.two .btn.openall, .head.two .sortsel { margin-top: 10px; }
 .head.two .btn.openall[data-act="select"] svg { width: 20px; height: 20px; }
 @media (max-width: 560px) { #content .head.two h1 { font-size: 18px; } #content .head.two .sub { font-size: 13px; } }
+/* a long title on a wider screen: the buttons make room for it, so the row stays one line (fitHead) */
+.head.hdt-gap { column-gap: 8px; }
+.head.hdt-gap .grow { display: none; }
+.head.hdt-gap > div:first-child { flex: 1 1 auto; }
+.head.hdt-open .btn.openall[data-act="openAll"], .head.hdt-sel .btn.openall[data-act="select"] { font-size: 0 !important; gap: 0; width: 40px; padding: 0; justify-content: center; }
+.head.hdt-open .btn.openall[data-act="openAll"] svg, .head.hdt-sel .btn.openall[data-act="select"] svg { width: 20px; height: 20px; }
+.head.hdt-cut > div:first-child { flex: 1 1 0; min-width: 150px; }
+.head.hdt-cut h1, .head.hdt-cut .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* wider than a phone: title, buttons and layout switch on the first line, the sort box on its own line below */
 @media (min-width: 561px) {
   .head.two::after { display: none; }

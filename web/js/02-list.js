@@ -1924,12 +1924,17 @@ document.addEventListener("click", e => {
 document.addEventListener("scroll", () => { const p = document.querySelector(".tagpop"); if (p) { p.remove(); tagPopCard = null; } }, true);
 let fitQueued = false;
 const fitObs = new MutationObserver(queueFit);
-// when the header can't hold everything on one line, the sort box goes on a line of its own and the rest stays together. If the title is then squeezed, Select and Open all show as icons.
+// A long title takes room from the buttons step by step before anything moves to a second line: first the spare gaps, then the words on Open all, then the
+// words on Select, and last the end of the title itself. Only when that is still not enough does the sort box go on a line of its own.
 function fitHead(){
   const hd = document.querySelector("#content .head:not(.vhd)"); if (!hd) return;
   const seg = hd.querySelector(".seg"), t = hd.firstElementChild; if (!seg || !t) return;
-  hd.classList.remove("two", "compact", "selabel", "rlabel", "solo", "nosort");
-  if (seg.offsetTop >= t.offsetTop + t.offsetHeight) {
+  const steps = ["hdt-gap", "hdt-open", "hdt-sel", "hdt-cut"];
+  hd.classList.remove("two", "compact", "selabel", "rlabel", "solo", "nosort", ...steps);
+  const over = () => seg.offsetTop >= t.offsetTop + t.offsetHeight;
+  if (innerWidth > 560) for (const s of steps) { if (!over()) break; hd.classList.add(s); }
+  if (over()) {
+    hd.classList.remove(...steps);
     hd.classList.add("two");
     // only Select besides the switch: keep it on the title line
     hd.classList.toggle("nosort", !hd.querySelector(".sortsel"));
