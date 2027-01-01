@@ -56,6 +56,9 @@ html.pre #app { visibility: hidden; }
 /* a window over a web page: nothing else of the library is seen */
 html.ovb-on, html.ovb-on body { background: transparent; }
 html.ovb-on #app, html.ovb-on #app * { visibility: hidden !important; }
+html:is(.ovb-draw, .ovb-low) #layer .modal.modal:not(.km-wrap):not(.iex-wrap) { animation: none; background: transparent; }
+html.ovb-draw #layer .modal.ep-win:not(.ep-out) > .sheet.sheet.sheet { animation: none; transform: none; }
+html.ovb-low #layer .modal.ep-win:not(.ep-out) > .sheet.sheet.sheet { animation: none; transform: translateY(100vh); }
 html.kq-wait #content { opacity: 0; }
 html.kq-in #content { animation: kqIn .2s ease-out; }
 @keyframes kqIn { from { opacity: 0; } }

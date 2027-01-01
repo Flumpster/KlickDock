@@ -953,9 +953,12 @@ let overIs = false, overFn = null, overTm = 0;
 function overOn(){
   if (modals.length) return false;   // something is still open in the library, so that is where it goes
   overIs = true; overFn = null; $("toasts").textContent = "";
-  document.documentElement.classList.add("ovb-on"); return true;
+  document.documentElement.classList.add("ovb-on"); overStep(0); return true;
 }
-function overOff(){ overIs = false; clearTimeout(overTm); document.documentElement.classList.remove("ovb-on"); }
+// The window is made behind the browser: first in its place so all of it is drawn (ovb-draw), then below the screen (ovb-low).
+// With neither it slides up, which is once the library is in front.
+function overStep(n){ const c = document.documentElement.classList; c.toggle("ovb-draw", n === 0); c.toggle("ovb-low", n === 1); }
+function overOff(){ overIs = false; clearTimeout(overTm); overStep(2); document.documentElement.classList.remove("ovb-on"); }
 // Once the last window has slid away the browser is in front again, and shows the message that was left, such as Undo
 function overLook(){
   if (!overIs) return;

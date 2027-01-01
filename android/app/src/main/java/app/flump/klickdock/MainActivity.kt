@@ -288,7 +288,9 @@ class MainActivity : Activity() {
         over = true
         val turn = ++overTurn
         browser.goUnder()
-        // the library takes itself off the screen first. It only comes to the front once that has been drawn, or it would flash
+        // All of it is made ready behind the browser, and only then does the library come to the front.
+        // See-through first: done on the way to the front, the plain colour was still there for one frame, a flash over the whole screen
+        web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         web.evaluateJavascript("(function(){try{return KD.overOn()}catch(e){return false}})()") { r ->
             if (!over || turn != overTurn) return@evaluateJavascript
             if (r != "true") { leaveBrowser(); web.evaluateJavascript(edit, null); return@evaluateJavascript }   // the library has something open of its own
@@ -296,14 +298,26 @@ class MainActivity : Activity() {
             fun rise() {
                 if (up || !over || turn != overTurn) return
                 up = true
-                web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 web.bringToFront()
                 web.requestFocus()
-                web.evaluateJavascript(edit) { ok -> if (ok != "true" && turn == overTurn) endOver() }
+                js("try{KD.overStep(2)}catch(e){}")   // now it slides
             }
-            web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { web.post { rise() } } })
-            web.postDelayed({ rise() }, 400L)
+            web.evaluateJavascript(edit) { ok ->
+                if (!over || turn != overTurn) return@evaluateJavascript
+                if (ok != "true") { endOver(); return@evaluateJavascript }
+                // drawn once in its place, then once below the screen, so the slide has nothing left to draw
+                drawn {
+                    if (up || !over || turn != overTurn) return@drawn
+                    web.evaluateJavascript("try{KD.overStep(1)}catch(e){}") { drawn { rise() } }
+                }
+                web.postDelayed({ rise() }, 600L)   // should it never say that it has drawn
+            }
         }
+    }
+
+    /** Once the library has drawn what it was last told to show. */
+    private fun drawn(then: () -> Unit) {
+        web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { web.postOnAnimation { then() } } })
     }
 
     /** The window has gone: the browser is in front again. */
