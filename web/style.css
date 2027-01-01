@@ -397,7 +397,7 @@ html[data-theme="light"] .ckd-moved.has svg { color: #0b7fa8; }
 /* ---------- phones ---------- */
 @media (max-width: 899px) {
   #menuBtn { display: grid; }
-  #side { position: fixed; z-index: 40; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); background: var(--bg); transform: translateX(-102%); transition: transform .2s ease-out; padding-top: 18px; box-shadow: var(--shadow); }
+  #side { position: fixed; z-index: 40; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); background: var(--bg); transform: translateX(-102%); transition: transform .2s ease-out; will-change: transform; padding-top: 18px; box-shadow: var(--shadow); }
   body.drawer #side { transform: none; }
   .brand span { display: none; }
 }
