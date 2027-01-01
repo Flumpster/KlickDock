@@ -98,6 +98,8 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { super.onScrollChanged(l, t, oldl, oldt); askPictures(); rule.alpha = (t / (16f * d)).coerceIn(0f, 1f); lifted?.let { follow(it) } }
     }
     private val title = TextView(ctx)
+    private var addB: View? = null
+    private var maskB: View? = null
     /** The line under the heading, only there once cards have gone up behind it. */
     private val rule = View(ctx)
     /** What a card without a picture is filled with. */
@@ -110,6 +112,9 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         private set
     /** Grown to the whole page, and only still up until that page has drawn. */
     var landed = false
+        private set
+    /** A new tab is growing out of the button that made it. The cards stay as they were, and the whole lot goes at the end. */
+    var growing = false
         private set
     private var land: (() -> Unit)? = null
     private var pageTop = 0
@@ -165,7 +170,9 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
             b.setOnClickListener { if (!busy) tap() }
         }
         if (look.privOk || look.priv) dock.addView(button(R.drawable.ic_mask, if (look.priv) "Back to your tabs" else "Private tabs", look.priv) { host.mode(!look.priv) }, LinearLayout.LayoutParams(dp(52), dp(44)))
+        maskB = if (dock.childCount > 0) dock.getChildAt(0) else null
         val add = button(R.drawable.ic_plus, "New tab", false) { host.newTab() }
+        addB = add
         add.setColorFilter(look.onAccent)
         add.background = press(round(look.accent, 22f), 22)
         dock.addView(add, LinearLayout.LayoutParams(dp(68), dp(44)).also { it.setMargins(dp(12), 0, dp(12), 0) })
@@ -310,6 +317,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
 
     /** The tabs as they are now. Cards that went fade out and the rest close up. */
     fun update(items: List<Item>, count: String) {
+        if (growing) return
         if (title.text.toString() != count) title.text = count
         if (lifted != null) { waiting = items; return }
         val have = cards.associateBy { it.key }
@@ -467,7 +475,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
     // ---------- in and out ----------
 
     /** With no picture it is the empty card that grows, with the site's icon in the middle, and turns into the page's colour. */
-    private inner class Fly(private val pic: Bitmap?, private val mark: Drawable?, private val colour: Int) : View(context) {
+    private inner class Fly(private val pic: Bitmap?, private val mark: Drawable?, private val colour: Int, private val sheet: Boolean = false) : View(context) {
         var grown = 0f
         val at = RectF()
         var bend = 0f
@@ -478,7 +486,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
             path.reset(); path.addRoundRect(at, bend, bend, Path.Direction.CW)
             c.clipPath(path)
             if (pic == null) {
-                c.drawColor(blend(hollow, colour, grown))
+                c.drawColor(blend(hollow, colour, if (sheet) grown * grown else grown))   // a sheet keeps its tone longer, or its edge couldn't be seen on the way
                 val half = d * (20 + 8 * grown)
                 mark?.let { it.setBounds((at.centerX() - half).toInt(), (at.centerY() - half).toInt(), (at.centerX() + half).toInt(), (at.centerY() + half).toInt()); it.draw(c) }
                 return
@@ -504,14 +512,14 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         return if (r.bottom <= title.height || r.top >= height) null else r
     }
 
-    private fun run(pic: Bitmap?, small: Rect?, page: Rect, opening: Boolean, mark: Drawable? = null, fresh: Fresh? = null, done: () -> Unit) {
+    private fun run(pic: Bitmap?, small: Rect?, page: Rect, opening: Boolean, mark: Drawable? = null, fresh: Fresh? = null, sheet: Boolean = false, done: () -> Unit) {
         busy = true
         // the page that was open would show between the fading cards, and then jump to the new one
         val plain = if (fresh != null && !page.isEmpty) View(context).also {
             it.setBackgroundColor(look.back)
             addView(it, 0, LayoutParams(page.width(), page.height()).also { p -> p.leftMargin = page.left; p.topMargin = page.top })
         } else null
-        val fly = if ((pic != null || !opening) && small != null && !page.isEmpty) Fly(pic, mark, fresh?.colour ?: look.back).also { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) } else null
+        val fly = if ((pic != null || !opening) && small != null && !page.isEmpty) Fly(pic, mark, fresh?.colour ?: look.back, sheet).also { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) } else null
         fun put(f: Float) {   // 0 is the card, 1 the whole page
             front.alpha = if (opening) ((1f - f) * 1.6f).coerceAtMost(1f) else (1f - f).coerceIn(0f, 1f)
             if (fly == null || small == null) return
@@ -519,6 +527,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
             fly.at.set(mid(small.left, page.left), mid(small.top, page.top), mid(small.right, page.right), mid(small.bottom, page.bottom))
             fly.bend = BEND * d * (1f - f)
             fly.grown = f
+            if (sheet) fly.alpha = (f * 6f).coerceAtMost(1f)   // the button turns into the sheet
             fly.invalidate()
         }
         put(if (opening) 1f else 0f)
@@ -583,7 +592,20 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
     /** The card grows into the page, and then [done] takes all this away. With [fresh] it stays until the page has drawn. */
     fun leave(page: Rect, key: Any?, fresh: Fresh?, done: () -> Unit) {
         val c = cards.firstOrNull { it.key == key }
-        run(c?.pic?.pic, key?.let { place(it) }, page, false, c?.pic?.empty, fresh, done)
+        run(c?.pic?.pic, key?.let { place(it) }, page, false, c?.pic?.empty, fresh, false, done)
+    }
+
+    /** A new tab has no card yet, so its page grows out of the button that was tapped: the plus, or the mask for the first private tab. */
+    fun leaveNew(page: Rect, masked: Boolean, fresh: Fresh, done: () -> Unit) {
+        growing = true
+        run(null, (if (masked) maskB else addB)?.let { spotOf(it) }, page, false, null, fresh, true, done)
+    }
+
+    private fun spotOf(v: View): Rect? {
+        if (v.width == 0) return null
+        val own = IntArray(2); getLocationInWindow(own)
+        val p = IntArray(2); v.getLocationInWindow(p)
+        return Rect(p[0] - own[0], p[1] - own[1], p[0] - own[0] + v.width, p[1] - own[1] + v.height)
     }
 
     private companion object {

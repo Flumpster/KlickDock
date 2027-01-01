@@ -1429,6 +1429,52 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         c.leave(pageSpot(), current, fresh) { if (cards === c) dropCards() }
     }
 
+    /** A tab that was just made grows out of the button that was tapped, and its page shows once it has drawn. */
+    private fun growNew(masked: Boolean) {
+        val c = cards ?: return
+        if (c.busy) return
+        var ready = false
+        var late: (() -> Unit)? = null
+        startDrawn { ready = true; late?.invoke() }
+        c.leaveNew(pageSpot(), masked, TabCards.Fresh(bgC) { if (ready) { it() } else { late = it } }) { if (cards === c) dropCards() }
+    }
+
+    /** Calls back once, when the new tab page has drawn, or after a moment. */
+    private fun startDrawn(then: () -> Unit) {
+        var over = false
+        fun go() { if (!over) { over = true; then() } }
+        val sv = startView
+        if (sv == null) { go(); return }
+        sv.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) { postDelayed({ go() }, 32L) }
+        })
+        postDelayed({ go() }, 300L)
+    }
+
+    /** New tab from a menu on a phone: the new page comes up over the one that was open. */
+    private fun newTabUp() {
+        val old = current?.takeIf { oneBar() && it.url.isNotEmpty() && it.web.visibility == View.VISIBLE }
+        newTab()
+        val t = current ?: return
+        val sv = startView ?: return
+        if (old == null || t === old || t.url.isNotEmpty() || old !in tabs) return
+        // over the new tab's own empty page, under the start page
+        dropCover()
+        covering = old
+        old.web.visibility = View.VISIBLE
+        old.web.translationZ = 1f
+        sv.animate().cancel()
+        sv.translationZ = 2f
+        sv.alpha = 0.01f   // at nothing at all it wouldn't be drawn
+        sv.translationY = dp(48).toFloat()
+        fun rest() { sv.alpha = 1f; sv.translationY = 0f; sv.translationZ = 0f }
+        startDrawn {
+            if (t !== current || t.url.isNotEmpty()) { rest(); if (covering === old) dropCover() }
+            else sv.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator(1.8f))
+                .withEndAction { rest(); if (covering === old) dropCover() }.start()
+        }
+    }
+
     /** Calls back once the page is really on screen and the one before it is gone, or after a moment when it is slow to load. */
     private fun whenDrawn(t: Tab, most: Long, then: () -> Unit) {
         var over = false
@@ -1459,7 +1505,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val cardsNew = Runnable {
         val c = cards
         if (c?.landed == true) dropCards()
-        else if (c != null) { removeView(c); makeCards().appear(current) }
+        else if (c != null && !c.growing) { removeView(c); makeCards().appear(current) }
     }
     private fun cardsAgain() { if (cards != null) { removeCallbacks(cardsNew); post(cardsNew) } }
     private val cardsNow = Runnable { cards?.update(cardItems(), cardCount()) }
@@ -1489,7 +1535,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         }
         override fun newTab() {
             this@BrowserView.newTab()
-            if (current?.url?.isEmpty() == true) closeCards()   // not when there are too many
+            if (current?.url?.isEmpty() == true) growNew(false)   // not when there are too many
         }
         override fun mode(priv: Boolean) {
             if (!priv) { switchMode(false); if (normalTabs.isEmpty()) this@BrowserView.newTab(); return }
@@ -1497,7 +1543,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             act.requireUnlock({
                 val none = privateTabs.isEmpty()
                 enterPrivate()
-                if (none) dropCards()   // straight to the new private tab
+                if (none) growNew(true)   // straight to the new private tab
             })
         }
         override fun menu(from: View) {
@@ -1519,7 +1565,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private fun tabsHeld() {
         val t = current ?: return
         val items = ArrayList<MItem>()
-        items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab) { newTab() })
+        items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab) { newTabUp() })
         if (!priv) items.add(MItem("New incognito tab", icon = R.drawable.ic_menu_private) { newPrivateTab() })
         items.add(MItem("# Close") { })
         items.add(MItem("Close this tab", icon = R.drawable.ic_menu_close) { closeTab(t) })
@@ -5671,7 +5717,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             items.add(MItem("Back", null, backBtn.isEnabled, icon = R.drawable.ic_back, brief = "Back") { current?.let { stepBack(it) } })
             items.add(MItem("Forward", null, t.web.canGoForward(), icon = R.drawable.ic_forward, brief = "Forward") { if (t.web.canGoForward()) t.web.goForward() })
             items.add(MItem(if (loading) "Stop loading" else "Refresh", null, hasPage, icon = if (loading) R.drawable.ic_close else R.drawable.ic_reload, brief = if (loading) "Stop" else "Refresh") { reloadOrStop() })
-            items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab, brief = "New tab") { newTab() })
+            items.add(MItem("New tab", icon = R.drawable.ic_menu_newtab, brief = "New tab") { newTabUp() })
         }
         if (!priv) {
             items.add(MItem("# Browse") { })
