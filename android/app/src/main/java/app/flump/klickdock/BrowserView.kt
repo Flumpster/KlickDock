@@ -1994,6 +1994,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             fun fetched(url: String) { if (t.fetched.size > 600) t.fetched.clear(); t.fetched.add(url) }
             @JavascriptInterface
             fun wall(host: String): Boolean = adsOn && !humanCheckHost(host) && !off(t, host)
+            // something has opened over what the page keeps on its bottom edge
+            @JavascriptInterface
+            fun loose() { act.runOnUiThread { pinLoose(t) } }
         }, "kdab")
         // the page can only say that a login field was tapped or a login form was sent. It never gets a password back.
         w.addJavascriptInterface(object {
@@ -3967,11 +3970,22 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun pinHide(t: Tab, turn: Int) {
         barsAsk(t, true) { l ->
             // what was there has gone since
-            if (l.length() == 0 && turn == pinTurn) { pinned?.let { removeView(it) }; pinned = null; shell.invalidate(); pinDone() }
+            if (l.length() == 0 && turn == pinTurn) { t.stuck = JSONArray(); pinned?.let { removeView(it) }; pinned = null; shell.invalidate(); pinDone() }
             t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) { if (turn == pinTurn) pinDone() }
             })
         }
+    }
+
+    /** A window has opened over the real one, and the picture would lie on top of it. The page moves the real one itself from here. */
+    private fun pinLoose(t: Tab) {
+        val v = pinned ?: return
+        if (t !== current) return
+        pinTurn++
+        t.stuck = JSONArray()   // no new picture until the page has been asked again
+        removeView(v); pinned = null; shell.invalidate()
+        pinDone()
+        barsTell(t, !barsFinger && barsGoing == null)
     }
 
     /** All is still, so the real one is put in its place and shown, and then the picture goes. */

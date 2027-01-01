@@ -6,11 +6,12 @@ package app.flump.klickdock
  * of the screen as the bars come and go. __kdb(r, s) takes the height of the page on screen over its width, and 1 for s once all is still.
  * It answers with the parts that can be shown as a still picture meanwhile. Left out are those with something in front that can scroll,
  * such as a cookie window, as that would be in the picture too. The last number is 1 for parts that can scroll themselves.
+ * While the picture is up it watches for anything that opens over the real one, such as a window, and then has the picture taken away at once.
  */
 object BarLift {
     const val JS = """(function(){
 if(window.__kdb)return;
-var ratio=0,rest=1,cov=0,list=[],due=0;
+var ratio=0,rest=1,cov=0,list=[],due=0,going=0,hot=0,seen=0;
 function lift(){var n=ratio?Math.round((innerHeight-ratio*innerWidth)*100)/100:0;return n<1?0:Math.floor(n+.05)}
 function keep(e,p){return[p,e.style.getPropertyValue(p),e.style.getPropertyPriority(p)]}
 function back(o){for(var i=0;i<o.was.length;i++){var w=o.was[i];if(i)o.e.getBoundingClientRect();if(w[1])o.e.style.setProperty(w[0],w[1],w[2]);else o.e.style.removeProperty(w[0])}}
@@ -62,16 +63,30 @@ var roll=0,held=-1,mine=0;
 for(var a=e;a&&a.nodeType==1&&a!=document.body&&a!=document.documentElement;a=up(a)){if(rolls(a))roll=1;if(a==o.e){mine=1;break}if(/fixed|sticky/.test(getComputedStyle(a).position))held=roll}
 if(mine)own=own||roll;else if(held)return 2}
 return own}
-function boxes(){var l=[],loose=0;list.forEach(function(o){if(o.k>2)return;if(cov){if(o.pin){var q=[];parts(o.e,0,q);if(q.some(function(p){return over(o,p)==2}))loose=1;l.push([0,0,0,0,0,0])}return}
+function hit(o,x,y){var e=document.elementFromPoint(x,y);while(e&&e.shadowRoot){var q=e.shadowRoot.elementFromPoint(x,y);if(!q||q==e)break;e=q}
+for(var a=e;a&&a.nodeType==1;a=up(a))if(a==o.e)return 1;
+for(a=o.e;a&&a.nodeType==1;a=up(a))if(a==e)return 1;
+return e?0:1}
+function spots(o,m){var r=o.e.getBoundingClientRect(),l=[];m.forEach(function(p){if(p[5]<0)return;[[.5,.5],[.1,.5],[.9,.5]].forEach(function(a){
+var x=(p[0]+(p[2]-p[0])*a[0])*innerWidth,y=(p[1]+(p[3]-p[1])*a[1])*innerWidth;if(hit(o,x,y))l.push([x-r.left,y-r.top])})});
+var n=Math.ceil(l.length/6);o.at=l.filter(function(v,i){return i%n==0})}
+function hidden(o){if(!o.at||!o.at.length||!o.e.isConnected)return 0;var c=getComputedStyle(o.e);if(c.pointerEvents=='none'||c.visibility=='hidden')return 0;
+var r=o.e.getBoundingClientRect();return o.at.some(function(a){var x=r.left+a[0],y=r.top+a[1];return a[0]<r.width&&a[1]<r.height&&x>=0&&y>=0&&x<innerWidth&&y<innerHeight&&!hit(o,x,y)})}
+function drop(){list.forEach(function(o){o.pin=0});cov=0;put()}
+function watch(t){if(!cov){going=0;return}
+if(hot||t-seen>30){hot=0;seen=t;if(list.some(function(o){return o.pin&&hidden(o)})){going=0;drop();try{kdab.loose()}catch(e){}return}}
+requestAnimationFrame(watch)}
+function boxes(){var l=[],loose=0;list.forEach(function(o){if(o.k>2)return;if(cov){if(o.pin){var q=[];parts(o.e,0,q);if(hidden(o)||q.some(function(p){return over(o,p)==2}))loose=1;l.push([0,0,0,0,0,0])}return}
 o.pin=0;var r=o.e.getBoundingClientRect();if(o.k==2&&Math.abs(innerHeight-lift()-parseFloat(o.b)-r.bottom)>3)return;
 if(getComputedStyle(o.e).opacity==0)return;var m=[],own=0;parts(o.e,0,m);if(!m.length)return;
 for(var i=0;i<m.length;i++){var w=over(o,m[i]);if(w==2)return;own=own||w}
-m.forEach(function(p){p[5]=own?1:0;l.push(p)});o.pin=1});
-if(loose){list.forEach(function(o){o.pin=0});put();return[]}
+spots(o,m);m.forEach(function(p){p[5]=own?1:0;l.push(p)});o.pin=1});
+if(loose){drop();return[]}
+if(cov&&l.length&&!going){going=1;hot=1;requestAnimationFrame(watch)}
 return l}
 window.__kdb=function(r,s,c){var first=rest&&!s;ratio=r;rest=s;cov=c?1:0;if(s||first)scan();else put();return s?boxes():0};
 addEventListener('resize',function(){scan();soon()});
-new MutationObserver(function(){if(ratio)soon()}).observe(document,{childList:true,subtree:true});
+new MutationObserver(function(){hot=1;if(ratio)soon()}).observe(document,{childList:true,subtree:true});
 ['transitionend','animationend','click'].forEach(function(n){document.addEventListener(n,function(){if(ratio)soon()},true)});
 })()"""
 }
