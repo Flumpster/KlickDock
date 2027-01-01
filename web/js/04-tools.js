@@ -15,6 +15,7 @@ function toolsMenu(){
     { icon: IC.merge, label: "Find duplicates", fn: dupesDialog },
     "# Passwords",
     { icon: VIC.key, label: "Passwords", small: VAULT.open ? "" : vaultExists() ? "Locked" : "", fn: openVault },
+    { icon: IC.clock, label: "Authenticator", fn: openCodes },
     { icon: VIC.wand, label: "Password generator", fn: () => genDialog() },
     "# App",
     { icon: IC.download, label: "Backup and restore", fn: backupDialog },

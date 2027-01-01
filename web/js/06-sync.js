@@ -5,7 +5,7 @@
 // fingerprints of that are kept), so a change or a delete on one device reaches the other without one side overwriting the other.
 const SKEY = "kdsync", SFILE = "klickdock-sync.json", SMARK = "same-install";
 // settings that belong to one device only
-const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone", "adblock"];
+const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "auSort", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone", "adblock"];
 // How the library looks (cards or a list, the order, the app text) is kept for each device too, but unlike those above it is in backups
 const syOwnLook = k => ["view", "views", "sort", "sorts", "recentSort", "themeDark", "themeLight"].includes(k) || /^t[A-Z]/.test(k);
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }

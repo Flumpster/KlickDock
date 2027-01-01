@@ -228,7 +228,7 @@ function checkedText(t){
 // who made the built-in stickers
 function showCredits(){
   const link = (u, t) => '<button type="button" class="ab-link" data-u="' + u + '">' + t + "</button>";
-  const m = modal({ title: "Credits", over: true, tuck: true, body: '<p class="muted ab-credits">Stickies and Hand drawn stickers: ' + link("https://streamlinehq.com", "Free icons from Streamline") + ", " + link("https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0") + ".<br><span class=\"ab-changed\">Colours and edges changed.</span><br>Site list: " + link("https://publicsuffix.org", "Public Suffix List") + ", " + link("https://mozilla.org/MPL/2.0/", "MPL 2.0") + ".</p>", actions: [{ label: "Done", cls: "pri" }] });
+  const m = modal({ title: "Credits", over: true, tuck: true, body: '<p class="muted ab-credits">Stickies and Hand drawn stickers: ' + link("https://streamlinehq.com", "Free icons from Streamline") + ", " + link("https://creativecommons.org/licenses/by/4.0/", "CC BY 4.0") + ".<br><span class=\"ab-changed\">Colours and edges changed.</span><br>Site list: " + link("https://publicsuffix.org", "Public Suffix List") + ", " + link("https://mozilla.org/MPL/2.0/", "MPL 2.0") + ".<br>QR code reader: " + link("https://github.com/cozmo/jsQR", "jsQR") + ", " + link("https://www.apache.org/licenses/LICENSE-2.0", "Apache 2.0") + ".<br>Opening Stratum backups: " + link("https://github.com/paulmillr/noble-hashes", "noble-hashes") + ", MIT, © Paul Miller.</p>", actions: [{ label: "Done", cls: "pri" }] });
   m.body.querySelectorAll(".ab-link").forEach(b => { b.onclick = () => openExternal(b.dataset.u); });
 }
 function updateNote(){ return latestRel ? "Version " + latestRel.version + " is available." : "Checks GitHub for newer versions."; }

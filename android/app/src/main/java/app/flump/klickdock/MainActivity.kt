@@ -184,6 +184,16 @@ class MainActivity : Activity() {
             }
             override fun onShowFileChooser(webView: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
                 chooseFile(callback, params)
+            // the authenticator scans QR codes. Only the app's own page, and only the camera
+            override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                val cam = android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                if (request.origin?.host != "appassets.androidplatform.net" || request.resources.any { it != cam }) { request.deny(); return }
+                runOnUiThread {
+                    askAndroidPerms(arrayOf(android.Manifest.permission.CAMERA)) { ok ->
+                        try { if (ok) request.grant(arrayOf(cam)) else request.deny() } catch (e: Exception) { }
+                    }
+                }
+            }
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =

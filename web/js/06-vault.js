@@ -160,8 +160,9 @@ async function vaultQuickOn(){
   return "ok";
 }
 function vaultQuickOff(){ nat("vaultQuickClear"); vaultWrite(Object.assign({}, VAULT.env, { quick: null })); }
-function vaultLock(){ VAULT.page = "home"; VAULT.sub = "";
+function vaultLock(){ if (VAULT.page !== "codes") VAULT.page = "home"; VAULT.sub = "";
   if (!VAULT.open) return;
+  auForget();
   modals.filter(m => m.vault).reverse().forEach(m => m.close());   // an item's menu can still copy its password
   document.querySelectorAll(".vedit").forEach(x => x.remove());
   VAULT.open = false; VAULT.key = null; VAULT.raw = null; VAULT.data = null; VAULT.q = "";
@@ -249,7 +250,7 @@ async function vaultPlan(env, replace){
   return { how: "join", data, shut };
 }
 // Two entries that say exactly the same are one, whatever their name for a login.
-const vSame = i => i.type === 1 && i.login ? "1|" + vHost((i.login.uris || [])[0] || "") + "|" + i.login.username + "|" + i.login.password : JSON.stringify([i.type, i.name, i.notes, i.card || null, i.identity || null]);
+const vSame = i => i.type === 1 && i.login ? "1|" + vHost((i.login.uris || [])[0] || "") + "|" + i.login.username + "|" + i.login.password + (isCode(i) ? "|" + i.login.totp : "") : JSON.stringify([i.type, i.name, i.notes, i.card || null, i.identity || null]);
 // Adds the folders and entries that aren't here yet. One of yours is known by its id, so it isn't added again after a change.
 function vaultJoin(data){
   const D = VAULT.data, map = {};
@@ -410,7 +411,10 @@ function vNameFor(hs){
 }
 // under the name: who signs in, and the address when the bookmark's name has taken its place
 const vUnder = i => [vSub(i), vShown(i) !== i.name && i.login.uris.length ? vHost(i.login.uris[0]) : ""].filter(Boolean).join(" · ");
-function vLogins(){ return VAULT.data ? VAULT.data.items.filter(i => i.type === 1) : []; }
+// a login that is only a code, kept in the authenticator and left out of the password pages. Older versions show it as a login without a password
+const isCode = i => i.type === 1 && !!i.login && !!i.login.totp && !i.login.password;
+const vKept = () => VAULT.data.items.filter(i => !isCode(i));
+function vLogins(){ return VAULT.data ? VAULT.data.items.filter(i => i.type === 1 && !isCode(i)) : []; }
 // The list the browser gets for autofill: only while the vault is open, only in memory.
 function vaultPush(){
   if (!VAULT.open || !VAULT.data) return;
@@ -453,8 +457,10 @@ function totpParse(s){
       secret = q.get("secret") || ""; digits = parseInt(q.get("digits") || "6", 10) || 6; period = parseInt(q.get("period") || "30", 10) || 30;
       const a = (q.get("algorithm") || "SHA1").toUpperCase(); algo = a === "SHA256" ? "SHA-256" : a === "SHA512" ? "SHA-512" : "SHA-1";
     } catch (e) { return null; }
-  } else if (/^steam:/i.test(s)) return null;
-  const key = b32dec(secret); if (!key || !key.length) return null;
+  } else if (/^steam:/i.test(s)) {
+    const k = b32dec(s.replace(/^steam:\/*/i, "")); return k && k.length ? { key: k, digits: 5, period: 30, algo: "SHA-1", steam: true } : null;
+  }
+  const key = b32dec(secret); if (!key || !key.length || digits < 4 || digits > 10 || period < 1) return null;
   return { key, digits, period, algo };
 }
 async function totpCode(cfg, at){
@@ -464,6 +470,7 @@ async function totpCode(cfg, at){
   const h = new Uint8Array(await crypto.subtle.sign("HMAC", k, msg));
   const o = h[h.length - 1] & 15;
   const bin = ((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3];
+  if (cfg.steam) { const A = "23456789BCDFGHJKMNPQRTVWXY"; let n = bin, s = ""; for (let i = 0; i < 5; i++) { s += A[n % 26]; n = Math.floor(n / 26); } return s; }
   return String(bin % Math.pow(10, cfg.digits)).padStart(cfg.digits, "0");
 }
 
@@ -542,12 +549,19 @@ function vaultFromCsv(text){
   });
   return out;
 }
-// Bitwarden's own "password protected" export: EncString type 2 (AES-256-CBC with an HMAC), key from PBKDF2 stretched with HKDF.
-async function bwKeys(pw, saltStr, iter){
-  const km = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: new TextEncoder().encode(saltStr), iterations: iter, hash: "SHA-256" }, km, 256);
-  const hk = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveBits"]);
-  const part = async info => crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: new TextEncoder().encode(info) }, hk, 256);
+// Bitwarden's own "password protected" export: EncString type 2 (AES-256-CBC with an HMAC), key from PBKDF2 or Argon2id stretched with HKDF.
+async function bwKeys(pw, saltStr, iter, argon, old){
+  const te = new TextEncoder(); let bits;
+  if (argon) {
+    await auLib("js/06-argon.js", "kdArgon2id");
+    bits = await window.kdArgon2id(te.encode(pw), new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(saltStr))), { t: iter, m: argon.m * 1024, p: argon.p, dkLen: 32 });
+  } else {
+    const km = await crypto.subtle.importKey("raw", te.encode(pw), "PBKDF2", false, ["deriveBits"]);
+    bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: te.encode(saltStr), iterations: iter, hash: "SHA-256" }, km, 256);
+  }
+  // Bitwarden only does the second half of HKDF. KlickDock did both until January 2027, so its own older exports need that ("old")
+  const mac = async (k, t) => crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", k, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), t);
+  const root = old ? await mac(new Uint8Array(32), bits) : bits, part = info => mac(root, te.encode(info + "\u0001"));
   const encRaw = await part("enc"), macRaw = await part("mac");
   return { enc: await crypto.subtle.importKey("raw", encRaw, "AES-CBC", false, ["encrypt", "decrypt"]), mac: await crypto.subtle.importKey("raw", macRaw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]) };
 }
@@ -568,6 +582,12 @@ async function bwExportEncrypted(pw){
   const salt = b64(crypto.getRandomValues(new Uint8Array(16))), iter = 600000, keys = await bwKeys(pw, salt, iter);
   return JSON.stringify({ encrypted: true, passwordProtected: true, salt, kdfType: 0, kdfIterations: iter, kdfMemory: null, kdfParallelism: null, encKeyValidation_DO_NOT_EDIT: await bwEncrypt(keys, uid() + uid()), data: await bwEncrypt(keys, JSON.stringify(vaultToBw())) }, null, 2);
 }
+// What is in Bitwarden's password protected file. Throws when the password is wrong
+async function bwOpen(j, pw){
+  const argon = (j.kdfType | 0) === 1 ? { m: Math.min(j.kdfMemory || 64, 1024), p: j.kdfParallelism || 4 } : null;
+  const open = async old => JSON.parse(await bwDecrypt(await bwKeys(pw, j.salt, j.kdfIterations || (argon ? 3 : 600000), argon, old), j.data));
+  try { return await open(false); } catch (e) { if (argon || e.message !== "mac") throw e; return open(true); }
+}
 // Reads a file's text into the vault. Returns { added, skipped } or throws an Error with a plain message.
 async function vaultImportText(text, askPw){
   text = String(text || "");
@@ -576,10 +596,9 @@ async function vaultImportText(text, askPw){
   if (t[0] === "{") {
     let j; try { j = JSON.parse(t); } catch (e) { throw new Error("That file isn’t valid JSON."); }
     if (j.encrypted && j.passwordProtected) {
-      if ((j.kdfType | 0) !== 0) throw new Error("This export uses Argon2, which isn’t supported here. Export it again with the PBKDF2 setting, or as an unencrypted file.");
       const pw = await askPw(); if (pw == null) return null;
       let inner;
-      try { const keys = await bwKeys(pw, j.salt, j.kdfIterations || 600000); inner = JSON.parse(await bwDecrypt(keys, j.data)); }
+      try { inner = await bwOpen(j, pw); }
       catch (e) { throw new Error("Wrong password, or this file can’t be read."); }
       parsed = vaultFromBw(inner);
     } else if (j.encrypted) throw new Error("This is an account-encrypted export. Export it again as a password protected or unencrypted .json file.");
@@ -699,7 +718,8 @@ function vCopy(text, what){
 }
 
 // ---- the page (a view of the library, like All links) ----
-function openVault(){ setView("vault"); }
+function openVault(){ if (VAULT.page === "codes") VAULT.page = "home"; setView("vault"); }
+function openCodes(){ VAULT.page = "codes"; VAULT.sub = ""; setView("vault"); }
 // going into Passwords asks for the phone's lock straight away, like the Private folder does
 function askPhoneLock(){
   const env = vaultEnvRead();
@@ -715,7 +735,9 @@ const vBig = ic => ic.replace("<svg", '<svg class="big"');
 function vPad(){ const vm = document.querySelector("#content .vmain"); if (!vm) return; vm.classList.remove("vpad"); const fab = vm.parentElement.querySelector(".vfab"), last = vm.lastElementChild;
   if (fab && (vm.scrollHeight > vm.clientHeight + 1 || (last && last.getBoundingClientRect().bottom + vm.scrollTop > fab.getBoundingClientRect().top))) vm.classList.add("vpad"); }
 window.addEventListener("resize", () => { if (view.t === "vault") vPad(); });
+const vSearchHint = () => VAULT.page === "codes" ? "Search codes" : "Search passwords";
 function renderVaultMain(){
+  $("q").placeholder = vSearchHint();
   const c = $("content"), vm0 = c.querySelector(".vmain"), top = vm0 ? vm0.scrollTop : c.scrollTop, st = VAULT.open ? "open" : vaultExists() ? "locked" : "none", pk = st + VAULT.page + VAULT.sub + VAULT.tab;
   if (st === "none") { c.innerHTML = setupHtml(); bindSetup(c); }
   else if (st === "locked") { c.innerHTML = lockedHtml(); bindLocked(c); }
@@ -854,6 +876,7 @@ function vfilter(tab){
   const D = VAULT.data, q = seek(query).split(/\s+/).filter(Boolean);
   tab = tab || VAULT.tab;
   return D.items.filter(i => {
+    if (isCode(i)) return false;
     if (tab === "fav" && !i.fav) return false;
     if (/^t[1-4]$/.test(tab) && i.type !== +tab.slice(1)) return false;
     if (tab === "nf" && i.folder) return false;
@@ -882,12 +905,12 @@ function vRowHtml(i){
     '<div class="rt">' + (i.fav ? '<span style="color:var(--accent)">' + VIC.star.replace("<svg", '<svg width="17" height="17"') + '</span>' : "") + '</div>' + vKeyBtn(i) + '<button class="more" data-v="menu" data-vid="' + i.id + '" aria-label="More">' + IC.dots + '</button></div>';
 }
 // ---- the pages of the vault: My vault (types and folders), a list, Generator and Settings, with a bar along the bottom ----
-const vNav = pg => '<nav class="vnav" aria-label="Passwords">' + [["home", VIC.key, "My vault"], ["gen", VIC.wand, "Generator"], ["set", IC.gear, "Settings"]].map(([k, ic, nm]) => '<button data-v="nav" data-p="' + k + '" class="' + (pg === k ? "on" : "") + '">' + ic + '<span>' + nm + '</span></button>').join("") + '</nav>';
+const vNav = pg => '<nav class="vnav" aria-label="Passwords">' + [["home", VIC.key, "My vault"], ["codes", IC.clock, "Codes"], ["gen", VIC.wand, "Generator"], ["set", IC.gear, "Settings"]].map(([k, ic, nm]) => '<button data-v="nav" data-p="' + k + '" class="' + (pg === k ? "on" : "") + '">' + ic + '<span>' + nm + '</span></button>').join("") + '</nav>';
 const vBack = '<button class="btn openall vcog" data-v="back" aria-label="Back" title="Back">' + VIC.back + '</button>';
 const vSecH = t => '<div class="vsech">' + t + '</div>';
 const vCatName = (t, D) => t === "fav" ? "Favourites" : t === "t1" ? "Logins" : t === "t2" ? "Secure notes" : t === "t3" ? "Cards" : t === "t4" ? "Identities" : t === "nf" ? "No folder" : t.startsWith("f:") ? ((D.folders.find(f => "f:" + f.id === t) || {}).name || "Folder") : "All items";
 function homeHtml(){
-  const D = VAULT.data, it = D.items, n = f => it.filter(f).length;
+  const D = VAULT.data, it = vKept(), n = f => it.filter(f).length;
   const row = (ic, lb, c, t) => '<button class="vrow" data-v="cat" data-t="' + esc(t) + '">' + ic + '<span class="lb">' + esc(lb) + '</span><span class="ct">' + c + '</span></button>';
   let h = '<div class="head vhd"><div><h1>My vault</h1><div class="sub">' + plural(it.length, "item") + '</div></div><span class="vgrow"></span><button class="btn openall vcog" data-v="lock" aria-label="Lock the vault" title="Lock">' + IC.lock + '</button></div>';
   if (!it.length) return h + '<div class="empty">' + vBig(VIC.key) + '<h2>No passwords yet</h2><p>Add one, import a file from Bitwarden, Chrome or another manager, or save a login when you sign in to a site in the browser.</p><div class="acts"><button class="btn pri" data-v="add">' + IC.plus + 'New item</button><button class="btn" data-v="imp">' + IC.upload + 'Import a file</button></div></div>';
@@ -923,13 +946,14 @@ function setHtml(){
 function vPageHtml(){
   const q = (typeof query === "string" ? query : "").trim();
   let pg = VAULT.page || "home";
-  if (q) pg = "cat";   // a search shows its results whichever page it was typed on
-  const body = pg === "gen" ? genPageHtml() : pg === "set" ? setHtml() : pg === "cat" ? catHtml() : homeHtml();
-  const fab = (pg === "home" && VAULT.data.items.length) || pg === "cat" ? '<button class="vfab" data-v="add" aria-label="New item" title="New item">' + IC.plus + '</button>' : "";
+  if (q && pg !== "codes") pg = "cat";   // a search shows its results whichever page it was typed on
+  const body = pg === "codes" ? auPageHtml() : pg === "gen" ? genPageHtml() : pg === "set" ? setHtml() : pg === "cat" ? catHtml() : homeHtml();
+  const fab = (pg === "home" && vKept().length) || pg === "cat" ? '<button class="vfab" data-v="add" aria-label="New item" title="New item">' + IC.plus + '</button>' : pg === "codes" && auItems().length ? '<button class="vfab" data-v="auAdd" aria-label="Add a code" title="Add a code">' + IC.plus + '</button>' : "";
   return '<div class="vpage"><div class="vmain">' + body + '</div>' + fab + vNav(pg === "cat" ? "home" : pg) + '</div>';
 }
 function vBindPage(c){
-  const pg = (typeof query === "string" && query.trim()) ? "cat" : VAULT.page || "home";
+  const pg = VAULT.page === "codes" ? "codes" : (typeof query === "string" && query.trim()) ? "cat" : VAULT.page || "home";
+  if (pg === "codes") return auBind(c);
   if (pg === "gen") {
     const o = Object.assign({}, GEN_DEFAULT, db.settings.gen || {});
     let cur = "";
@@ -972,6 +996,7 @@ async function vaultClick(e){
   const b = e.target.closest("[data-v]"); if (!b || b.closest("#layer")) return;
   e.stopPropagation();
   const act = b.dataset.v, id = b.dataset.vid, it = id && VAULT.data && VAULT.data.items.find(x => x.id === id);
+  if (act.startsWith("au")) return auClick(act, it, b);
   if (act === "lock") { vaultLock(); toast("Vault locked"); return; }
   if (act === "nav") { if (query) { query = ""; $("q").value = ""; document.querySelectorAll("#qClear").forEach(x => { x.hidden = true; }); } VAULT.page = b.dataset.p; VAULT.sub = ""; return vaultDraw(); }
   if (act === "cat") { VAULT.page = "cat"; VAULT.tab = b.dataset.t; return vaultDraw(); }
@@ -1036,13 +1061,13 @@ function itemView(it){
     if (b.dataset.do === "copy") vCopy(val.dataset.raw, b.dataset.what);
     if (b.dataset.do === "go") { close(); openInternal(b.dataset.u, it.name); }
     if (b.dataset.do === "pwned") { const t = wrap.querySelector("#vPwnedT"); if (t.dataset.busy) return; t.dataset.busy = "1"; t.textContent = "Checking…"; vPwned(L.password).then(n => { t.dataset.busy = ""; t.textContent = n < 0 ? "Couldn’t check. Are you online?" : n === 0 ? "Not found in known leaks" : "Exposed: seen " + vTimes(n) + " in leaks. Change it."; t.style.color = n > 0 ? "var(--danger, #d24b3a)" : ""; }); }
-    if (b.dataset.do === "copyTotp") { const t = wrap.querySelector("#vTotp").textContent.replace(/\s/g, ""); if (/^\d+$/.test(t)) vCopy(t, "Code"); }
+    if (b.dataset.do === "copyTotp") { const t = wrap.querySelector("#vTotp").textContent.replace(/\s/g, ""); if (/^[A-Z0-9]+$/.test(t)) vCopy(t, "Code"); }
   });
   if (T === 1 && L.totp) {
     const cfg = totpParse(L.totp), out = wrap.querySelector("#vTotp"), sec = wrap.querySelector("#vTotpS");
     if (!cfg) out.textContent = "Not a valid secret";
     else {
-      const tick = async () => { if (!wrap.isConnected) { clearInterval(timer); return; } const left = cfg.period - (Math.floor(now() / 1000) % cfg.period); const c = await totpCode(cfg); out.textContent = c.length > 6 ? c : c.slice(0, 3) + " " + c.slice(3); sec.textContent = left + "s"; sec.classList.toggle("low", left <= 5); };
+      const tick = async () => { if (!wrap.isConnected) { clearInterval(timer); return; } const left = cfg.period - (Math.floor(now() / 1000) % cfg.period); const c = await totpCode(cfg); out.textContent = auSplit(c); sec.textContent = left + "s"; sec.classList.toggle("low", left <= 5); };
       tick(); timer = setInterval(tick, 1000);
     }
   }
@@ -1264,7 +1289,7 @@ function vsHtml(sub){
     '<div class="vgrp">' + sel("vsClip", "Clear clipboard", s.vaultClip == null ? 30 : s.vaultClip, [[10, "10 seconds"], [20, "20 seconds"], [30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"], [0, "Never"]], "Automatically clear copied values from your clipboard.") + '</div>' +
     ((NATIVE || window.__DEMO) ? '<div class="vgrp"><div class="vsr">' + toggleHtml("vsCap", "Allow screen capture", "", s.vaultCap !== false) + '</div></div>' : "");
   const tile = (n, t) => '<div class="vgrp v-tile"><b>' + n + '</b><span>' + t + '</span></div>';
-  return '<div class="v-tiles">' + tile(VAULT.data.items.length, VAULT.data.items.length === 1 ? "item" : "items") + tile(VAULT.data.folders.length, VAULT.data.folders.length === 1 ? "folder" : "folders") + '</div>' + note("KlickDock keeps your passwords in a Bitwarden-style vault on this device. There is no account, and nothing leaves this device unless you turn on Google Drive sync, which sends them locked.");
+  return '<div class="v-tiles">' + tile(vKept().length, vKept().length === 1 ? "item" : "items") + tile(VAULT.data.folders.length, VAULT.data.folders.length === 1 ? "folder" : "folders") + '</div>' + note("KlickDock keeps your passwords in a Bitwarden-style vault on this device. There is no account, and nothing leaves this device unless you turn on Google Drive sync, which sends them locked.");
 }
 function vsBind(c){
   const s = db.settings, q = x => c.querySelector(x), on = (x, fn) => { const el = q(x); if (el) el.onclick = fn; };

@@ -227,7 +227,7 @@ function viewTitle(){
   return VIEW_NAMES[view.t] || "All links";
 }
 // cards, list or launcher is remembered for each section and each folder. Recently opened starts as a list.
-function layoutKey(){ return view.t === "vault" ? "vault:" + (query ? "search" : VAULT.tab) : query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t; }
+function layoutKey(){ return view.t === "vault" ? "vault:" + (VAULT.page === "codes" ? "codes" : query ? "search" : VAULT.tab) : query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t; }
 // "vault" alone is the one choice all password lists used to share, still the start for any not yet picked
 function layoutMode(){ const k = layoutKey(), v = db.settings.views || {}; return v[k] || (k.startsWith("vault:") && v.vault) || (k === "recent" ? "list" : db.settings.view); }
 function setLayout(mode){ if (mode !== layoutMode()) kzForget(layoutKey()); db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
@@ -868,7 +868,7 @@ function render(){
   const q = $("q"); if (q.value !== query) q.value = query;
   $("qClear").hidden = !query;
   if (!query) searchHere = null;
-  $("q").placeholder = view.t === "vault" ? "Search passwords" : view.t === "trash" ? "Search Trash" : inPriv() ? "Search Private" : innerWidth < 560 ? "Search links" : "Search links, tags and notes";
+  $("q").placeholder = view.t === "vault" ? vSearchHint() : view.t === "trash" ? "Search Trash" : inPriv() ? "Search Private" : innerWidth < 560 ? "Search links" : "Search links, tags and notes";
   document.body.classList.toggle("vaultview", view.t === "vault");
   renderSide(); renderMain(); renderSel();
   if (resAgain) resAgain();
