@@ -93,6 +93,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         val signIns = ArrayList<() -> Unit>()   // the same for a site's own sign-in box. The page is held until it is answered, so a new page doesn't drop it
         var boxes = 0; var boxAt = 0L; var hush = false   // the page's own message boxes: how many in a row, and whether they were stopped
         var trLang: String? = null; var trHost = ""; var trFrom = ""; var trRun = 0; var trFails = 0   // in-page translation: the language asked for, on which site, and which run of it is current
+        var parted = false   // a fine line stands between this tab and the next on top
         var chipLook = ""   // how the chip was last painted, so a page loading doesn't repaint every tab
         var markKey = ""   // the same for the small icon on a top tab
         var pageLang: String? = null; var langUrl = ""   // the page's own language (from the page itself) and the address it was read for
@@ -220,13 +221,27 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
         // tabs fade out as they slide under the home and new tab buttons at both ends
         private val fade = android.graphics.Paint()
+        private val partLine = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private var fadeFor = 0
         override fun dispatchDraw(c: android.graphics.Canvas) {
             super.dispatchDraw(c)
+            // a fine line in the middle of the space between two tabs, which overlap by 12dp (chipParams), level with the words. None right beside the buttons
+            partLine.color = edgeC
+            val full = partLine.alpha
+            for (t in tabs) {
+                val v = t.chip ?: continue
+                if (!t.parted || v.parent !== row || v.visibility != View.VISIBLE) continue
+                val x = v.right - dp(6).toFloat()
+                val near = minOf(x - scrollX, scrollX + width - x)
+                partLine.alpha = (full * v.alpha * ((near - dp(38)) / dp(14)).coerceIn(0f, 1f)).toInt()
+                if (partLine.alpha == 0) continue
+                val y = v.top + (v.height - dp(6)) / 2f
+                c.drawRect(x - dp(1) / 2f, y - dp(9), x + dp(1) / 2f, y + dp(9), partLine)
+            }
             val r = dp(28).toFloat()
-            if (fade.shader == null || fadeFor != bgC) {
-                fadeFor = bgC
-                fade.shader = android.graphics.LinearGradient(0f, 0f, r, 0f, intArrayOf(bgC, bgC, bgC and 0x00FFFFFF), floatArrayOf(0f, dp(18) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
+            if (fade.shader == null || fadeFor != tabRowC) {
+                fadeFor = tabRowC
+                fade.shader = android.graphics.LinearGradient(0f, 0f, r, 0f, intArrayOf(fadeFor, fadeFor, fadeFor and 0x00FFFFFF), floatArrayOf(0f, dp(18) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
             }
             // the strip's two ends are the middles of the buttons
             c.save()
@@ -597,6 +612,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val lineC: Int get() = skin?.line ?: (if (priv) (if (light) 0xFFD9D0EE.toInt() else 0xFF3F3460.toInt()) else if (light) 0xFFA89F8A.toInt() else 0xFF2A2F3A.toInt())
     private val pillC: Int get() = skin?.pill ?: (if (!priv && !light) 0xFF272C37.toInt() else chipOnC)   // inside the address bar and the home button, a touch darker than the selected tab in dark
     private val edgeC: Int get() = skin?.edge ?: (if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF5E4D8C.toInt()) else if (light) 0xFF857D69.toInt() else 0xFF495061.toInt())   // the brighter outline of the address bar
+    // With the tabs on top the address row and the open tab are one piece, clearly lighter than the row behind them, and the address box is darker to stand out on it
+    private val onTop: Boolean get() = !sideMode() && !oneBar()
+    private val tabRowC: Int get() = if (onTop && !light) bgC else barC
+    private val addrRowC: Int get() = if (!onTop) barC else if (!light) chipOnC else if (priv) 0xFFF4F0FC.toInt() else chipC
+    private val addrBoxC: Int get() = if (!onTop) pillC else if (light) bgC else barC
     private val splitC: Int get() = skin?.split ?: (if (priv) (if (light) 0xFFB9ABE0.toInt() else 0xFF7565A8.toInt()) else if (light) lineC else 0xFF59617A.toInt())   // the line between the Shield button and the site's icon
     val accent: Int get() = skin?.accent ?: (if (priv) (if (light) 0xFF7C4DFF.toInt() else 0xFFB79CFF.toInt()) else if (light) 0xFFD17F00.toInt() else 0xFFFFB224.toInt())
 
@@ -874,7 +894,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         return RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), shape, mask)
     }
 
-    private fun syncNavBar() { act.setStatusBar(if (visibility != View.VISIBLE) null else if (sideMode() || oneBar()) barC else bgC); act.underNav() }
+    private fun syncNavBar() { act.setStatusBar(if (visibility != View.VISIBLE) null else tabRowC); act.underNav() }
 
     private fun applyColors() {
         act.setPrivateBars(priv)
@@ -882,10 +902,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         brandIcons.forEach { it.setImageResource(brandRes) }
         setBackgroundColor(bgC)
         column.setBackgroundColor(bgC)
-        bar.setBackgroundColor(barC)
-        // the tabs on top lie on the page's colour, and the open one has the address row's, so the two are one piece
-        strip.setBackgroundColor(bgC)
-        topRow.setBackgroundColor(bgC)
+        bar.setBackgroundColor(addrRowC)
+        strip.setBackgroundColor(tabRowC)
+        topRow.setBackgroundColor(tabRowC)
         // the rail's bottom corner is rounded, with a fine edge line that follows the curve (the line is drawn off view on the other sides)
         run {
             val r = dp(22).toFloat()
@@ -938,7 +957,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         address.setHintTextColor(mutedC)
         val box = GradientDrawable()
         box.cornerRadius = dp(20).toFloat()
-        box.setColor(pillC)
+        box.setColor(addrBoxC)
         box.setStroke(dp(3) / 2, edgeC)
         addrBox.background = box
         address.background = null
@@ -2739,6 +2758,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private var chipShown: View? = null   // the tab the bar was last scrolled to
     private var holdChip: View? = null   // the first tab in view on the top strip, and where it was
     private var holdLeft = 0
+    private var linesAt = 0   // where the lines between the tabs were last drawn
 
     /**
      * A tab off to the left gets wider when its page title arrives, which pushed every tab on screen along and then
@@ -2746,6 +2766,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
      */
     private fun holdTabs() {
         if (sideMode()) { holdChip = null; return }
+        // the strip draws the lines between the tabs, so it is drawn again when a tab beside one gets wider or closes
+        var at = 0
+        tabs.forEach { t -> if (t.parted) t.chip?.let { at = at * 31 + it.right * 256 + (it.alpha * 255).toInt() } }
+        if (at != linesAt) { linesAt = at; strip.invalidate() }
         val h = holdChip
         // a closing tab is meant to be seen sliding shut, so nothing is held while one is
         if (h != null && h.parent === row && h.left != holdLeft && tabs.none { it.closing }) {
@@ -2760,9 +2784,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /**
      * What is behind a tab on top. The open tab has round shoulders and feet that curve out into the address row below it, the others have
-     * nothing but a [line] on their right. A tab being dragged ([loose]) is a plain rounded box, as the others slide past under it.
+     * nothing. A tab being dragged is a plain rounded box with an [edge], as the others slide past under it.
      */
-    private inner class TopTab(private val fill: Int, private val line: Int, private val loose: Boolean) : android.graphics.drawable.Drawable() {
+    private inner class TopTab(private val fill: Int, private val edge: Int) : android.graphics.drawable.Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val shape = android.graphics.Path()
         override fun onBoundsChange(b: android.graphics.Rect) {
@@ -2771,7 +2795,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val l = b.left + f; val r = b.right - f; val top = b.top.toFloat(); val end = b.bottom.toFloat()
             if (fill == 0 || r <= l) return   // a closing tab gets narrower than its feet
             val c = minOf(dp(13).toFloat(), (r - l) / 2)
-            if (loose) { shape.addRoundRect(l, top, r, end - dp(6), c, c, android.graphics.Path.Direction.CW); return }
+            if (edge != 0) { shape.addRoundRect(l, top, r, end - dp(6), c, c, android.graphics.Path.Direction.CW); return }
             shape.moveTo(l - f, end)
             shape.arcTo(l - 2 * f, end - 2 * f, l, end, 90f, -90f, false)
             shape.arcTo(l, top, l + 2 * c, top + 2 * c, 180f, 90f, false)
@@ -2780,13 +2804,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             shape.close()
         }
         override fun draw(c: Canvas) {
-            if (fill != 0) { paint.color = fill; c.drawPath(shape, paint) }
-            if (line != 0) {
-                // in the middle of the space between two tabs, which overlap by 12dp (chipParams), and level with the words
-                val x = bounds.right - dp(6).toFloat(); val y = bounds.top + (bounds.height() - dp(6)) / 2f
-                paint.color = line
-                c.drawRect(x - dp(1) / 2f, y - dp(9), x + dp(1) / 2f, y + dp(9), paint)
-            }
+            if (fill == 0) return
+            paint.style = Paint.Style.FILL; paint.color = fill
+            c.drawPath(shape, paint)
+            if (edge != 0) { paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(3) / 2f; paint.color = edge; c.drawPath(shape, paint) }
         }
         override fun setAlpha(a: Int) { }
         override fun setColorFilter(f: android.graphics.ColorFilter?) { }
@@ -2800,8 +2821,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val on = t === current
             // a fine line stands between two tabs when neither is the open one
             val parted = !side && lifted == null && !on && n < tabs.size - 1 && tabs[n + 1] !== current
+            if (t.parted != parted) { t.parted = parted; strip.invalidate() }
             val up = t.chip === lifted
-            val look = "$on $side $chipOnC $chipC $accent $lineC $barC $edgeC $parted $up"
+            val look = "$on $side $chipOnC $chipC $accent $lineC $addrRowC $edgeC $up"
             if (t.chipLook != look || t.chip?.background == null) {
                 t.chipLook = look
                 if (side) {
@@ -2812,7 +2834,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     d.setColor(if (on) chipOnC else if (lift) (if (skin != null) chipOnC else 0xFF2B303C.toInt()) else chipC)
                     if (on) d.setStroke(dp(2), accent) else if (lift) d.setStroke(dp(3) / 2, splitC) else d.setStroke(dp(1), ctlC)
                     t.chip?.background = d
-                } else t.chip?.background = TopTab(if (up) (if (light) chipC else chipOnC) else if (on) barC else 0, if (parted) edgeC else 0, up)
+                } else t.chip?.background = TopTab(if (on || up) addrRowC else 0, if (up) edgeC else 0)
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
             if (side) {
@@ -3625,7 +3647,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         col.addView(sr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val frame = FrameLayout(context)
         val bg = GradientDrawable()
-        bg.cornerRadius = dp(14).toFloat(); bg.setColor(if (!priv) pillC else sheetC); bg.setStroke(dp(1), ctlC)   // the address bar's own colour
+        bg.cornerRadius = dp(14).toFloat(); bg.setColor(if (!priv) addrBoxC else sheetC); bg.setStroke(dp(1), ctlC)   // the address bar's own colour
         frame.background = bg
         frame.clipToOutline = true
         frame.elevation = dp(8).toFloat()
@@ -4806,9 +4828,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun styleFind() {
-        findBar.setBackgroundColor(barC)
+        findBar.setBackgroundColor(addrRowC)
         findBox.setTextColor(inkC); findBox.setHintTextColor(mutedC)
-        findBox.background = GradientDrawable().also { it.cornerRadius = dp(20).toFloat(); it.setColor(pillC); it.setStroke(dp(3) / 2, edgeC) }
+        findBox.background = GradientDrawable().also { it.cornerRadius = dp(20).toFloat(); it.setColor(addrBoxC); it.setStroke(dp(3) / 2, edgeC) }
         findCount.setTextColor(mutedC)
         findBtns.forEach { it.setColorFilter(inkC); it.background = ripple(0) }
     }
