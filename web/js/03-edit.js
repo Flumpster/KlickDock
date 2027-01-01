@@ -152,16 +152,21 @@ function openEditor(link, pre){
   let waiting = false;
   function showAgain(){
     if (!waiting || waitOn.classList.contains("m-under")) return;   // not while the picture editor is over it
-    waiting = false; waitOn.classList.remove("ep-wait"); waitOn.classList.add("ep-back");
+    waiting = false;
+    // the full page editor fades away with this window already in its place
+    if (fullGoing()) { waitOn.classList.remove("ep-wait", "ep-back", "sf-return", "sf-after"); waitOn.classList.add("fpf-still"); return; }
+    waitOn.classList.remove("ep-wait", "fpf-still"); waitOn.classList.add("ep-back");
   }
   let waitOn = null;
   // Edit link stays where it is while the phone's photo picker is up, and is still there if nothing is picked
   function pickFile(input){ input.click(); }
-  // the Edit buttons do the same as picking a photo: Edit link slides away, the picture editor slides up, then both go back
+  // the Edit buttons do the same as picking a photo: Edit link slides away, the picture editor slides up, then both go back.
+  // Create opens the full page editor, which fades in over this window, so that stays where it is
   async function editAside(from, how){
     if (waiting) return null;
+    if (how.blank) { waiting = true; try { return await openImageEditor(how); } finally { waiting = false; } }
     waitOn = from.closest(".modal");
-    if (waitOn) { waiting = true; waitOn.classList.remove("ep-back"); waitOn.classList.add("ep-wait"); await sleep(220); }
+    if (waitOn) { waiting = true; waitOn.classList.remove("ep-back", "fpf-still"); waitOn.classList.add("ep-wait"); await sleep(220); }
     const r = await openImageEditor(Object.assign({ fade: true }, how));
     showAgain();
     return r;

@@ -1571,6 +1571,15 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 
 /* a window opened over another one replaces it */
 #layer .modal.m-under { visibility: hidden; }
+/* a window that fills the screen fades over what it covers, and away again */
+#layer .modal.m-under.fpf-see { visibility: visible; }
+#layer .modal.iex-wrap:is(.fpf-hold, .fpf-on, .fpf-gone) { background: transparent; animation: none; }
+#layer .modal.iex-wrap.fpf-hold > .sheet { opacity: .01; will-change: opacity; }
+#layer .modal.iex-wrap.fpf-on > .sheet { animation: fpfIn .15s ease-out; will-change: opacity; }
+#layer .modal.iex-wrap.fpf-gone > .sheet { animation: fpfOut .15s ease-in forwards; will-change: opacity; }
+@keyframes fpfIn { from { opacity: 0; } }
+@keyframes fpfOut { to { opacity: 0; } }
+#layer .modal.ep-win.fpf-still:not(.ep-out, .ep-wait, .ep-back, .sf-away, .sf-return) > .sheet.sheet { animation: none; }
 /* Edit link and the picture editor slide in and out. Edit link also steps aside while a photo is asked for. */
 /* windows rise from the bottom and slide back down, and long ones fade out above their buttons */
 #layer .modal:not(.km-wrap):not(.iex-wrap) > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); }

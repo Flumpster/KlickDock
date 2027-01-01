@@ -1190,6 +1190,18 @@ object DevTools {
         return base.createConfigurationContext(over)
     }
 
+    /**
+     * Android can put the real screen's width back without telling the app. A window opened after that is made for the real screen,
+     * so this is asked whenever the screen is touched and before a window is placed. It does nothing while the figures still hold.
+     */
+    fun keepLayout(act: Activity) {
+        val want = layout(act)
+        if (want.isEmpty()) return
+        val dm = act.resources.displayMetrics
+        val (wide, high) = forcedSize(act, want)
+        if (dm.widthPixels != wide || dm.heightPixels != high || dm.densityDpi != forcedDpi(act, want)) applyLayout(act)
+    }
+
     /** Tells the app its screen is narrower or wider than it is, by changing how big a dp is. Called again on every turn of the screen. */
     fun applyLayout(act: Activity) {
         val want = layout(act)

@@ -542,6 +542,7 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && browser.devMode) DevTools.keepLayout(this)
         showTouch(ev)
         if (browser.devMode && DevTools.gestureOn(this)) DevTools.gesture(this, ev)
         when (ev.actionMasked) {

@@ -255,7 +255,7 @@ function openImageEditor(o){
       m.el.classList.add("ep-in");
       slideShut(m);
     }
-    let at = 0, adv = null, drag = null; const hist = [];
+    let at = 0, adv = null, drag = null, behind = null; const hist = [];
     const q = s => m.body.querySelector(s), cv = q("#iedC"), g = cv.getContext("2d");
     const dims = () => S.rot % 2 ? [im.naturalHeight, im.naturalWidth] : [im.naturalWidth, im.naturalHeight];
     const kk = () => { const [w, h] = dims(); return (S.fit === "fill" ? Math.max : Math.min)(W0 / w, H0 / h) * S.zoom; };
@@ -780,7 +780,7 @@ function openImageEditor(o){
     function openAdvanced(){
       const wait = needPacks();
       if (wait) { if (!advAsked) { advAsked = true; wait.then(() => { advAsked = false; if (!m.closed) openAdvanced(); }); } return; }
-      const view = q(".ied-view"), done = () => { saved = true; const none = o.blank && o.clear && S.bg === -1 && !S.items.some(t => !empty(t)) && !S.strokes.length && S.fade === "none"; out = none ? null : render(); adv.close(); m.close(!none); };
+      const view = q(".ied-view"), done = () => { saved = true; const none = o.blank && o.clear && S.bg === -1 && !S.items.some(t => !empty(t)) && !S.strokes.length && S.fade === "none"; out = none ? null : render(); adv.close(); m.el._in = Date.now(); m.close(!none); };   // the basic editor goes with it, unseen, so it must not slide
       // the built-in fonts load on first use, so fetch them now and redraw once they are in
       if (document.fonts) Promise.all(["500 20px v-round", "800 20px v-round", "20px v-script", "20px v-poster"].map(f => document.fonts.load(f))).then(() => draw()).catch(() => {});
       const b = (a, label, v) => '<button class="btn sm" type="button" data-a="' + a + '"' + (v !== undefined ? ' data-v="' + v + '"' : "") + ">" + label + "</button>";
@@ -860,8 +860,8 @@ function openImageEditor(o){
         while (card.nextElementSibling && !card.nextElementSibling.matches("h4, .iex-photo, .iex-grp")) card.appendChild(card.nextElementSibling);
       });
       w.el.style.setProperty("--iex-grain", iexGrain());
-      // made from nothing: there is no basic editor to go back to, so this window slides in and out itself
-      if (o.blank) { w.el.classList.add("iex-blank", "ep-in", "ep-hold"); slideShut(w); requestAnimationFrame(() => requestAnimationFrame(() => w.el.classList.remove("ep-hold")));   // drawn before it slides, like Edit link
+      // made from nothing: there is no basic editor to go back to, so closing leaves straight away
+      if (o.blank) { w.el.classList.add("iex-blank");
         const was = state(); w.dirty = () => state() !== was; }
       // the tallest seen at this width, so a keyboard opening doesn't count as turning the screen
       const tall = {};
@@ -882,6 +882,10 @@ function openImageEditor(o){
       else hd.prepend(tb("iex-basic", "‹ Basic", "Back to the basic editor", () => w.close()));
       hd.append(bUndo, bRedo, tb("iex-done pri", "Done", "Save the picture", done));
       const $ = x => w.body.querySelector(x), $$ = x => [...w.body.querySelectorAll(x)];
+      // the picture itself moves in here, so a copy holds its place in the basic editor while that can still be seen
+      const copy = o.blank ? null : cv.cloneNode();
+      if (copy) { copy.removeAttribute("id"); copy.getContext("2d").drawImage(cv, 0, 0); cv.after(copy); }
+      fullFade(w, o.blank ? (behind ? [behind] : []) : [m.el], () => { if (copy) copy.remove(); });
       $(".iex-stage").appendChild(cv);
       $(".iex-stage").insertAdjacentHTML("beforeend", bar("iex-bar"));
       lay();
@@ -1082,6 +1086,10 @@ function openImageEditor(o){
     hist[0] = state(); syncSl();   // as first drawn, or a tap that changed nothing would count as a change
     const asOpened = hist[0];
     m.dirty = () => state() !== asOpened;
-    if (o.blank) { m.el.style.visibility = "hidden"; openAdvanced(); }
+    if (o.blank) {   // unseen, but it still takes the taps while the stickers are fetched
+      m.el.style.opacity = 0; m.el.querySelector(".sheet").style.visibility = "hidden";
+      behind = modals.length > 1 ? modals[modals.length - 2].el : null; if (behind) behind.classList.add("fpf-see");
+      openAdvanced();
+    }
   });
 }

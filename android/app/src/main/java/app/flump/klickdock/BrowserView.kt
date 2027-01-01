@@ -6451,6 +6451,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
      */
     private fun placeLow(w: android.view.Window?, fill: Int, width: Int = 0) {
         if (w == null) return
+        if (devMode) DevTools.keepLayout(act)
         val dm = resources.displayMetrics
         val winDp = (maxOf(dm.widthPixels, 1) / dm.density).toInt()
         val wide = if (width > 0) width else if (winDp >= 600) dp(minOf(winDp - 32, 600)) else dm.widthPixels

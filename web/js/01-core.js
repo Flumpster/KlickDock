@@ -792,6 +792,32 @@ function slidOff(wrap, fn){
     Promise.all(a.map(x => x.finished)).then(end, end);
   });
 }
+// A window that fills the screen fades in and out instead of sliding. What it covers stays still underneath and is in sight until the fade is over.
+function fullFade(m, under, settled){
+  const el = m.el, shut = m.close; let on = true;
+  const done = () => { if (!on) return; on = false; el.classList.remove("fpf-hold", "fpf-on"); under.forEach(x => x.classList.remove("fpf-see")); if (settled) settled(); };
+  under.forEach(x => x.classList.add("fpf-see"));
+  el.classList.add("fpf-hold");   // drawn first, or a slow first picture would swallow the fade
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!on) return; el.classList.remove("fpf-hold"); el.classList.add("fpf-on"); slidOff(el, done); }));
+  // the window itself closes at once, and a copy of it fades, so nothing waits and a second tap finds nothing to press
+  m.close = v => {
+    if (m.closed) return;
+    const seen = getComputedStyle(el.querySelector(".sheet")).opacity, ghost = el.cloneNode(true);
+    const was = el.querySelectorAll("*"), now = ghost.querySelectorAll("*");
+    was.forEach((x, i) => {
+      if (x.tagName === "CANVAS" && x.width && x.height) now[i].getContext("2d").drawImage(x, 0, 0);
+      now[i].removeAttribute("id");
+    });
+    done();
+    ghost.classList.remove("fpf-hold", "fpf-on"); ghost.classList.add("fpf-gone"); ghost.setAttribute("aria-hidden", "true");
+    ghost.querySelector(".sheet").style.opacity = seen;
+    const tops = [...was].map((x, i) => [now[i], x.scrollTop, x.scrollLeft]).filter(x => x[1] || x[2]);
+    el.after(ghost); tops.forEach(x => { x[0].scrollTop = x[1]; x[0].scrollLeft = x[2]; });
+    slidOff(ghost, () => ghost.remove());
+    shut(v);
+  };
+}
+const fullGoing = () => !!document.querySelector("#layer .fpf-gone");
 function sfLeave(wrap){
   if (["km-wrap", "iex-wrap", "sf-own", "ep-out", "sf-away"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
   if (sfUnseen(wrap)) return;
@@ -868,6 +894,7 @@ function sfStack(){
   let taken = false, sent = false;
   for (let i = L.length - 1; i >= 0; i--) {
     const el = L[i], c = el.classList;
+    if (taken && c.contains("m-under") && !c.contains("sf-away")) continue;   // hidden under the picture editor, and has to be in its place when that fades
     if (taken && !own(el)) { if (!c.contains("sf-away")) sent = true; c.add("sf-away"); c.remove("sf-after", "sf-return"); }
     else if (c.contains("sf-away")) { c.remove("sf-away"); c.add("sf-return"); el._in = Date.now(); }
     if (!["sf-own", "m-tuck"].some(x => c.contains(x))) taken = true;
