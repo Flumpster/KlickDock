@@ -6,7 +6,7 @@ let shown = 120;
 const sel = new Set();
 let selecting = false, selManual = false;
 
-const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Last opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder" };
+const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Recently opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder" };
 const SORTS = { best: "Best match", new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Last opened", mine: "My order" };
 let reordering = false, folderReordering = false;
 const SIDE_TAGS = 40;   // the rest are in the Tags window
@@ -225,7 +225,7 @@ function viewTitle(){
   if (view.t === "tag") return "#" + view.id;
   return VIEW_NAMES[view.t] || "All links";
 }
-// cards, list or launcher is remembered for each section and each folder. Last opened starts as a list.
+// cards, list or launcher is remembered for each section and each folder. Recently opened starts as a list.
 function layoutKey(){ return view.t === "vault" ? "vault:" + (query ? "search" : VAULT.tab) : query ? "search" : view.t === "folder" || view.t === "tag" ? view.t + ":" + view.id : view.t; }
 // "vault" alone is the one choice all password lists used to share, still the start for any not yet picked
 function layoutMode(){ const k = layoutKey(), v = db.settings.views || {}; return v[k] || (k.startsWith("vault:") && v.vault) || (k === "recent" ? "list" : db.settings.view); }
@@ -277,7 +277,7 @@ function renderSide(){
   h += sideItem("all", "", IC.layers, "All links", L.length);
   h += sideItem("pinned", "", IC.pin, "Pinned", L.filter(l => l.pin).length);
   h += sideItem("later", "", IC.later, "Reading list", unread).replace("Reading list</span>", "Reading list" + (unread ? '<span class="rl-new">New</span>' : "") + "</span>");
-  h += sideItem("recent", "", IC.clock, "Last opened", L.filter(l => l.opened).length);
+  h += sideItem("recent", "", IC.clock, "Recently opened", L.filter(l => l.opened).length);
   if (db.folders.length) h += sideItem("inbox", "", IC.inbox, "No folder", L.filter(l => !l.folder).length);
   if (dead) h += sideItem("dead", "", IC.alert, "Dead links", dead, " bad");
   if (moved) h += sideItem("moved", "", IC.link, "Address changed", moved);
@@ -821,6 +821,7 @@ function render(){
   $("q").placeholder = view.t === "vault" ? "Search passwords" : view.t === "trash" ? "Search Trash" : inPriv() ? "Search Private" : innerWidth < 560 ? "Search links" : "Search links, tags and notes";
   document.body.classList.toggle("vaultview", view.t === "vault");
   renderSide(); renderMain(); renderSel();
+  if (resAgain) resAgain();
 }
 
 // ---- selecting ----
@@ -1750,7 +1751,7 @@ function listAct(a){
   if (a === "add") openEditor(null);
   else if (a === "import") importDialog();
   else if (a === "newFolder") newFolderFlow();
-  else if (a === "clearRecent") withUndo("Last opened cleared", () => db.links.forEach(l => { if (l.opened) l.opened = 0; }));
+  else if (a === "clearRecent") withUndo("Recently opened list cleared", () => db.links.forEach(l => { if (l.opened) l.opened = 0; }));
   else if (a === "laterRead") { const L = visibleLinks(); rlDo(L, "Marked " + plural(L.length, "link") + " as read", l => rlRead(l, true)); }
   else if (a === "laterClear") { const L = visibleLinks(); rlDo(L, "Removed " + plural(L.length, "link") + " from the reading list", l => rlSet(l, false)); }
   else if (a === "editTags") tagsDialog();

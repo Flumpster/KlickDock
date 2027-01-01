@@ -723,6 +723,7 @@ const moreBtn = n => n > 0 ? '<button class="btn ckd-more" data-more>Show ' + Ma
 // The tabs stay under the finger while the list below them gets shorter.
 function holdSize(m){ const b = m.el.querySelector(".sheet"); b.style.minHeight = ""; m._h = Math.max(m._h || 0, b.offsetHeight); b.style.minHeight = "min(" + m._h + "px, 88vh)"; m.foot.style.marginTop = "auto"; }
 function freeSize(m){ m.el.querySelector(".sheet").style.minHeight = ""; m._h = 0; }
+let resAgain = null;   // the Check links window, drawn again along with the library
 function checkDialog(){
   const here = visibleLinks(), all = db.links.filter(l => !isPrivLink(l));
   // inside a folder, a tag or a search you choose, and the private folder is only ever checked from inside itself
@@ -730,12 +731,14 @@ function checkDialog(){
   let list = part ? here : all, tab = "", max = RES_STEP, ran = null, notes = "", head = "";
   // the three boxes count up during a check, and afterwards each one opens its own list below
   const TILES = [["dead", IC.linkoff, "Dead"], ["moved", IC.link, "Moved"], ["shaky", IC.clock, "Not sure"]];
-  const m = modal({ title: "Check links", sticky: true, onClose: () => nat("stopLooks"), body:
+  const m = modal({ title: "Check links", sticky: true, onClose: () => { resAgain = null; nat("stopLooks"); }, body:
     (part ? '<div class="seg full txt ckd-what" id="ckWhat"><button type="button" class="on" data-w="part">' + (query ? "This search" : view.t === "folder" ? "This folder" : view.t === "tag" ? "This tag" : "This list") + '</button><button type="button" data-w="all">Everything</button></div>' : "") +
     '<div class="ckd-top"><b id="ckInfo"></b><span id="ckN"></span></div><div class="bar ckd-bar" id="ckPg"><i id="ckBar"></i></div>' +
     '<div class="ckd-tiles">' + TILES.map(([k, ic, t]) => '<button type="button" class="ckd-t ckd-' + k + '" data-tab="' + k + '" disabled><span class="ckd-n">' + ic + '<b>–</b></span><span>' + t + '</span></button>').join("") + '</div>' +
     '<p class="muted ckd-say" id="ckSay"></p><div id="ckRes"></div>',
     actions: [{ label: "Close" }] });
+  // whatever is done from a link's own menu shows here too, once this window is the one in front
+  m.again = resAgain = () => { if (modals[modals.length - 1] === m) show(); };
   const q = s => m.body.querySelector(s), info = q("#ckInfo"), bar = q("#ckBar"), nTxt = q("#ckN"), sayTxt = q("#ckSay"), resBox = q("#ckRes"), what = q("#ckWhat");
   m.shows = () => list.some(isPrivLink);
   // n is how many of each, or null when nothing here has been checked yet
@@ -780,7 +783,8 @@ function checkDialog(){
       const twin = tab === "moved" ? twinOf(l, l.st.to) : null;
       const why = tab !== "moved" ? ckWhy(l) : twin ? "Already saved as “" + (twin.title || domain(twin.url)) + "”" : farMove(l) ? "Now on another site, " + domain(l.st.to) : "Now at " + l.st.to.replace(/^https?:\/\/(www\.)?/, "");
       return '<div class="res" data-id="' + esc(l.id) + '"><div class="rb" data-open role="button" tabindex="0"><b>' + esc(l.title || domain(l.url)) + '</b><span>' + esc(why) + '</span></div>' +
-        (tab === "moved" ? '<button class="btn sm" data-fix>' + (twin ? "Merge" : "Update") + '</button>' : tab === "dead" ? '<button class="btn sm danger" data-del>Delete</button>' : '<button class="btn sm" data-open>Open</button>') + '</div>';
+        (tab === "moved" ? '<button class="btn sm" data-fix>' + (twin ? "Merge" : "Update") + '</button>' : tab === "dead" ? '<button class="btn sm danger" data-del>Delete</button>' : "") +
+        '<button class="more" data-menu aria-label="More">' + IC.dots + '</button></div>';
     };
     sayTxt.textContent = say[tab] + (notes ? " " + notes : "");
     resBox.innerHTML = L.slice(0, max).map(row).join("") + moreBtn(L.length - max);
@@ -878,7 +882,8 @@ function checkDialog(){
       tab = t.dataset.tab; max = RES_STEP; show(); m.body.scrollTop = 0; return; }
     if (e.target.closest("[data-more]")) { max += RES_STEP; show(); return; }
     const r = e.target.closest(".res"), l = r && byId(r.dataset.id); if (!l) return;
-    if (e.target.closest("[data-del]")) drop([l]);
+    if (e.target.closest("[data-menu]")) linkMenu(l);
+    else if (e.target.closest("[data-del]")) drop([l]);
     else if (e.target.closest("[data-fix]")) { if (isMoved(l)) moveLink(l, l.st.to, show); show(); }
     else if (e.target.closest("[data-open]")) openLink(l);
   });

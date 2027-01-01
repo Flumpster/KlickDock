@@ -385,6 +385,9 @@ html[data-theme="light"] .ckd-moved.has svg { color: #0b7fa8; }
 .ckd-more { display: flex; margin: 12px auto 4px; }
 .ckd-tabs button:disabled { opacity: .5; }
 .res .rb[data-open] { cursor: pointer; }
+.res .more { position: relative; right: auto; top: auto; width: 32px; height: 32px; border-radius: 16px; flex: none; backdrop-filter: none; }
+.res .more svg { width: 18px; height: 18px; }
+.res .more::after { content: ""; position: absolute; inset: -8px 0 -8px -4px; }
 .seg.full { display: flex; width: 100%; }
 .seg.full button { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 400px) { .seg.full button { font-size: 13px; padding: 0 3px; } }
