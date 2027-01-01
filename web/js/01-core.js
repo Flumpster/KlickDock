@@ -881,7 +881,9 @@ function menuSheet(title, items, sub, at, from){
   if (at) {
     const r = at.getBoundingClientRect();
     m.el.style.setProperty("--km-top", Math.round(r.bottom + 2) + "px");
-    m.el.style.setProperty("--km-right", Math.max(6, Math.round(innerWidth - r.right)) + "px");
+    // the tabs button is on the left on wide screens, so its menu opens to the right
+    if (at.id === "tabsBtn" && r.left + r.right < innerWidth) { m.el.classList.add("km-left"); m.el.style.setProperty("--km-left", Math.max(6, Math.round(r.left)) + "px"); }
+    else m.el.style.setProperty("--km-right", Math.max(6, Math.round(innerWidth - r.right)) + "px");
     m.el.querySelector(".sheet").setAttribute("aria-label", title);
   }
   const list = m.body.querySelector(".menu-list");

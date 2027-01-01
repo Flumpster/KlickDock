@@ -631,7 +631,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
         bar.setPadding(dp(4), dp(4), dp(4), dp(4))
-        downBtn = icon(R.drawable.ic_home, "Home") { hide() }
+        downBtn = icon(R.drawable.ic_home, "Home") { if (android.os.SystemClock.uptimeMillis() - cameAt > DOUBLE_TAP) { leftAt = android.os.SystemClock.uptimeMillis(); hide() } }
         downBtn.translationZ = 1f   // over the tabs that slide under it, and first to get the touch
         downBtn.outlineProvider = null   // no shadow from being raised
         backBtn = icon(R.drawable.ic_back, "Back") { current?.let { stepBack(it) } }
@@ -1027,6 +1027,18 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         if (!u.startsWith("http") || humanCheckUrl(r.url) || !AdBlock.shouldBlock(u, page, reqType(r))) return null
         val swap = AdBlock.redirect(u, page, reqType(r))?.let { Standins.get(it) }
         return if (swap != null) swapResponse(r, swap) else blockedResponse(r)
+    }
+
+    // on wide screens the library's tabs button and the house are in the same place, so the second half of a double tap must not go straight back
+    private val DOUBLE_TAP = 350L
+    private var cameAt = 0L   // when the tabs button opened the browser
+    private var leftAt = 0L   // when the house closed it
+    /** The library's tabs button. */
+    fun showTapped() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - leftAt < DOUBLE_TAP) return
+        cameAt = now
+        show()
     }
 
     fun show() {

@@ -9,7 +9,7 @@ const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "vaultPhoneOff", "f
 // How the library looks (cards or a list, the order, the app text) is kept for each device too, but unlike those above it is in backups
 const syOwnLook = k => ["view", "views", "sort", "sorts", "recentSort", "themeDark", "themeLight"].includes(k) || /^t[A-Z]/.test(k);
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }
-function sySave(s){ lsKeep(SKEY, JSON.stringify(s)); }
+function sySave(s){ lsKeep(SKEY, JSON.stringify(s)); syTopSoon(); }
 const syOn = () => !!syState().on;
 
 // the same data always gives the same text, whatever order the keys were added in
@@ -351,8 +351,8 @@ function syncNow(manual){
     // only something the person has to settle is worth a message, and only once
     if (need) { if (!told && !manual && !modals.length) toast("Google Drive sync has stopped", { action: "See why", fn: () => syncDialog() }); }
     else syncSoon([30000, 60000, 180000, 600000][Math.min(syTries++, 3)]);
-  }).then(() => { syRunning = null; syAt = 0; syNote(); });
-  syNote();
+  }).then(() => { syRunning = null; syAt = 0; syNote(); syTopSoon(); });
+  syNote(); syTop();
   return syRunning;
 }
 window.addEventListener("online", () => { const st = syState(); if (st.on && st.err && !st.need) syncSoon(1500); });
@@ -496,6 +496,7 @@ function syncDirty(){
   // with the sync window up only the app itself can have changed something, such as a cover for a link that just came in
   const top = modals[modals.length - 1], own = !!(top && top.sync);
   if (!own) syWaits = true;
+  syTopSoon();
   syncSoon(own ? 3000 : 15000);
 }
 // passwords left waiting are combined as soon as the vault is opened
@@ -510,6 +511,33 @@ function syncUnlocked(){
   Promise.resolve(syRunning).then(() => syncNow(true)).then(() => { const st = syState(); if (st.on && !st.held && !st.err) toast("Passwords synced"); });
 }
 function syncVaultGone(){ const st = syState(); if (st.on) { st.vgone = true; sySave(st); } }
+
+// ---- the cloud in the top bar of wide screens: a tick when all is the same, plain while something waits, a spinner at work, red when it needs you ----
+const SY_CLOUD = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 0 0 .6-8.96A6.5 6.5 0 0 0 5.6 11.2 4 4 0 0 0 6.5 19z"/>' + d + '</svg>';
+let syTopWait = 0, syTopIs = "", syTopAt = 0;
+function syTopSoon(ms){ clearTimeout(syTopWait); syTopWait = setTimeout(syTop, ms || 30); }
+function syTop(){
+  const b = $("syncBtn"), st = syState(); if (!b) return;
+  // a quick sync still turns for a moment, so it can be seen that something happened
+  const left = syTopIs === "busy" && !syRunning && st.on ? 600 - (now() - syTopAt) : 0;
+  if (left > 0) { syTopSoon(left); return; }
+  const is = !st.on ? "off" : syRunning ? "busy" : st.need || st.split ? "bad" : syWaits || st.err || !st.last ? "waits" : "ok";
+  if (is === syTopIs) return;
+  if (is === "busy") syTopAt = now();
+  syTopIs = is;
+  b.hidden = is === "off";
+  b.classList.toggle("ktr-bad", is === "bad");
+  b.setAttribute("aria-label", { busy: "Syncing", bad: "Sync needs a look", waits: "Sync now, changes are waiting" }[is] || "Synced, sync now");
+  b.innerHTML = is === "off" ? "" : is === "busy" ? SY_SPIN : SY_CLOUD({ ok: '<path d="m9.2 13.8 2 2 3.6-3.8"/>', bad: '<path d="M12 11v2.6M12 16.2v.01"/>' }[is] || "");
+}
+// a tap syncs, or opens the sync window when something needs settling. A hold always opens it
+function syTopTap(){
+  const st = syState();
+  if (!st.on || syRunning) return;
+  if (st.need || st.split) { syncDialog(); return; }
+  if (syBusyUi()) { toast("It will sync when you’re done here"); syncSoon(10000); return; }
+  syncNow(true).then(() => { const end = syState(); if (end.on && end.err && !modals.length) toast(end.err, { ms: 6000 }); });
+}
 
 // ---- turning it on, and the sync window ----
 let syTurning = false, syTurnSay = "", syTurnShow = () => {};

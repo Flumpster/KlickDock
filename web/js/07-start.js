@@ -61,18 +61,18 @@ window.__tabs = n => {
   b.hidden = !SHOW_NAT; b.innerHTML = IC.tabs + '<span>' + t + '</span>';
 };
 // ---- a tap on the tabs button opens the browser, a hold opens a menu with every open tab ----
-function bindTabsBtn(){
-  const b = $("tabsBtn");
+function bindTabsBtn(){ tapOrHold($("tabsBtn"), () => nat("showBrowser"), openTabMenu); }
+function tapOrHold(b, tap, hold){
   let t = 0, x = 0, y = 0, held = false;
   const stop = () => { clearTimeout(t); t = 0; };
   b.addEventListener("pointerdown", e => {
     held = false; x = e.clientX; y = e.clientY; stop();
-    if (e.button === 0) t = setTimeout(() => { held = true; openTabMenu(); try { navigator.vibrate && navigator.vibrate(12); } catch (err) {} }, 340);
+    if (e.button === 0) t = setTimeout(() => { held = true; hold(); try { navigator.vibrate && navigator.vibrate(12); } catch (err) {} }, 340);
   });
   b.addEventListener("pointermove", e => { if (t && Math.hypot(e.clientX - x, e.clientY - y) > 10) stop(); });
   ["pointerup", "pointercancel", "pointerleave"].forEach(n => b.addEventListener(n, stop));
-  b.addEventListener("contextmenu", e => { e.preventDefault(); stop(); if (!held) { held = true; openTabMenu(); } });
-  b.onclick = () => { if (held) { held = false; return; } nat("showBrowser"); };
+  b.addEventListener("contextmenu", e => { e.preventDefault(); stop(); if (!held) { held = true; hold(); } });
+  b.onclick = () => { if (held) { held = false; return; } tap(); };
 }
 // the browser answers with its open tabs through __tabList. Private tabs are never in the list
 function openTabMenu(){ nat("tabMenu"); }
@@ -157,6 +157,9 @@ function boot(){
   $("qClear").innerHTML = IC.x;
   $("toolsBtn").innerHTML = IC.dots;
   bindTabsBtn();
+  tapOrHold($("syncBtn"), syTopTap, () => { if (syOn() && !modals.length) syncDialog(); });
+  $("laterBtn").onclick = () => { if (!folderReordering) setView("later"); };
+  syTop();
   window.__tabs(tabsN);
   $("fab").innerHTML = IC.plus + '<span>Add link</span>';
   applyTheme(); pushEngine(); pushHues(); nat("setLock", lockSpec()); nat("setPhoneUnlock", !db.settings.vaultPhoneOff);

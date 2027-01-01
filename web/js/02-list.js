@@ -259,11 +259,19 @@ const held = () => dragEnd ? (dragMissed = true) : false;
 function dragOver(){ dragEnd = null; setTimeout(() => { if (dragMissed && !dragEnd) { dragMissed = false; render(); } }, 500); }
 const searchKey = () => query ? "on" + hereOnly() : "";
 let drawnSearch = "";
+// the reading list in the top bar of wide screens, with how many are unread
+function laterTop(n){
+  const b = $("laterBtn"), t = n > 99 ? "99+" : n;
+  b.classList.toggle("ktr-on", view.t === "later" && !query);
+  b.setAttribute("aria-label", "Reading list" + (n ? ", " + n + " unread" : ""));
+  b.innerHTML = IC.later + (n ? '<span class="ktr-n">' + t + '</span>' : "");
+}
 function renderSide(){
   if (held()) return;
   drawnSearch = searchKey();
   const L = db.links.filter(l => !isPrivLink(l));   // private links never count here, the lists don’t show them
   const unread = L.filter(l => l.later && !l.read).length;
+  laterTop(unread);
   const dead = L.filter(isDead).length, moved = L.filter(isMoved).length;
   let h = '<div class="side-h"><span>Library</span></div>';
   h += sideItem("all", "", IC.layers, "All links", L.length);

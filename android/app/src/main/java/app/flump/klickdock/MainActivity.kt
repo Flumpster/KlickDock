@@ -1396,7 +1396,7 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun showBrowser() { runOnUiThread { browser.show() } }
+        fun showBrowser() { runOnUiThread { browser.showTapped() } }
 
         /** The hold menu on the library's tabs button. The list goes back through the page's __tabList. */
         @JavascriptInterface

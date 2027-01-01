@@ -904,6 +904,20 @@ textarea.iex-ta { min-height: 46px; resize: none; line-height: 1.3; }
 [data-theme="light"] .tile .ic { background: var(--paper); }
 .side-h button.addbtn, .side-h button.fre:not(.on) { color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }   /* grey like the buttons above the list, orange only while dragging folders */
 #tabsBtn { box-shadow: inset 0 0 0 1px rgba(var(--acd),.55); }
+/* wide screens: the tabs button is first, in the same place as the browser's home button, with just the name beside it */
+@media (min-width: 900px) {
+  #tabsBtn:not([hidden]) { order: -1; margin-right: 4px; }
+  #top:has(#tabsBtn:not([hidden])) .brand svg { display: none; }
+  #top .search { max-width: 1100px; }
+}
+/* sync and the reading list at the right end, only where the bar is wide (ktr-) */
+#syncBtn, #laterBtn { position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#syncBtn[hidden] { display: none; }
+#syncBtn svg, #laterBtn svg { width: 22px; height: 22px; }
+#syncBtn.ktr-bad { color: var(--bad); }
+#laterBtn.ktr-on { color: var(--accent); }
+.ktr-n { position: absolute; top: 2px; left: 23px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; line-height: 17px; font-weight: 700; text-align: center; }
+@media (max-width: 899px) { #syncBtn, #laterBtn { display: none; } }
 .side-item.fixedrow .ct { display: none; }
 
 /* ---- first-run intro and spotlight tour (follows the app theme) ---- */
@@ -1518,6 +1532,7 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 /* ---------- library menu (drop-down like the browser's) ---------- */
 #layer .modal.km-wrap { display: block; padding: 0; background: transparent; }
 #layer .modal.km-wrap .sheet { position: absolute; top: var(--km-top); right: var(--km-right); width: 266px; max-width: calc(100vw - 12px); max-height: calc(100vh - var(--km-top) - 8px); max-height: calc(100dvh - var(--km-top) - 8px); border: 1px solid var(--line); border-radius: 18px; animation: kmIn .14s ease-out; transform-origin: top right; }
+#layer .modal.km-wrap.km-left .sheet { right: auto; left: var(--km-left); transform-origin: top left; }
 .km-wrap .sh-head { display: none; }
 .km-wrap .sh-body { padding: 6px 6px; }
 .km-wrap .menu-list { margin: 0; }
