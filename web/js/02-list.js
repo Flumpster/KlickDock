@@ -233,6 +233,7 @@ function layoutMode(){ const k = layoutKey(), v = db.settings.views || {}; retur
 function setLayout(mode){ if (mode !== layoutMode()) kzForget(layoutKey()); db.settings.views = { ...(db.settings.views || {}), [layoutKey()]: mode }; }
 let atTop = false;   // the list about to be drawn starts at its top, wherever the one before it was
 function setView(t, id){
+  if (overIs) { overOff(); nat("hideBrowser"); }   // another page of the library was asked for, so that is where it goes
   const came = view.t, moved = t !== came || (id || "") !== view.id || !!query;
   query = ""; searchHere = searchFrom = null;
   view = { t, id: id || "" };

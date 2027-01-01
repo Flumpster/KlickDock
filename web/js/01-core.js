@@ -947,6 +947,28 @@ function kbEnter(m, e){
   e.preventDefault();
   if (all[i + 1]) all[i + 1].focus(); else { const b = m.foot.querySelector(".pri, .danger-pri"); if (b) b.click(); }
 }
+// ---- a window over a web page ----
+// Edit link opened from the browser comes up over the page. The library is in front then, with only its windows to be seen (ovb-on).
+let overIs = false, overFn = null, overTm = 0;
+function overOn(){
+  if (modals.length) return false;   // something is still open in the library, so that is where it goes
+  overIs = true; overFn = null; $("toasts").textContent = "";
+  document.documentElement.classList.add("ovb-on"); return true;
+}
+function overOff(){ overIs = false; clearTimeout(overTm); document.documentElement.classList.remove("ovb-on"); }
+// Once the last window has slid away the browser is in front again, and shows the message that was left, such as Undo
+function overLook(){
+  if (!overIs) return;
+  clearTimeout(overTm);
+  overTm = setTimeout(() => {
+    if (!overIs || modals.length) return;
+    if (document.querySelector("#layer .modal")) return overLook();   // still sliding
+    const t = $("toasts").lastChild, b = t && t.querySelector("button");
+    overFn = b ? b.onclick : null;
+    nat("overDone", t ? t.querySelector("span").textContent : "", b ? b.textContent : "");
+    $("toasts").textContent = "";
+  }, 40);
+}
 function modal(o){
   sfOpened++;
   const wrap = document.createElement("div");
@@ -962,7 +984,7 @@ function modal(o){
   const body = wrap.querySelector(".sh-body"), foot = wrap.querySelector(".sh-foot");
   if (typeof o.body === "string") body.innerHTML = o.body; else if (o.body) body.appendChild(o.body);
   const m = { el: wrap, body, foot, closed: false };
-  m.close = v => { if (m.closed) return; m.closed = true; sfShutAt = sfOpened; queueMicrotask(() => { sfShutAt = -1; }); const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); sfLeave(wrap); wrap.remove(); sfStack(); if (o.onClose) o.onClose(v); const top = modals[modals.length - 1]; if (top && top.again) top.again(); };
+  m.close = v => { if (m.closed) return; m.closed = true; sfShutAt = sfOpened; queueMicrotask(() => { sfShutAt = -1; }); const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1); sfLeave(wrap); wrap.remove(); sfStack(); if (o.onClose) o.onClose(v); const top = modals[modals.length - 1]; if (top && top.again) top.again(); overLook(); };
   m.setActions = list => {
     foot.innerHTML = "";
     // the cross at the top does the closing, so a button that only closes is left out

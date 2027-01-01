@@ -42,7 +42,8 @@ window.KD = {
   keepStore: () => keepStore(), putStoreBack: () => putStoreBack(),
   findSel(src, small){ if (findNow) findNow.sel(src, small); },
   findShot(data){ if (findNow && findNow.shot) findNow.shot(data); },
-  editLink(id){ const l = byId(id); if (l) openEditor(l); },
+  editLink(id){ const l = byId(id); if (l) openEditor(l); return !!l; },
+  overOn: () => overOn(), overOff: () => overOff(), overTap: () => { const f = overFn; overFn = null; if (f) f(); },
   unpinLink(id){ const l = byId(id); if (l) { l.pin = false; persist(); render(); } },
   deleteLink(id){ const l = byId(id); if (l) { trashLinks([l]); db.links = db.links.filter(x => x.id !== id); persist(); render(); } },
   saveFromBrowser(url, title, later){

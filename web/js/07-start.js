@@ -26,6 +26,7 @@ function seedDemo(){
 // Back (and Escape) undoes one thing at a time: whatever is on top goes first, then the mode, then the search, then the section.
 function onBack(){
   if (closePops()) return true;
+  if (overIs && !modals.length) { overLook(); return true; }   // the library behind a web page is left as it is
   if (modals.length) { closeTopModal(); return true; }
   const ved = document.querySelector(".vedit"); if (ved) {
     ved.querySelector("#edX").click();   // the cross itself asks when there is something to lose

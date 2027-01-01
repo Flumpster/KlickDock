@@ -872,7 +872,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         return RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), shape, mask)
     }
 
-    private fun syncNavBar() { act.setStatusBar(if (isOpen) barC else null); act.underNav() }
+    private fun syncNavBar() { act.setStatusBar(if (visibility == View.VISIBLE) barC else null); act.underNav() }
 
     private fun applyColors() {
         act.setPrivateBars(priv)
@@ -1019,7 +1019,25 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
 
     // ---------- tabs ----------
 
-    val isOpen: Boolean get() = visibility == View.VISIBLE
+    /** On screen and in use. Not while a window of the library is up over the page. */
+    val isOpen: Boolean get() = visibility == View.VISIBLE && !under
+    /** A window of the library is up, with the page still to be seen behind it (MainActivity.editLinkFromBrowser). */
+    var under = false
+        private set
+    fun goUnder() {
+        dropCards(); flickDone(); closeFind(); hideAf(); hideSuggest()
+        address.clearFocus()
+        hideKeyboard()
+        under = true
+    }
+    fun comeUp() {
+        if (!under) return
+        under = false
+        current?.let { it.web.onResume(); if (!keysUp()) it.web.requestFocus() }
+        refreshStar()
+        buildStart()   // a pinned link may have a new name or picture
+        post { askWaiting() }
+    }
     val tabCount: Int get() = normalTabs.size
 
     // ---- the library's hold menu on its tabs button. It only ever sees the normal tabs ----
@@ -1099,6 +1117,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     fun show() {
+        act.endOver()
         dropCards()
         if (tabs.isEmpty()) newTab()
         visibility = View.VISIBLE
@@ -3783,7 +3802,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (priv) { showThemedMenu(this, false, listOf(MItem("Share", icon = R.drawable.ic_menu_share) { act.shareText(url, title) }), at = box, tiles = true); return }
         val q = org.json.JSONObject.quote(id)
         showThemedMenu(this, false, listOf(
-            MItem("Edit", icon = R.drawable.ic_menu_edit) { hide(); act.js("try{KD.editLink(" + q + ")}catch(e){}") },
+            MItem("Edit", icon = R.drawable.ic_menu_edit) { act.editLinkFromBrowser(id) },
             MItem("Unpin", icon = R.drawable.ic_menu_unpin) { act.js("try{KD.unpinLink(" + q + ")}catch(e){}"); act.toast("Unpinned") },
             MItem("Share", icon = R.drawable.ic_menu_share) { act.shareText(url, title) },
             MItem("Delete", icon = R.drawable.ic_menu_delete, danger = true) { confirmDelete(id, title.ifEmpty { hostOf(url) }) }
@@ -4124,6 +4143,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     /** Asks the library whether this page is saved, and shows the star filled or not. */
+    fun starAgain() = refreshStar()
+
     private fun refreshStar(tries: Int = 0) {
         val url = starFor
         if (url.isEmpty() || priv) return
@@ -5413,7 +5434,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     private var saveToast: View? = null
     /** A pill toast in the app's colours: a green tick, the message, and an Edit button inside a thin ring that counts down over 8 seconds. */
-    fun editToast(msg: String, id: String) {
+    fun editToast(msg: String, id: String) = ringToast(msg, "Edit", true) { act.editLinkFromBrowser(id) }
+
+    fun ringToast(msg: String, label: String, ticked: Boolean, tap: () -> Unit) {
         saveToast?.let { removeView(it) }
         val box = LinearLayout(context)
         box.orientation = LinearLayout.HORIZONTAL
@@ -5426,7 +5449,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         tick.text = "\u2713"; tick.textSize = 13f; tick.typeface = Typeface.DEFAULT_BOLD; tick.gravity = Gravity.CENTER
         tick.setTextColor(0xFF06210F.toInt())
         tick.background = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(okC) }
-        box.addView(tick, LinearLayout.LayoutParams(dp(22), dp(22)).also { it.rightMargin = dp(10) })
+        if (ticked) box.addView(tick, LinearLayout.LayoutParams(dp(22), dp(22)).also { it.rightMargin = dp(10) })
         val tv = android.widget.TextView(context)
         tv.text = msg; tv.setTextColor(inkC); tv.textSize = 14.5f
         box.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -5445,7 +5468,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val edit = FrameLayout(context)
         edit.addView(ringView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val b = android.widget.TextView(context)
-        b.text = "Edit"; b.setTextColor(accentInk); b.textSize = 13.5f; b.typeface = Typeface.DEFAULT_BOLD; b.gravity = Gravity.CENTER
+        b.text = label; b.setTextColor(accentInk); b.textSize = if (label.length > 4) 12f else 13.5f; b.typeface = Typeface.DEFAULT_BOLD; b.gravity = Gravity.CENTER
         edit.addView(b, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         fx(edit, 23)
         box.addView(edit, LinearLayout.LayoutParams(dp(46), dp(46)))
@@ -5464,7 +5487,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) end.run() }
         })
         anim.start()
-        edit.setOnClickListener { anim.cancel(); end.run(); act.editLinkFromBrowser(id) }
+        edit.setOnClickListener { anim.cancel(); end.run(); tap() }
     }
 
     private var lastMenuState = "none"

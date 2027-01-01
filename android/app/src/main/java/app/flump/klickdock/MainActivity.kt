@@ -148,7 +148,7 @@ class MainActivity : Activity() {
         browser.restore()
         window.decorView.post { underNav() }
         web.postDelayed({ try { browser.prewarm() } catch (e: Exception) { } }, 1500)
-        if (browser.isOpen && intent?.action == Intent.ACTION_SEND) browser.hide()   // started by a share: show the library so the add box is seen
+        if (intent?.action == Intent.ACTION_SEND) leaveBrowser()   // started by a share: show the library so the add box is seen
         handleIntent(intent)
         web.loadUrl(appUrl)
     }
@@ -220,6 +220,7 @@ class MainActivity : Activity() {
         if (again) { recreate(); return }
         try {
             picSearch.close()
+            endOver()
             val at = root.indexOfChild(web)
             root.removeView(web)
             web.destroy()
@@ -259,7 +260,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (browser.isOpen && intent?.action == Intent.ACTION_SEND) browser.hide()   // only a shared link takes you back to the library
+        if (intent?.action == Intent.ACTION_SEND) leaveBrowser()   // only a shared link takes you back to the library
         handleIntent(intent)
     }
 
@@ -274,10 +275,52 @@ class MainActivity : Activity() {
 
     fun tabsChanged(n: Int) { js("window.__tabs&&window.__tabs($n)") }
 
-    /** From the browser's save toast: show the library and open that link's edit page. */
+    // ---------- a window of the library over the web page ----------
+
+    /** The library is in front of the browser, see-through but for its window. */
+    private var over = false
+    private var overTurn = 0
+
+    /** From the browser's star and its save message: the link's edit window comes up over the page, and the page is still there after it. */
     fun editLinkFromBrowser(id: String) {
+        val edit = "(function(){try{return KD.editLink(" + JSONObject.quote(id) + ")}catch(e){return false}})()"
+        if (!browser.isOpen) { if (!over) web.evaluateJavascript(edit, null); return }
+        over = true
+        val turn = ++overTurn
+        browser.goUnder()
+        // the library takes itself off the screen first. It only comes to the front once that has been drawn, or it would flash
+        web.evaluateJavascript("(function(){try{return KD.overOn()}catch(e){return false}})()") { r ->
+            if (!over || turn != overTurn) return@evaluateJavascript
+            if (r != "true") { leaveBrowser(); web.evaluateJavascript(edit, null); return@evaluateJavascript }   // the library has something open of its own
+            var up = false
+            fun rise() {
+                if (up || !over || turn != overTurn) return
+                up = true
+                web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                web.bringToFront()
+                web.requestFocus()
+                web.evaluateJavascript(edit) { ok -> if (ok != "true" && turn == overTurn) endOver() }
+            }
+            web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() { override fun onComplete(requestId: Long) { web.post { rise() } } })
+            web.postDelayed({ rise() }, 400L)
+        }
+    }
+
+    /** The window has gone: the browser is in front again. */
+    fun endOver() {
+        if (!over) return
+        over = false
+        browser.bringToFront()
+        web.setBackgroundColor(barColour())
+        setKeyboardRoom(0)
+        js("try{KD.overOff()}catch(e){}")
+        browser.comeUp()
+    }
+
+    /** Back to the library for something that is shown there. */
+    private fun leaveBrowser() {
+        endOver()
         if (browser.isOpen) browser.hide()
-        js("try{KD.editLink(" + JSONObject.quote(id) + ")}catch(e){}")
     }
 
     fun browserHidden() { web.requestFocus() }
@@ -611,7 +654,7 @@ class MainActivity : Activity() {
         }
         window.decorView.systemUiVisibility = flags
         paintBehind(c)
-        web.setBackgroundColor(c)
+        if (!over) web.setBackgroundColor(c)
         browser.setLight(!dark)
         if (::root.isInitialized) DevTools.box(this, root)
     }
@@ -705,7 +748,7 @@ class MainActivity : Activity() {
         window.statusBarColor = statusOverride ?: c
         paintNav()
         paintBehind(c)
-        web.setBackgroundColor(c)
+        if (!over) web.setBackgroundColor(c)
     }
 
     /** What shows behind the app while Android slides or shrinks it. Left alone it keeps the colour the app started in. */
@@ -728,7 +771,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT < 30 || !::browser.isInitialized) return
         val gap = gestureGap()
         val free = !navHidden && gap > 0 && !(browser.devMode && DevTools.fakeScreen(this))
-        val library = free && !browser.isOpen
+        val library = free && browser.visibility != View.VISIBLE
         libUnder = if (library) gap else 0
         tellGap()
         val on = library || (free && topHidden)
@@ -776,7 +819,8 @@ class MainActivity : Activity() {
         if (picSearch.goBack()) return
         // The library gets the first go: it closes a dialog, the selection or a search. Otherwise the app goes to the background.
         web.evaluateJavascript("(function(){try{return window.__onBack?window.__onBack():false}catch(e){return false}})()") { r ->
-            if (r != "true") leaveOnSecondBack()
+            if (r == "true") return@evaluateJavascript
+            if (over) endOver() else leaveOnSecondBack()
         }
     }
 
@@ -1470,7 +1514,19 @@ class MainActivity : Activity() {
 
         /** The library asks the browser to step aside (its tabs stay) so a box it wants to show, like the update prompt, is seen. */
         @JavascriptInterface
-        fun hideBrowser() { runOnUiThread { if (browser.isOpen) browser.hide() } }
+        fun hideBrowser() { runOnUiThread { leaveBrowser() } }
+
+        /** The last window over the web page has gone. A message it left behind is shown by the browser. */
+        @JavascriptInterface
+        fun overDone(msg: String, action: String) {
+            runOnUiThread {
+                if (!over) return@runOnUiThread
+                endOver()
+                if (msg.isEmpty()) return@runOnUiThread
+                if (action.isEmpty()) toast(msg)
+                else browser.ringToast(msg, action, false) { web.evaluateJavascript("try{KD.overTap()}catch(e){}") { browser.starAgain() } }
+            }
+        }
 
         @JavascriptInterface
         fun openExternal(url: String, chooser: Boolean) { this@MainActivity.openExternal(url, chooser) }
