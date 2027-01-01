@@ -1102,8 +1102,8 @@ function promptBox(title, label, value, okLabel, hint){
 function menuSheet(title, items, sub, at, from){
   const m = modal({ title, menu: true, drop: !!at, icon: IC.list, body: (sub ? '<div class="lnk-head">' + esc(sub) + '</div>' : "") + '<div class="menu-list"></div>' });
   if (at) {
-    const r = at.getBoundingClientRect();
-    m.el.style.setProperty("--km-top", Math.round(r.bottom + 2) + "px");
+    const r = at.getBoundingClientRect();   // off the top bar it stands clear of the bar, as the browser's menu does
+    m.el.style.setProperty("--km-top", Math.round(r.bottom + (at.closest("#top") ? 12 : 2)) + "px");
     // the tabs button is on the left on wide screens, so its menu opens to the right
     if (at.id === "tabsBtn" && r.left + r.right < innerWidth) { m.el.classList.add("km-left"); m.el.style.setProperty("--km-left", Math.max(6, Math.round(r.left)) + "px"); }
     else m.el.style.setProperty("--km-right", Math.max(6, Math.round(innerWidth - r.right)) + "px");

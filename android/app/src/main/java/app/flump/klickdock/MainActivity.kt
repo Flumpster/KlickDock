@@ -846,9 +846,10 @@ class MainActivity : Activity() {
         return if (px <= 40 * resources.displayMetrics.density) px else 0
     }
 
-    /** Tells the library how much of its bottom edge the gesture line lies over, so buttons stay clear of it. */
+    /** Tells the library how much of its bottom edge the gesture line lies over, so buttons stay clear of it, and whether this is a
+     *  phone, also on its side, where its top bar lines up with the browser's one bar. */
     private fun tellGap() {
-        js("document.documentElement.style.setProperty('--nb','" + Math.round(libUnder / resources.displayMetrics.density) + "px')")
+        js("document.documentElement.style.setProperty('--nb','" + Math.round(libUnder / resources.displayMetrics.density) + "px');document.documentElement.classList.toggle('kph'," + browser.oneBar() + ")")
     }
 
     private fun paintNav() {

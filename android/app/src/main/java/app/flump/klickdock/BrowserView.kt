@@ -179,6 +179,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private var customCb: WebChromeClient.CustomViewCallback? = null
     private val maxTabs = 40
     private val TOP_H = 54   // height of the tab row
+    private val ONE_H = 56   // height of the one bar on phones, the same as the library's top bar there
     private val PLUS_ROOM = 62   // the new tab button and its margins at the end of the tab row
     private val TAB_FOOT = 10   // the open tab's feet, which curve out into the address row at both sides. Every tab on top has this much clear at each end
     private val PARK_AT = 28   // where the open tab stops, from the middle of the button at that end. At rest the first and last tabs stand there too
@@ -641,7 +642,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     /** Phones have one bar: a row of tabs shows barely two there, so they are behind a button with their number. */
-    private fun oneBar(): Boolean = !isTablet()
+    fun oneBar(): Boolean = !isTablet()
 
     // The side list needs a wide screen
     private fun sideMode(): Boolean = sideTabs && !oneBar() && resources.configuration.screenWidthDp >= 720
@@ -989,15 +990,17 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         view.loadDataWithBaseURL(null, gen(), "text/html", "utf-8", null)
     }
 
-    /** In full screen there is no status bar above the tabs, so they get a little room of their own. */
+    /** The height of the bars. It is the same in full screen and out of it, and puts the house level with the library's first button
+     *  (#top in style.css), so nothing moves up or down when going from one to the other. */
     fun updateTopGap() {
-        val g = if (act.libFull) dp(3) else 0
+        val g = dp(3)
         if (sideMode() && railBox.paddingTop != g) railBox.setPadding(0, g, dp(2), dp(12))
-        val high = dp(52) + if (oneBar()) g else 0
+        val high = dp(if (oneBar()) ONE_H else 52)
         val barMoved = bar.layoutParams.height != high
         if (barMoved) {
             bar.layoutParams.height = high
-            bar.setPadding(bar.paddingLeft, high - dp(48), bar.paddingRight, bar.paddingBottom)
+            val air = dp(if (oneBar()) 6 else 4)
+            bar.setPadding(bar.paddingLeft, air, bar.paddingRight, air)
             bar.requestLayout()
         }
         if (topRow.paddingTop == g) { if (barMoved) post { barsFitSoon(60L) }; return }
@@ -3537,7 +3540,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(maskBtn, btn())   // refresh and the menu live on the rail
             bar.addView(addrBox, addr); addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             bar.addView(shareBtn, btn()); if (wide) bar.addView(layoutBtn, btn())
-            val gap = if (act.libFull) dp(3) else 0
+            val gap = dp(3)
             railBox.setPadding(0, gap, dp(2), dp(12))   // the house sits exactly where it does with the tabs on top, and the rail's buttons line up under it
             row.orientation = LinearLayout.VERTICAL
             row.gravity = Gravity.CENTER_HORIZONTAL
@@ -3560,7 +3563,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             railBox.addView(moreBtn, LinearLayout.LayoutParams(dp(48), dp(46)).also { it.bottomMargin = -dp(28) })   // the three sit low, 16dp off the end of the rail
         } else if (one) {
             railBox.setPadding(0, 0, 0, 0)
-            bar.setPadding(dp(8), bar.layoutParams.height - dp(48), dp(4), dp(4))
+            bar.setPadding(dp(6), dp(6), dp(4), dp(6))
             val room = resources.configuration.screenWidthDp >= 600   // turned sideways there is space for the buttons that are in the menu otherwise
             bar.addView(downBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
             if (room) { bar.addView(backBtn, btn()); bar.addView(fwdBtn, btn()); bar.addView(reloadBtn, btn()) }
@@ -3569,7 +3572,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             addrBox.addView(closeBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(micBtn, FrameLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(starBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)); addrBox.addView(translateBtn, FrameLayout.LayoutParams(dp(40), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END).also { it.rightMargin = dp(40) })
             if (room) bar.addView(shareBtn, btn())
             bar.addView(tabsBtn, LinearLayout.LayoutParams(dp(42), dp(44)))
-            bar.addView(moreBtn, btn())
+            bar.addView(moreBtn, LinearLayout.LayoutParams(dp(42), dp(42)))   // the library's menu button has the same size and place
         } else {
             railBox.setPadding(0, 0, 0, 0)
             bar.setPadding(dp(12), dp(4), dp(4), dp(4))   // the back arrow stands off the screen edge, in line with the house above
