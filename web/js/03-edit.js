@@ -117,7 +117,7 @@ function openEditor(link, pre){
     '<div class="fld"><label for="eTitle">Title</label><div class="inline"><input class="field" id="eTitle" autocomplete="off" placeholder="From the page if left empty" value="' + esc(d.title) + '">' + clipBtns("eTitle") + '</div></div>' +
     '<div class="fld"><span class="lbl">Folders</span><div id="eFolders"></div></div>' +
     '<div class="fld"><label for="eTag">Tags</label><div class="tagwrap"><div class="chips" id="eChips"><input id="eTag" placeholder="Add a tag" autocomplete="off" autocapitalize="off" enterkeyhint="done"></div><div class="sugs" id="eSugs" hidden></div></div></div>' +
-    '<div class="fld"><label for="eNote">Note</label><div class="inline top"><textarea class="field" id="eNote" maxlength="' + NOTE_MAX + '" placeholder="Why you saved it, a login hint, anything">' + esc(d.note) + '</textarea>' + clipBtns("eNote") + '</div></div>' +
+    (link ? '<div class="fld"><span class="lbl">Notes</span><div id="eNotes"></div></div>' : '<div class="fld"><label for="eNote">Note</label><div class="inline top"><textarea class="field" id="eNote" maxlength="' + NOTE_MAX + '" placeholder="Why you saved it, a login hint, anything">' + esc(d.note) + '</textarea>' + clipBtns("eNote") + '</div></div>') +
     '<div class="fld"><span class="lbl">Open with</span><div class="seg full" id="eOpen">' + [["default", "Default"], ["internal", "KlickDock"], ["external", "External"], ["ask", "Ask"]].map(([k, n]) => '<button type="button" data-v="' + k + '" class="' + (d.openIn === k ? "on" : "") + '">' + n + '</button>').join("") + '</div><span class="hint" id="eOpenHint"></span></div>' +
     '<div class="fld"><span class="lbl">Card picture</span><div class="picrow"><div class="picbox" id="ePicPrev"><div class="ph"><span></span></div><img id="ePicCur" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="ePicPick">' + IC.upload + '<span id="ePicPickT">Choose photo</span></button><button class="btn sm" type="button" id="ePicNew">' + IC.plus + '<span>Create</span></button><button class="btn sm pri" type="button" id="ePicFind">' + IC.search + '<span>Find online</span></button>' + (link && NATIVE ? '<button class="btn sm" type="button" id="ePicGet">' + IC.refresh + '<span>Page picture</span></button>' : "") + '<button class="btn sm" type="button" id="ePicEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="ePicDel">' + IC.trash + '<span>Remove</span></button></div></div><input type="file" id="ePicIn" accept="image/*" hidden></div>' +
     '<div class="fld"><span class="lbl">Icon</span><div class="picrow"><div class="icobox" id="eIcoPrev"><span class="ltr"></span><img id="eIcoImg" alt="" referrerpolicy="no-referrer" hidden></div><div class="picbtns v"><button class="btn sm" type="button" id="eIcoPick">' + IC.upload + '<span id="eIcoPickT">Choose icon</span></button><button class="btn sm" type="button" id="eIcoNew">' + IC.plus + '<span>Create</span></button><button class="btn sm pri" type="button" id="eIcoFind">' + IC.search + '<span>Find online</span></button><button class="btn sm" type="button" id="eIcoEdit">' + IC.edit + '<span>Edit</span></button><button class="btn sm" type="button" id="eIcoDel">' + IC.trash + '<span>Remove</span></button></div></div><div class="muted" style="font-size:13px;margin-top:6px">Shown on pins, tiles and browser tabs</div><input type="file" id="eIcoIn" accept="image/*" hidden></div>' +
@@ -387,13 +387,14 @@ function openEditor(link, pre){
   });
   if (isNew && !d.url && clipOffer && !findByUrl(clipOffer)) offered = clipOffer;
   // everything Save would keep, to tell whether Back would lose something
-  const state = () => JSON.stringify([urlIn.value, titleIn.value, q("#eNote").value, d.tags.concat(tagIn.value.trim()).filter(Boolean), [...fsel], !!d.pin, !!d.later, openIn, d.hue, d.pic || "", d.ico || "", noPg, pg && pg.got ? pg.img : ""]);
+  const state = () => JSON.stringify([urlIn.value, titleIn.value, link ? "" : q("#eNote").value, d.tags.concat(tagIn.value.trim()).filter(Boolean), [...fsel], !!d.pin, !!d.later, openIn, d.hue, d.pic || "", d.ico || "", noPg, pg && pg.got ? pg.img : ""]);
   const asOpened = state();
   m.dirty = () => state() !== asOpened && !(isNew && autoOnly());
   // a title the page filled in by itself is nothing to ask about
   const autoOnly = () => { if (autoTitle === null || titleIn.value !== autoTitle) return false; const s = JSON.parse(state()); s[1] = titleWas; s[s.length - 1] = ""; return JSON.stringify(s) === asOpened; };
   ready = true;
   if (isNew && d.url) look(); else drawLine();   // a shared link is read straight away
+  if (link) { ntRows(q("#eNotes"), link); m.again = () => ntRows(q("#eNotes"), link); }
   m.link = link || null;
   m.secret = () => !!(link && isPrivLink(link)) || fsel.has(PRIV);
   function save(){
@@ -403,7 +404,7 @@ function openEditor(link, pre){
     moved();
     const p = pgHas() && !pg.failed ? pg : null;
     const fl = [...fsel], fid = fl[0] || null;
-    const fields = { url: u, title: titleIn.value.trim(), note: q("#eNote").value.trim(), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "", noimg: noPg };
+    const fields = { url: u, title: titleIn.value.trim(), ...(link ? {} : { note: q("#eNote").value.trim() }), tags: d.tags, folder: fid, xf: fl.slice(1), pin: d.pin, openIn, hue: d.hue, pic: d.pic, ico: d.ico || "", noimg: noPg };
     if (p && !fields.title) fields.title = p.title;
     if (link) {
       const urlChanged = normKey(link.url) !== normKey(u), later = d.later && fid !== PRIV;
@@ -654,13 +655,14 @@ const privLooked = new Set();   // a page without a title or icon is asked once,
 // Gives back whether it is open. "anyway" is for a restore, which replaces what can't be read.
 function unlockPriv(anyway){
   if (privOpen) return true;
-  const list = loadPriv();
+  const notes = loadPrivNotes(), list = loadPriv();
   if (privBad && !anyway) { privStuck(); return false; }
   privOpen = true; guardRecents();
   if (window.syStamp) setTimeout(syStamp);
   if (!folderById(PRIV)) db.folders.push({ id: PRIV, name: "Private", parent: null });
   const have = new Set(db.links.map(l => l.id));
   list.forEach(l => { if (!have.has(l.id)) db.links.push(l); });
+  { const had = new Set(db.notes.map(n => n.id)); notes.forEach(n => { if (had.has(n.id)) n.id = ntId(); db.notes.push(n); }); privNotes = null; ntSweep(); }
   db.links.filter(l => isPrivLink(l) && (!l.title || !l.icon) && !privLooked.has(l.id)).slice(0, 30).forEach(l => { privLooked.add(l.id); enrich(l); });
   showParked();
   render();
@@ -699,19 +701,21 @@ function showParked(){
 }
 function lockPriv(){
   if (!privOpen) return;
-  flush();
-  const inside = inPriv() || view.t === "vault";
+  ntCommit(); flush();
+  const inside = inPriv() || view.t === "vault" || ntPrivView();
   if (clipOffer && db.links.some(l => isPrivLink(l) && normKey(l.url) === normKey(clipOffer))) clipOffer = "";
   hidePrivate();
   document.querySelectorAll("#toasts .toast[data-priv]").forEach(t => t.remove());
-  db.links = db.links.filter(l => !isPrivLink(l));
+  db.links = db.links.filter(l => !isPrivLink(l)); db.notes = db.notes.filter(n => !n.priv);
   db.folders = db.folders.filter(f => f.id !== PRIV);
   privOpen = false; guardRecents();
   if (inPriv()) { view = { t: "all", id: "" }; reordering = false; searchHere = searchFrom = null; }
+  if (ntPrivView()) view = { t: "notes", id: "" };
   if (inside) { clearSel(); query = ""; }   // a search or ticks in the library have nothing to do with it and stay
   render(); pushHues(); picForget();
 }
 // the Lock buttons: the next way in asks again
 function lockNow(){ lockPriv(); nat("privForget"); closeDrawer(); }
 window.__lock = () => { lockPriv(); };
+window.KD.privateNotes = () => privOpen ? db.notes.filter(isPrivNote).length : loadPrivNotes().length;
 window.KD.privateCount = () => (privOpen ? db.links.filter(isPrivLink) : loadPriv()).length;

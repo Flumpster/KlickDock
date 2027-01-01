@@ -30,6 +30,7 @@ function syHash(v){
 const syLinkSig = l => syHash(Object.assign({}, picSlim(l), { n: 0, opened: 0, st: null }));
 // only what a person can edit. A picture, icon or drawn cover the app put in by itself isn't an edit either
 const syOwnSig = l => syHash(SY_EDIT.map(k => syEd(l, k)));
+const syNoteSig = n => syHash(Object.assign({}, ntSlim(n), { mt: 0 }));
 const syMap = (list, sig) => { const o = {}; list.forEach(x => { o[x.id] = sig(x); }); return o; };
 
 // ---- when a link or folder was last edited ----
@@ -134,7 +135,7 @@ function syDedupe(folders, links, base, mine, theirs, lossless){
   const side = l => !mine || !theirs ? "" : mine.has(l.id) ? (theirs.has(l.id) ? "" : "here") : "there";
   const waiting = new Map();
   links.forEach(l => { if (side(l) !== "here") return; const k = normKey(l.url); if (!waiting.has(k)) waiting.set(k, []); waiting.get(k).push(l); });
-  const gone = new Set(), same = new Set();
+  const gone = new Set(), same = new Set(), swaps = new Map();
   links.forEach(c => {
     if (side(c) !== "there") return;
     const all = waiting.get(normKey(c.url)); if (!all || !all.length) return;
@@ -146,13 +147,13 @@ function syDedupe(folders, links, base, mine, theirs, lossless){
     syCarry(c, l, wins);
     if (notes !== null) c.note = notes || "";
     if (wins) { c.folder = l.folder; c.xf = (l.xf || []).slice(); }
-    gone.add(l.id);
+    gone.add(l.id); swaps.set(l.id, c.id);
     // nothing of this copy is missing from the one that stays, so it doesn't need keeping in Trash
     if (["title", "desc", "note", "pic"].every(k => !l[k] || l[k] === c[k])) same.add(l.id);
   });
   links = links.filter(l => !gone.has(l.id));
   links.forEach(l => { if (l.folder) l.folder = to(l.folder); l.xf = (l.xf || []).map(to); });
-  return { folders, links, same };
+  return { folders, links, same, swaps };
 }
 // the cloud copy as data. A file that isn't one of ours or was cut short is not the same as a wrong password
 async function syOpen(text, pass){
@@ -301,7 +302,7 @@ const SY_DROP = 7 * 86400000;
 const syKey = pk => crypto.subtle.importKey("raw", unb64(pk), "AES-GCM", false, ["encrypt", "decrypt"]);
 // a few at a time, and the first one that fails stops the rest
 async function syEach(list, fn){ let i = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (i < list.length) { try { await fn(list[i++]); } catch (e) { i = list.length; throw e; } } })); }
-const syTwig = d => (Array.isArray(d.links) ? d.links : []).concat(Array.isArray(d.priv) ? d.priv : []).filter(l => l && typeof l === "object");
+const syTwig = d => (Array.isArray(d.links) ? d.links : []).concat(Array.isArray(d.priv) ? d.priv : [], Array.isArray(d.notes) ? d.notes : [], Array.isArray(d.pnotes) ? d.pnotes : []).filter(l => l && typeof l === "object");
 // Pictures that came down stay here until their sync has finished, so one cut off halfway doesn't fetch them again
 const syGot = new Map();
 // Puts the pictures into the links of a cloud copy. Only ones this device doesn't have are fetched. Answers with the links
@@ -310,7 +311,7 @@ async function syPicsIn(theirs){
   const links = syTwig(theirs), names = picNames(links), all = new Map();
   const lost = new Map();
   if (!names.length) return lost;
-  if (!privOpen && picNames(theirs.priv || []).length) loadPriv();   // so that its pictures are known
+  if (!privOpen && picNames((theirs.priv || []).concat(theirs.pnotes || [])).length) loadPriv();   // so that its pictures are known
   names.forEach(n => { const d = picBy.get(n) || syGot.get(n); if (d) all.set(n, d); });
   const want = names.filter(n => !all.has(n)), at = theirs.pics || {};
   if (want.length) {
@@ -322,6 +323,7 @@ async function syPicsIn(theirs){
     });
   }
   links.forEach(l => ["pic", "ico"].forEach(k => { if (picNames([{ [k]: l[k] }]).some(n => !all.has(n))) lost.set(l.id, Object.assign(lost.get(l.id) || {}, { [k]: l[k] })); }));
+  links.forEach(n => { const miss = (n.pics || []).filter(v => picNames([{ pics: [v] }]).some(x => !all.has(x))); if (miss.length) lost.set(n.id, { pics: miss }); });
   picFill(links, all);
   return lost;
 }
@@ -362,10 +364,11 @@ function sySettings(){ const o = Object.assign({}, db.settings); Object.keys(o).
 // what this device holds right now. priv is null when this phone can't read its private folder.
 function syLocal(){
   let priv = privOpen ? db.links.filter(isPrivLink) : loadPriv();
-  if (privBad) priv = null;
-  return { folders: db.folders.filter(f => f.id !== PRIV), links: db.links.filter(l => !isPrivLink(l)), priv, settings: sySettings(), shield: shieldNow() || null };
+  let pnotes = privOpen ? db.notes.filter(isPrivNote) : loadPrivNotes();
+  if (privBad) priv = pnotes = null;
+  return { notes: db.notes.filter(n => !n.priv), pnotes, folders: db.folders.filter(f => f.id !== PRIV), links: db.links.filter(l => !isPrivLink(l)), priv, settings: sySettings(), shield: shieldNow() || null };
 }
-const sySent = (d, vsig) => syHash([d.folders, d.links.map(syLinkSig), d.priv && d.priv.map(syLinkSig), d.settings, d.shield, vsig]);
+const sySent = (d, vsig) => syHash([d.folders, d.links.map(syLinkSig), d.priv && d.priv.map(syLinkSig), d.settings, d.shield, vsig, (d.notes || []).map(syNoteSig), d.pnotes && d.pnotes.map(syNoteSig)]);
 // Don't change the library under an open editor or a selection.
 // The sync window itself is no reason to wait.
 const syBusyUi = () => (modals.length && !modals[modals.length - 1].sync) || selecting || document.querySelector(".vedit") || folderReordering;
@@ -385,8 +388,9 @@ function syApply(out, mine){
   let priv = db.links.filter(isPrivLink), saved = true;
   if (out.priv && mine.priv && syStable(out.priv.map(picSlim)) !== syStable(mine.priv.map(picSlim))) {
     if (privOpen) priv = out.priv.map(own);
-    else saved = privWrite(out.priv);
-  }
+    else saved = privWrite(out.priv, out.pnotes || undefined);
+  } else if (out.pnotes && mine.pnotes && !privOpen && syStable(out.pnotes.map(ntSlim)) !== syStable(mine.pnotes.map(ntSlim))) saved = privWrite(out.priv || mine.priv, out.pnotes);
+  ntSynced(out, mine);
   db.links = out.links.map(own).concat(privOpen ? priv : []);
   db.trash = (db.trash || []).filter(x => !stays.has(x.l.id));   // one the other device has brought back is no longer deleted
   const at = view.t === "folder" && view.id !== PRIV ? syPath(view.id) : null;
@@ -409,7 +413,7 @@ function syApply(out, mine){
 // The Private folder was started again or filled from a backup, so what it held at the last sync no longer says anything.
 function syForgetPriv(){
   const st = syState(); if (!st.base) return;
-  delete st.base.priv; delete st.base.pown; st.sent = ""; sySave(st);
+  delete st.base.priv; delete st.base.pown; delete st.base.pnotes; st.sent = ""; sySave(st);
 }
 
 let syRunning = null, syTimer = 0, syNote = () => {}, syAt = 0, syTries = 0, syWaits = false;
@@ -482,7 +486,7 @@ async function syRun(manual, again){
   // a library that came up empty with nothing in the trash was lost, not deleted, so it mustn't delete the cloud copy
   if (base && !mine.links.length && !db.trash.length && Object.keys(base.links || {}).length > 3) base = null;
   const fresh = !base && !mine.links.length && !mine.folders.length;
-  let out = { folders: mine.folders, links: mine.links, priv: mine.priv, settings: mine.settings, shield: mine.shield };
+  let out = { folders: mine.folders, links: mine.links, priv: mine.priv, settings: mine.settings, shield: mine.shield, notes: mine.notes, pnotes: mine.pnotes };
   let privSaved = true, had = null, came = null;
   if (theirs) {
     const clean = fixData({ folders: theirs.folders, links: theirs.links });
@@ -493,6 +497,7 @@ async function syRun(manual, again){
     syReading(links, mine.links, clean.links, base && base.links);
     links.forEach(l => { const a = mine.links.find(x => x.id === l.id), b = clean.links.find(x => x.id === l.id); if (a && b) { l.n = Math.max(a.n, b.n); l.opened = Math.max(a.opened, b.opened); } });
     const d = syDedupe(folders, links, base, new Set(mine.links.map(l => l.id)), new Set(clean.links.map(l => l.id)));
+    const swaps = new Map(d.swaps);
     // joining for the first time, this device's order stays and only what is new goes after it
     if (!base) {
       const at = new Map(mine.links.map((l, i) => [normKey(l.url), i]));
@@ -511,7 +516,8 @@ async function syRun(manual, again){
     let priv = theirPriv;
     if (mine.priv) {
       const both = syFill(syMerge(mine.priv, theirPriv, base && base.priv, syLinkSig, null, base && base.pown).map(l => Object.assign({}, l)), mine.priv, theirPriv, base && base.priv);
-      priv = syDedupe([], both, base && { links: base.priv }, new Set(mine.priv.map(l => l.id)), new Set(theirPriv.map(l => l.id)), true).links;
+      priv = syDedupe([], both, base && { links: base.priv }, new Set(mine.priv.map(l => l.id)), new Set(theirPriv.map(l => l.id)), true);
+      priv.swaps.forEach((to, from) => swaps.set(from, to)); priv = priv.links;
       if (!base) {
         const at = new Map(mine.priv.map((l, i) => [normKey(l.url), i]));
         const place = l => at.has(normKey(l.url)) ? at.get(normKey(l.url)) : at.size;
@@ -520,6 +526,7 @@ async function syRun(manual, again){
     }
     out = { same: d.same, folders: tidy.folders, links: tidy.links, priv,
       settings, shield: syPick(mine.shield, theirs.shield, base ? base.shield : undefined, fresh) };
+    ntSyncMerge(out, mine, theirs, base, swaps);
     had = mine.priv && syMap(mine.priv, syLinkSig);
     came = syCount(mine.links, out.links);   // before they are put in place, which changes the same objects
     privSaved = syApply(out, mine);
@@ -534,17 +541,19 @@ async function syRun(manual, again){
   }
   // how many passwords there are, for the sync window, as a locked set can't be counted
   const vn = vault.held ? st.vn : !vault.env ? 0 : theirs && vault.env === theirs.vault ? theirs.vn : VAULT.open && VAULT.data ? VAULT.data.items.length : st.vn;
-  const up = { app: "KlickDock", v: 2, saved: now(), vn, folders: out.folders, links: out.links.map(l => Object.assign({}, l)), priv: (out.priv || []).map(l => Object.assign({}, l)), vault: vault.env || undefined, settings: out.settings, shield: out.shield || undefined };
-  const upSig = sySent({ folders: up.folders, links: up.links, priv: up.priv, settings: up.settings, shield: out.shield }, syVaultSig(vault.env));
-  const theirSig = theirs && sySent({ folders: theirs.folders || [], links: theirs.links || [], priv: theirs.priv || [], settings: theirs.settings, shield: theirs.shield || null }, syVaultSig(theirs.vault));
+  const up = { app: "KlickDock", v: 2, saved: now(), vn, folders: out.folders, links: out.links.map(l => Object.assign({}, l)), priv: (out.priv || []).map(l => Object.assign({}, l)), notes: out.notes.map(n => Object.assign({}, n)), pnotes: (out.pnotes || []).map(n => Object.assign({}, n)), vault: vault.env || undefined, settings: out.settings, shield: out.shield || undefined };
+  const upSig = sySent({ folders: up.folders, links: up.links, priv: up.priv, notes: up.notes, pnotes: up.pnotes, settings: up.settings, shield: out.shield }, syVaultSig(vault.env));
+  const theirSig = theirs && sySent({ folders: theirs.folders || [], links: theirs.links || [], priv: theirs.priv || [], notes: theirs.notes, pnotes: theirs.pnotes || [], settings: theirs.settings, shield: theirs.shield || null }, syVaultSig(theirs.vault));
   const did = theirs ? { in: came, out: syCount(theirs.links || [], out.links) } : { in: [0, 0, 0], out: [out.links.length, 0, 0] };
   let ver = file && String(file.version), fid = file && file.id;
-  const full = new Map(); syTwig(up).forEach(l => [l.pic, l.ico].forEach(v => { if (isPic(v)) full.set(picName(v), v); }));
+  const full = new Map(); syTwig(up).forEach(l => [l.pic, l.ico].concat(l.pics || []).forEach(v => { if (isPic(v)) full.set(picName(v), v); }));
   const unsent = theirs && (!theirs.pk || [...full.keys()].some(n => !(theirs.pics || {})[n]));
-  if (upSig !== theirSig || st.npass || unsent) {
+  if (upSig !== theirSig || st.npass || unsent || (theirs && !theirs.notes)) {
     syStep(4);
     const slim = l => { const o = picSlim(l), w = !l.noimg && lost.get(l.id); return w ? Object.assign({}, o, { pic: o.pic || w.pic || "", ico: o.ico || w.ico || "" }) : o; };
     up.links = up.links.map(slim); up.priv = up.priv.map(slim);
+    const slimN = n => { const o = ntSlim(n), w = lost.get(n.id); return w && w.pics ? Object.assign({}, o, { pics: [...new Set(o.pics.concat(w.pics))] }) : o; };
+    up.notes = up.notes.map(slimN); up.pnotes = up.pnotes.map(slimN);
     up.rev = uid(); up.seen = theirs ? [theirs.rev].concat(theirs.seen || []).filter(Boolean).slice(0, 60) : [];
     const old = await syPicsOut(up, theirs, full);
     const text = await encryptText(JSON.stringify(up), st.npass ? syPassOpen(st.npass) : pass);
@@ -582,7 +591,7 @@ async function syRun(manual, again){
     base: {
       folders: syMap(out.folders, syHash), forder: syHash(out.folders.map(f => f.id)),
       links: syMap(out.links, syLinkSig), own: syMap(out.links, syOwnSig), order: syHash(out.links.map(l => l.id)),
-      priv: privBase(syLinkSig), pown: privBase(syOwnSig),
+      priv: privBase(syLinkSig), pown: privBase(syOwnSig), notes: syMap(out.notes, syNoteSig), pnotes: mine.pnotes && privSaved ? syMap(out.pnotes || [], syNoteSig) : undefined,
       settings: Object.keys(out.settings).reduce((o, k) => { o[k] = syHash(out.settings[k]); return o; }, {}),
       shield: out.shield ? syHash(out.shield) : undefined,
       vault: vault.sig, vitems: vault.items, vfolders: vault.folders, vwrap: vault.env && !vault.held ? syHash(vault.env.wrap) : (st.base && st.base.vwrap), vrec: vault.env && vault.env.rec && !vault.held ? syHash(vault.env.rec) : (st.base && st.base.vrec)

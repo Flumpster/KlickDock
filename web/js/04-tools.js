@@ -162,7 +162,7 @@ function parseAnyImport(text, name){
     const j = JSON.parse(t);
     if (Array.isArray(j)) return { folders: [], links: j.map(x => typeof x === "string" ? { url: x } : { url: x.url || x.href || x.link, title: x.title || x.name, tags: x.tags, note: x.note, added: x.added || x.created || x.date }) };
     if (j.root === "placesRoot" || String(j.type || "").startsWith("text/x-moz-place")) return parseFirefox(j);
-    if (Array.isArray(j.links)) return { folders: Array.isArray(j.folders) ? j.folders : [], links: j.links, settings: j.settings, priv: Array.isArray(j.priv) ? j.priv : [], own: j.app === "KlickDock" || j.app === "KlickDepot", vault: j.vault || null, shield: j.shield || null, byHand: j.byHand };
+    if (Array.isArray(j.links)) return { folders: Array.isArray(j.folders) ? j.folders : [], links: j.links, notes: Array.isArray(j.notes) ? j.notes : null, pnotes: Array.isArray(j.pnotes) ? j.pnotes : [], settings: j.settings, priv: Array.isArray(j.priv) ? j.priv : [], own: j.app === "KlickDock" || j.app === "KlickDepot", vault: j.vault || null, shield: j.shield || null, byHand: j.byHand };
     if (Array.isArray(j.bookmarks)) return { folders: [], links: j.bookmarks.map(x => ({ url: x.url || x.href, title: x.title || x.name })) };
     throw new Error("unknown json");
   }
@@ -187,7 +187,7 @@ function linkFinder(own){
 // Pictures, icons and details a saved link has none of come from the backup's copy. What it has stays, and a picture taken off on purpose stays off.
 function fillGaps(l, from){
   let n = 0;
-  (l.noimg ? ["ico", "icon", "title", "desc", "note"] : ["pic", "img", "ico", "icon", "title", "desc", "note"]).forEach(k => { if (!l[k] && from[k]) { l[k] = from[k]; n++; } });
+  (l.noimg ? ["ico", "icon", "title", "desc", "note"] : ["pic", "img", "ico", "icon", "title", "desc", "note"]).forEach(k => { if (!l[k] && from[k] && !(k === "note" && ntOf(l).length)) { l[k] = from[k]; n++; } });
   if (!l.tags.length && from.tags.length) { l.tags = from.tags.slice(); n++; }
   if (!l.cv && from.cv) l.cv = from.cv;
   if (l.hue == null && from.hue != null) l.hue = from.hue;
@@ -231,19 +231,20 @@ function mergeImport(data, replace, withPriv){
   let added = 0, skipped = 0, filled = 0, privN = 0;
   // links from your own backup stay the same links, so sync doesn't see them as removed and added again
   const taken = new Set(db.links.map(l => l.id).concat([...hidden]));
-  const fresh = [], late = [], seen = new Set();
+  const fresh = [], late = [], seen = new Set(), now0 = new Map();   // now0: the file's link ids, and which link each one is here
   clean.links.forEach(l => {
+    const oid = l.id;
     if (replace) {
       if (taken.has(l.id)) {
         // it has been moved to the Private folder since. It stays there, unless that is being put back as well
         if (!withPriv && (hidden.has(l.id) || wasPriv.some(x => x.id === l.id))) { skipped++; return; }
-        l.id = uid();
+        l.id = uid(); now0.set(oid, l.id);
       }
       taken.add(l.id); fresh.push(l); return;
     }
     const ex = find(l), k = normKey(l.url);
     if (ex) {
-      skipped++;
+      skipped++; if (!isPrivLink(ex)) now0.set(oid, ex.id);
       // a private link says nothing here, so what is in that folder is never given away
       if (!own || isPrivLink(ex)) return;
       if (fillGaps(ex, l)) filled++;
@@ -253,6 +254,7 @@ function mergeImport(data, replace, withPriv){
     if (seen.has(k)) { skipped++; return; }
     seen.add(k);
     if (!own || taken.has(l.id)) l.id = uid();
+    now0.set(oid, l.id);
     taken.add(l.id); fresh.push(l);
   });
   // folders are made in the order the file lists them, not the order the links happen to use them. Empty ones only come from your own backup
@@ -274,8 +276,8 @@ function mergeImport(data, replace, withPriv){
     db.links.forEach(l => { if (isPrivLink(l)) urls.set(normKey(l.url), l); });
     priv.forEach(l => {
       const same = ids.get(l.id), k = normKey(l.url), ex = replace ? null : same || urls.get(k);
-      if (ex) { if (isPrivLink(ex)) fillGaps(ex, l); return; }
-      if (same) l.id = uid();
+      if (ex) { now0.set(l.id, ex.id); if (isPrivLink(ex)) fillGaps(ex, l); return; }
+      if (same) { const o = l.id; l.id = uid(); now0.set(o, l.id); }
       setFolders(l, [PRIV]); ids.set(l.id, l); urls.set(k, l); db.links.push(l); privN++;
     });
   }
@@ -284,8 +286,9 @@ function mergeImport(data, replace, withPriv){
   db.trash = (db.trash || []).filter(x => !here.has(x.l.id));
   if (replace && libToo) {
     const at = new Set(fresh.map(l => normKey(l.url)));
-    trashLinks(was.filter(l => !here.has(l.id) && (!at.has(normKey(l.url)) || l.note || l.pic)));
+    trashLinks(was.filter(l => !here.has(l.id) && (!at.has(normKey(l.url)) || l.pic)));
   }
+  const nt = ntImport(data, replace, withPriv, now0); ntSweep();
   persist(); render();
   const back = undoer(before);
   // a Replace can list the same things in another order, so Undo puts yours back as well
@@ -295,7 +298,7 @@ function mergeImport(data, replace, withPriv){
     db.settings.folderMine = byHand;
     if (replace) { sortBack(db.folders, order); sortBack(db.links, linkOrder); }
   };
-  return { added, skipped, filled, privN, folders: newFolders, undo };
+  return { added, skipped, filled, privN, notes: nt.pub, privNotes: nt.priv, folders: newFolders, undo };
 }
 // Settings from a backup, with everything that belongs to this one device left as it is (full screen, how it is unlocked, whether the tour was seen).
 function takeSettings(from){
@@ -383,9 +386,10 @@ function restoreChoice(data, bare){
   return new Promise(res => {
     const rows = [], row = (k, t, sub, add, rep) => rows.push({ k, t, sub, add, rep });
     if (data.links.length || (data.folders || []).length) row("links", "Links and folders", plural(data.links.length, "link") + ", " + plural((data.folders || []).filter(f => f && f.id !== PRIV).length, "folder"), "", "");
+    if ((data.notes || []).length) row("notes", "Notes", plural(data.notes.length, "note"), "", plural(data.notes.length, "note") + ". Your others go to Trash");
     if (data.settings) row("settings", "Settings", "Colours, layout and your other choices", null, "");
     if (data.shield && (NATIVE || window.__DEMO)) row("shield", "Shield", "Your rules, filter lists and protection switches", "Adds rules and lists, your switches stay", "");
-    if ((data.priv || []).length) row("priv", "Private folder", plural(data.priv.length, "private link"), "", plural(data.priv.length, "private link") + ". Others are removed");
+    if ((data.priv || []).length || (data.pnotes || []).length) { const has = ntPrivSay((data.priv || []).length, (data.pnotes || []).length); row("priv", "Private folder", has, "", has + ". Others are removed"); }
     if (data.vault) row("vault", "Passwords", "The passwords in this backup", "Adds the ones you don’t have", "Any not in the backup are removed");
     const both = !bare && rows.some(r => r.add !== null), inc = Object.fromEntries(rows.map(r => [r.k, true]));
     let rep = !both, out = null;
@@ -433,11 +437,11 @@ async function runImport(text, name, m){
     }
     data = parseAnyImport(text, name);
   } catch (e) { toast("No links found in that file"); return; }
-  if (!data.links.length && !(data.own && (data.vault || data.shield || data.settings || (data.priv || []).length || (data.folders || []).length))) { toast("No links found in that file"); return; }
-  const hasLib0 = db.links.some(l => !isPrivLink(l)) || db.folders.some(f => f.id !== PRIV), env0 = vaultEnvRead();
+  if (!data.links.length && !(data.own && (data.vault || data.shield || data.settings || (data.priv || []).length || (data.pnotes || []).length || (data.notes || []).length || (data.folders || []).length))) { toast("No links found in that file"); return; }
+  const hasLib0 = db.links.some(l => !isPrivLink(l)) || db.folders.some(f => f.id !== PRIV) || db.notes.length > 0, env0 = vaultEnvRead();
   let replace = false, inc = { links: true };
   if (data.own) {
-    const c = await restoreChoice(data, !hasLib0 && !KD.privateCount() && (!env0 || env0.empty));
+    const c = await restoreChoice(data, !hasLib0 && !KD.privateCount() && !KD.privateNotes() && (!env0 || env0.empty));
     if (!c) return;
     inc = c.inc; replace = c.replace;
   }
@@ -454,7 +458,7 @@ async function runImport(text, name, m){
     }
   }
   // everything that has to be asked comes first, so nothing is left half done
-  const said = [], wantPriv = !!(inc.priv && data.priv.length);
+  const said = [], wantPriv = !!(inc.priv && (data.priv.length || (data.pnotes || []).length));
   let withPriv = false, vault = null;
   if (wantPriv) {
     const r = await ask("unlock", [], () => ({ ok: true }), 300000);
@@ -471,7 +475,7 @@ async function runImport(text, name, m){
     privBad = false;   // restoring from a backup replaces whatever this phone couldn't read
   }
   // the library is only touched when it was asked for, so restoring other parts can never empty it
-  const res = lib || withPriv ? mergeImport({ ...data, links, allLinks: data.links, folders: lib ? data.folders : [], noLib: !lib }, replace, withPriv) : null;
+  const res = lib || withPriv || inc.notes ? mergeImport({ ...data, notes: inc.notes ? data.notes : null, links, allLinks: data.links, folders: lib ? data.folders : [], noLib: !lib }, replace, withPriv) : null;
   if (setts) { takeSettings(setts); persist(); applySettings(); }
   let privLost = false;
   if (withPriv) {
@@ -486,7 +490,8 @@ async function runImport(text, name, m){
     if (res.filled) said.push(plural(res.filled, "link") + " got details back");
     if (res.skipped && !replace) said.push(res.skipped + " already saved");
   }
-  if (wantPriv) said.push(!withPriv ? "private links not unlocked, so left out" : privLost ? "this device couldn’t save the private links, so keep your backup file" : plural(res.privN, "private link") + (replace ? " restored" : " added"));
+  if (res && inc.notes) said.push(plural(res.notes, "note") + (replace ? " restored" : " added"));
+  if (wantPriv) said.push(!withPriv ? "private links not unlocked, so left out" : privLost ? "this device couldn’t save the private links, so keep your backup file" : ntPrivSay(res.privN, res.privNotes) + (replace ? " restored" : " added"));
   if (v) said.push(v.said);
   if (setts) said.push("settings restored");
   if (inc.shield && data.shield) said.push("Shield restored");
@@ -504,9 +509,9 @@ async function runImport(text, name, m){
 }
 function backupChoice(send){
   let enc = true;
-  const inc = { links: true, settings: true, shield: true, priv: true, vault: true };
+  const inc = { links: true, notes: true, settings: true, shield: true, priv: true, vault: true };
   const hasShield = () => NATIVE || !!window.__DEMO;
-  const hasPriv = () => KD.privateCount() > 0, hasVault = () => vaultExists();
+  const hasPriv = () => KD.privateCount() + KD.privateNotes() > 0, pubN = () => db.notes.filter(n => !n.priv), hasVault = () => vaultExists();
   const m = modal({ title: send ? "Send a backup to the cloud" : "Save a backup", body:
     '<p class="muted" style="margin:6px 0 10px">' + (send ? "Android’s share list opens next, so you can pick Google Drive, Dropbox, OneDrive or any other app you have." : "Choose where to keep the file on this device.") + '</p>' +
     '<div class="seg full txt" id="cbSeg"><button class="on" data-e="1">Encrypted</button><button data-e="0">Normal</button></div>' +
@@ -518,8 +523,8 @@ function backupChoice(send){
     actions: [{ label: "Cancel" }, { label: send ? "Send" : "Save backup", cls: "pri", fn: async mm => {
       const er = mm.body.querySelector("#pwErr"); er.hidden = true;
       let out, fname = "KlickDock-backup-" + stamp() + ".kdz";
-      const want = { links: inc.links, settings: inc.settings, shield: inc.shield && hasShield(), priv: enc && inc.priv && hasPriv(), vault: enc && inc.vault && hasVault() };
-      if (!want.links && !want.settings && !want.shield && !want.priv && !want.vault) { er.textContent = "Tick at least one thing to include."; er.hidden = false; return false; }
+      const want = { links: inc.links, notes: inc.notes && pubN().length > 0, settings: inc.settings, shield: inc.shield && hasShield(), priv: enc && inc.priv && hasPriv(), vault: enc && inc.vault && hasVault() };
+      if (!want.links && !want.notes && !want.settings && !want.shield && !want.priv && !want.vault) { er.textContent = "Tick at least one thing to include."; er.hidden = false; return false; }
       if (enc) {
         if (!(window.crypto && crypto.subtle)) { er.textContent = "This device can’t encrypt a backup here."; er.hidden = false; return false; }
         const a = mm.body.querySelector("#pwA").value, b = mm.body.querySelector("#pwB").value;
@@ -529,9 +534,9 @@ function backupChoice(send){
           const r = await ask("unlock", [], () => ({ ok: true }), 300000);
           if (!r || !r.ok) return false;
         }
-        const text = JSON.stringify({ app: "KlickDock", v: 2, saved: now(), folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], priv: want.priv ? privateLinksNow() : [], vault: want.vault ? (await vaultBackupEnv() || undefined) : undefined, byHand: want.links ? !!db.settings.folderMine : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined });
+        const text = JSON.stringify({ app: "KlickDock", v: 2, saved: now(), folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], priv: want.priv ? privateLinksNow() : [], notes: want.notes ? pubN() : undefined, pnotes: want.priv ? (privOpen ? db.notes.filter(isPrivNote) : loadPrivNotes()) : undefined, vault: want.vault ? (await vaultBackupEnv() || undefined) : undefined, byHand: want.links ? !!db.settings.folderMine : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined });
         try { out = await encryptText(text, a); } catch (e) { er.textContent = "Couldn’t encrypt the backup."; er.hidden = false; return false; }
-      } else out = JSON.stringify({ app: "KlickDock", v: 1, saved: now(), byHand: want.links ? !!db.settings.folderMine : undefined, folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined }, null, 1);
+      } else out = JSON.stringify({ app: "KlickDock", v: 1, saved: now(), byHand: want.links ? !!db.settings.folderMine : undefined, folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], notes: want.notes ? pubN() : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined }, null, 1);
       const name = send ? await shareTextFile(fname, "application/octet-stream", out) : await saveTextFile(fname, "application/octet-stream", out);
       if (!name) return false;
       db.settings.lastBackup = now(); persist(); if (!send) toast(enc ? "Encrypted backup saved" : "Backup saved");
@@ -542,10 +547,10 @@ function backupChoice(send){
       : "Not locked, so anyone with the file can read it. The private folder and passwords can only go in an encrypted backup.";
     m.body.querySelector("#cbPass").hidden = !enc;
     const row = (k, t, sub) => '<label class="imp-row"><input type="checkbox" data-k="' + k + '"' + (inc[k] ? " checked" : "") + '><span class="imp-t"><b>' + t + '</b><i>' + sub + '</i></span></label>';
-    m.body.querySelector("#cbWhat").innerHTML = row("links", "Links and folders", plural(db.links.filter(l => !isPrivLink(l)).length, "link") + ", tags, notes, pins, pictures") + row("settings", "Settings", "Colours, layout and your other choices") +
+    m.body.querySelector("#cbWhat").innerHTML = row("links", "Links and folders", plural(db.links.filter(l => !isPrivLink(l)).length, "link") + ", tags, pins, pictures") + (pubN().length ? row("notes", "Notes", plural(pubN().length, "note") + ", with their pictures and reminders") : "") + row("settings", "Settings", "Colours, layout and your other choices") +
       (hasShield() ? row("shield", "Shield", "Your rules, filter lists and protection switches") : "") +
       (!enc && hasPriv() ? '<label class="imp-row dup"><input type="checkbox" disabled><span class="imp-t"><b>Private folder</b><i>Not included. Choose Encrypted to back it up</i></span></label>' : "") +
-      (enc && hasPriv() ? row("priv", "Private folder", plural(KD.privateCount(), "private link")) : "") + (enc && hasVault() ? row("vault", "Passwords", "Your vault, still locked by its KlickDock password") : "");
+      (enc && hasPriv() ? row("priv", "Private folder", ntPrivSay(KD.privateCount(), KD.privateNotes())) : "") + (enc && hasVault() ? row("vault", "Passwords", "Your vault, still locked by its KlickDock password") : "");
     m.body.querySelectorAll("#cbSeg button").forEach(x => x.classList.toggle("on", (x.dataset.e === "1") === enc));
   };
   m.body.querySelector("#cbSeg").addEventListener("click", e => { const x = e.target.closest("[data-e]"); if (!x) return; enc = x.dataset.e === "1"; m.body.querySelector("#pwErr").hidden = true; note(); });
@@ -554,7 +559,7 @@ function backupChoice(send){
   note();
 }
 function backupDialog(){
-  const sum = () => { const last = db.settings.lastBackup; return plural(db.links.length, "link") + ' and ' + plural(db.folders.length, "folder") + '. ' + (last ? "Last backup " + ago(last) + "." : "You haven’t made a backup yet."); };
+  const sum = () => { const last = db.settings.lastBackup; return [plural(db.links.length, "link"), db.notes.length && plural(db.notes.length, "note")].filter(Boolean).join(", ") + ' and ' + plural(db.folders.length, "folder") + '. ' + (last ? "Last backup " + ago(last) + "." : "You haven’t made a backup yet."); };
   const kept = keptRaw(), keptN = countOf(kept);
   const cell = (k, icon, title, sub) => '<button class="bk-r" data-b="' + k + '"><span class="bk-ic">' + icon + '</span><span class="bk-t"><b>' + title + '</b><i>' + sub + '</i></span></button>';
   const box = (cells, cls) => cells ? '<div class="bk-box' + (cls || "") + '">' + cells + '</div>' : "";
@@ -923,7 +928,7 @@ function dupFind(){
 }
 // The copy worth keeping: one that works, then the one with the most of your own things on it, then the cleanest address, then the oldest.
 function dupBest(g){
-  const own = l => (l.folder ? 1 : 0) + (l.tags.length ? 1 : 0) + (l.note ? 1 : 0) + (l.pin ? 1 : 0) + (l.pic ? 1 : 0);
+  const own = l => (l.folder ? 1 : 0) + (l.tags.length ? 1 : 0) + (ntOf(l).length ? 1 : 0) + (l.pin ? 1 : 0) + (l.pic ? 1 : 0);
   const mess = l => { try { const u = new URL(l.url); return (u.protocol === "http:" ? 2 : 0) + ([...u.searchParams.keys()].some(k => TRACK.test(k)) ? 1 : 0); } catch (e) { return 9; } };
   const bare = l => !l.title || l.title === domain(l.url) ? 1 : 0;
   return [...g].sort((a, b) => isDead(a) - isDead(b) || own(b) - own(a) || bare(a) - bare(b) || mess(a) - mess(b) || a.url.length - b.url.length || b.n - a.n || a.added - b.added)[0];
@@ -947,6 +952,7 @@ function mergeGroup(g, keep){
     keep.pin = keep.pin || o.pin; keep.later = keep.later || o.later;
     keep.n += o.n; keep.opened = Math.max(keep.opened, o.opened); keep.added = Math.min(keep.added, o.added);
   });
+  ntRepoint(db.notes, new Map(rest.map(l => [l.id, keep.id])));
   const gone = new Set(rest.map(l => l.id));
   db.links = db.links.filter(x => !gone.has(x.id));
 }

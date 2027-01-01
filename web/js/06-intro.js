@@ -141,9 +141,9 @@ function startTour(){
   const all = [
     { sel: "#fab", title: "Add a link", text: "Tap here to save a link. You can also share a page to KlickDock from any app, or copy a link and a small bar will offer to save it." },
     { sel: "#search", title: "Search", text: "Find anything by title, address, tag or note. Results appear as you type." },
-    ...(wide ? [{ sel: "#side", title: "Your library", text: "Folders, tags, your Reading list and Trash live here. Make folders and drag them into each other." }] : [
+    ...(wide ? [{ sel: "#side", title: "Your library", text: "Notes, folders, tags, your Reading list and Trash live here. Make folders and drag them into each other." }] : [
       { sel: "#menuBtn", title: "Your library", text: "Tap this button to open your library. Press Next and we will tap it for you." },
-      { sel: "#side", title: "Your library", text: "Folders, tags, your Reading list and Trash live here. You can drag folders into each other." }]),
+      { sel: "#side", title: "Your library", text: "Notes, folders, tags, your Reading list and Trash live here. You can drag folders into each other." }]),
     { sel: ".seg", title: "Change the layout", text: "Switch between cards, a compact list and a launcher grid. KlickDock remembers your choice." },
     { sel: '[data-act="select"]', title: "Select links", text: "Tap here, tick several links, then move, tag, pin, open or delete them together." },
     { sel: ".reorderbtn", title: "Drag to arrange", text: "Tap this, then hold a card and drag it where you like. Drop it on the Pinned row to pin it, or on a folder to file it." },
@@ -296,8 +296,21 @@ function addDemoLinks(){
     const f = { id: uid(), name: g[0], parent: null }; db.folders.push(f);
     g[1].slice().reverse().forEach(d => db.links.push(newLink(d[0], Object.assign({ title: d[1], folder: f.id }, d[2], demoImgs[d[0]] ? { img: demoImgs[d[0]] } : {}))));
   });
+  addDemoNotes();
   persist(); render();
   db.links.forEach(l => enrich(l));   // the app fills in each page's real title and icon, the drawn pictures stay
+}
+// And a few example notes, two of them on example links. They have the tag demo too, so everything can be found and deleted together.
+function addDemoNotes(){
+  if (db.notes.length) return;
+  const on = u => { const l = findByUrl(u); return l ? [l.id] : []; }, t = now();
+  const N = (i, o) => db.notes.push(fixNote(Object.assign({ id: ntId(), added: t - i * 60000, mt: t - i * 60000 }, o, { tags: ["demo"].concat(o.tags || []) })));
+  N(1, { t: "Welcome to Notes", pin: true, c: "sand", x: "Write anything down here. It is **saved as you type**.\n\n- Start a line with a dash for bullets\n- The bell reminds you of a note\n- The link button puts a note on one of your links\n- MD at the bottom shows the note as markdown" });
+  N(2, { t: "Shopping", pin: true, x: "- [ ] Milk\n- [ ] Coffee beans\n- [ ] AA batteries\n- [x] Bread" });
+  N(3, { t: "Look up later", tags: ["space"], c: "blue", at: on("https://www.nasa.gov/"), x: "When is the **next launch**, and can it be watched live?" });
+  N(4, { t: "Trying the Shield", tags: ["tech"], c: "sage", at: on("https://superadblocktest.com/").concat(on("https://adblock.turtlecute.org/")), x: "1. Open a test page\n2. Turn the Shield off and on\n3. Compare the two results" });
+  N(5, { t: "Weekend", c: "clay", x: "# Ideas\nA long walk, then *something warm* to eat.\n\n> Check the weather first" });
+  N(6, { x: "Ask about the bike on Tuesday" });
 }
 async function maybeIntro(){
   if (db.settings.introDone) return;

@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private var dark = true
     private var pageReady = false
     private var pendingShare: String? = null
+    private var pendingNote: String? = null
     /** The address bar's search page, with %s where the words go. The library sends it. */
     @Volatile var searchUrl = "https://duckduckgo.com/?q=%s"
 
@@ -247,11 +248,19 @@ class MainActivity : Activity() {
 
     private fun handleIntent(i: Intent?) {
         if (i?.action == Intent.ACTION_VIEW) { openFromOutside(i); return }
+        if (i?.action == NoteAlarms.OPEN) {
+            // coming back from the recent apps list hands over the old reminder again
+            if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) pendingNote = i.getStringExtra("note")
+            i.action = null
+            if (pageReady) js("window.__note&&window.__note()")
+            return
+        }
         if (i?.action != Intent.ACTION_SEND) return
         val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        val url = Regex("https?://[^\\s]+").find(text)?.value ?: return
+        val url = Regex("https?://[^\\s]+").find(text)?.value ?: ""
         val title = i.getStringExtra(Intent.EXTRA_SUBJECT) ?: i.getStringExtra(Intent.EXTRA_TITLE) ?: ""
-        pendingShare = JSONObject().put("url", url).put("title", title).toString()
+        // words without a link become a note
+        pendingShare = (if (url.isEmpty()) JSONObject().put("text", text.take(200_000)) else JSONObject().put("url", url)).put("title", title).toString()
         i.action = null   // handled
         if (pageReady) js("window.__shared&&window.__shared()")
     }
@@ -270,7 +279,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent?.action == Intent.ACTION_SEND) leaveBrowser()   // only a shared link takes you back to the library
+        if (intent?.action == Intent.ACTION_SEND || intent?.action == NoteAlarms.OPEN) leaveBrowser()   // only something shared, or a reminder, takes you back to the library
         handleIntent(intent)
     }
 
@@ -938,7 +947,8 @@ class MainActivity : Activity() {
             browser.lockPrivate()
         }
         // clear the app's waiting notifications, so the launcher icon's dot goes away
-        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll() } catch (e: Exception) { }
+        // A reminder stays until it has been dealt with
+        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).let { nm -> nm.activeNotifications.forEach { if (it.tag != NoteAlarms.TAG) nm.cancel(it.tag, it.id) } } } catch (e: Exception) { }
         if (pageReady) web.postDelayed({ js("window.__resumed&&window.__resumed()") }, 300)
     }
 
@@ -1093,6 +1103,8 @@ class MainActivity : Activity() {
         fileCb = cb
         val i = try { params?.createIntent() } catch (e: Exception) { null }
             ?: Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        // Android's own version of this leaves it out on some devices, and then only one file could be picked
+        if (params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         return try {
             startActivityForResult(i, reqFile)
             // the photo picker rises from the bottom like KlickDock's own windows, where Android allows it
@@ -1235,7 +1247,9 @@ class MainActivity : Activity() {
         if (requestCode == reqFile) {
             val cb = fileCb
             fileCb = null
-            cb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+            val clip = data?.clipData
+            val many = if (resultCode == RESULT_OK && clip != null && clip.itemCount > 1) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.toTypedArray() else null
+            cb?.onReceiveValue(many ?: WebChromeClient.FileChooserParams.parseResult(resultCode, data))
         } else if (requestCode == reqSave) {
             val j = saving
             saving = null
@@ -1337,7 +1351,8 @@ class MainActivity : Activity() {
         /** A second copy of the library as a plain file in the app's own folder, outside the WebView storage, so a storage reset can't take everything. Written safely: temp file first, the old copy kept as lib.prev.json. */
         @JavascriptInterface
         fun saveMirror(json: String, allowEmpty: Boolean): Boolean {
-            if (!allowEmpty && !json.contains("\"links\":[{")) return false   // never replace a copy with an empty library unless it was asked for
+            // never replace a copy with an empty library unless it was asked for. One with notes but no links is fine, as long as no links go with it
+            if (!allowEmpty && !json.contains("\"links\":[{") && (!json.contains("\"notes\":[{") || loadMirror().contains("\"links\":[{"))) return false
             // written in the background: the page waits for this call, and making sure a big library is on disk takes a while
             mirrorWriter.execute { writeMirror(json, allowEmpty) }
             return true
@@ -1588,6 +1603,23 @@ class MainActivity : Activity() {
             return p
         }
 
+        /** The note whose reminder was tapped. */
+        @JavascriptInterface
+        fun pendingNote(): String { val n = pendingNote ?: return ""; pendingNote = null; return n }
+
+        /** The reminders on notes, [kind] "pub" or "priv". Android rings by itself from here on. */
+        @JavascriptInterface
+        fun noteAlarms(kind: String, json: String) { mirrorWriter.execute { NoteAlarms.set(applicationContext, kind, json) } }
+
+        /** Asks once whether notifications may be shown, when a reminder is set. Answers {"ok":true} when they can be. */
+        @JavascriptInterface
+        fun noteAsk(id: String) {
+            runOnUiThread {
+                val done = { reply(id, JSONObject().put("ok", (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).areNotificationsEnabled()).toString()) }
+                if (Build.VERSION.SDK_INT >= 33) askAndroidPerms(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS)) { done() } else done()
+            }
+        }
+
         @JavascriptInterface
         fun fetchMeta(id: String, url: String) {
             pool.execute { reply(id, Net.meta(url)) }
@@ -1761,7 +1793,7 @@ class MainActivity : Activity() {
         fun saveFile(id: String, name: String, mime: String, text: String, how: String) {
             runOnUiThread {
                 askSave(SaveJob(name, mime,
-                    write = { out -> out.write(text.toByteArray(Charsets.UTF_8)) },
+                    write = { out -> out.write(if (mime == "application/zip") android.util.Base64.decode(text, android.util.Base64.DEFAULT) else text.toByteArray(Charsets.UTF_8)) },
                     start = { },
                     done = { saved, cancelled ->
                         reply(id, if (saved != null) JSONObject().put("ok", true).put("name", saved).toString()

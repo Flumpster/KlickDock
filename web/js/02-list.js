@@ -6,7 +6,7 @@ let shown = 120;
 const sel = new Set();
 let selecting = false, selManual = false;
 
-const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Recently opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder" };
+const VIEW_NAMES = { all: "All links", pinned: "Pinned", later: "Reading list", recent: "Recently opened", dead: "Dead links", moved: "Address changed", trash: "Trash", inbox: "No folder", notes: "Notes" };
 const SORTS = { best: "Best match", new: "Newest first", old: "Oldest first", az: "A to Z", most: "Most opened", recent: "Last opened", mine: "My order" };
 let reordering = false, folderReordering = false;
 const SIDE_TAGS = 40;   // the rest are in the Tags window
@@ -67,6 +67,7 @@ function sameDoor(from, to){
 function inView(l){
   if (isPrivLink(l) && !(view.t === "folder" && view.id === PRIV)) return false;
   switch (view.t) {
+    case "notes": return false;
     case "pinned": return l.pin;
     case "later": return l.later && (!!query || !!l.read === (view.id === "read"));   // unread and read are two lists, a search looks in both
     case "recent": return l.opened > 0;
@@ -82,7 +83,7 @@ function inView(l){
 // While searching: true looks only in the section you are in, false everywhere. Null is where a search starts: everywhere, but the Private folder and Trash search themselves.
 let searchHere = null;
 const inPriv = () => view.t === "folder" && view.id === PRIV;
-const hereOnly = () => view.t !== "all" && (searchHere === null ? view.t === "trash" || inPriv() : searchHere);
+const hereOnly = () => view.t !== "all" && (searchHere === null ? view.t === "trash" || view.t === "notes" || inPriv() : searchHere);
 // like fold, and the quote marks and joined letters keyboards and pages write in different ways are made the same too
 const SEEK = { "\u2018": "'", "\u2019": "'", "\u00b4": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2010": "-", "\u2011": "-", "\u2013": "-", "\u2014": "-", "\u00df": "ss", "\u00f8": "o", "\u00e6": "ae", "\u0153": "oe", "\u0142": "l", "\u0111": "d", "\u0131": "i" };
 const seek = s => { s = fold(s); return /[^\x00-\x7f]/.test(s) ? s.replace(/[\u2018\u2019\u00b4\u02bc\u201c-\u201e\u2010\u2011\u2013\u2014\u00df\u00f8\u00e6\u0153\u0142\u0111\u0131]/g, c => SEEK[c] || c) : s; };
@@ -103,10 +104,10 @@ function searchTerms(text){
 // what a link is searched by, kept until the link changes, so each letter typed only has to look
 const seekWas = new WeakMap();
 function seekText(l, paths){
-  const f = fids(l).map(i => paths.get(i) || "").join("\n"), raw = [l.title, l.url, l.desc, l.note, l.tags.join("\n"), f].join("\u0001"), had = seekWas.get(l);
+  const f = fids(l).map(i => paths.get(i) || "").join("\n"), raw = [l.title, l.url, l.desc, noteTxt(l), l.tags.join("\n"), f].join("\u0001"), had = seekWas.get(l);
   if (had && had.raw === raw) return had;
   const url = plainUrl(l.url), at = url.search(/[\/?#]/);
-  const x = { raw, title: seek(l.title || domain(l.url)), url, host: at < 0 ? url : url.slice(0, at), tags: l.tags.map(seek), folders: seek(f), note: seek(l.note), desc: seek(l.desc) };
+  const x = { raw, title: seek(l.title || domain(l.url)), url, host: at < 0 ? url : url.slice(0, at), tags: l.tags.map(seek), folders: seek(f), note: seek(noteTxt(l)), desc: seek(l.desc) };
   seekWas.set(l, x);
   return x;
 }
@@ -153,7 +154,7 @@ function visibleLinks(anyOrder){
   // the Private folder's links are only ever found from inside it
   const all = db.links.filter(l => { if (isPrivLink(l) && !priv) return false; const n = fits(l, terms, paths); if (n) score.set(l, n); return n; });
   const here = view.t === "all" ? all : trash ? [] : all.filter(inView);
-  found = { all: all.length, here: trash ? trashFound().length : here.length };
+  found = { all: all.length + (priv ? 0 : ntFind(false).length), here: trash ? trashFound().length : view.t === "notes" ? ntFind(true).length : here.length };
   return (only ? here : all).sort(by === sortFns.best ? (a, b) => score.get(b) - score.get(a) || b.n - a.n || b.added - a.added : by);
 }
 function trashFound(){
@@ -183,7 +184,7 @@ function whyHtml(l){
   if (!lit.length) return "";
   const un = [], x = seekText(l, whyPaths); fits(l, searchTerms(query), whyPaths, un);
   if (!un.length) return "";
-  const t = un[0], [name, text] = x.note.includes(t) ? ["Note", l.note] : x.desc.includes(t) ? ["About", l.desc] : ["Address", l.url.replace(/^https?:\/\/(www\.)?/i, "")];
+  const t = un[0], [name, text] = x.note.includes(t) ? ["Note", noteTxt(l)] : x.desc.includes(t) ? ["About", l.desc] : ["Address", l.url.replace(/^https?:\/\/(www\.)?/i, "")];
   const flat = (() => { try { return name === "Address" ? decodeURIComponent(text) : text; } catch (e) { return text; } })().replace(/\s+/g, " "), p = Math.max(0, seek(flat).indexOf(t));
   let from = p > 24 ? p - 16 : 0; if (from) { const sp = flat.indexOf(" ", from); if (sp >= 0 && sp < p) from = sp + 1; }
   return '<div class="sq-why"><b>' + name + '</b> ' + (from ? "…" : "") + mark(flat.slice(from, from + 160)) + '</div>';
@@ -192,7 +193,7 @@ function whyHtml(l){
 function searchBar(){
   const terms = searchTerms(query), only = hereOnly(); let h = "";
   const pick = (v, ic, nm, n) => '<button type="button" class="tagpill sq-in' + (only === v ? " on" : "") + '" data-act="' + (v ? "searchHere" : "searchAll") + '" aria-pressed="' + (only === v) + '">' + ic + '<span>' + esc(nm) + '</span><i>' + n + '</i></button>';
-  if (view.t !== "all" && (found.all || found.here)) h += pick(false, IC.layers, "Everywhere", found.all) + pick(true, view.t === "folder" ? inPriv() ? IC.lock : IC.folder : view.t === "tag" ? IC.tag : view.t === "trash" ? IC.trash : IC.link, view.t === "folder" ? folderName(view.id) : view.t === "tag" ? view.id : VIEW_NAMES[view.t], found.here);
+  if (view.t !== "all" && (found.all || found.here)) h += pick(false, IC.layers, "Everywhere", found.all) + pick(true, view.t === "folder" ? inPriv() ? IC.lock : IC.folder : view.t === "tag" ? IC.tag : view.t === "trash" ? IC.trash : view.t === "notes" ? IC.note : IC.link, view.t === "folder" ? folderName(view.id) : view.t === "tag" ? view.id : VIEW_NAMES[view.t], found.here);
   const go = (t, id, ic, nm, n) => '<button type="button" class="tagpill sq-go" data-go="' + t + '" data-id="' + esc(id) + '">' + ic + '<span>' + esc(nm) + '</span><i>' + n + '</i></button>';
   if (terms.length && !terms[0].key && !only) {
     const fit = s => { s = seek(s); return terms.every(x => s.includes(x.t)); }, start = s => +seek(s).startsWith(terms[0].t);
@@ -288,11 +289,12 @@ function renderSide(){
   h += sideItem("all", "", IC.layers, "All links", L.length);
   h += sideItem("pinned", "", IC.pin, "Pinned", L.filter(l => l.pin).length);
   h += sideItem("later", "", IC.later, "Reading list", unread).replace("Reading list</span>", "Reading list" + (unread ? '<span class="rl-new">New</span>' : "") + "</span>");
+  h += sideItem("notes", "", IC.note, "Notes", db.notes.filter(n => !n.priv).length);
   h += sideItem("recent", "", IC.clock, "Recently opened", L.filter(l => l.opened).length);
   if (db.folders.length) h += sideItem("inbox", "", IC.inbox, "No folder", L.filter(l => !l.folder).length);
   if (dead) h += sideItem("dead", "", IC.alert, "Dead links", dead, " bad");
   if (moved) h += sideItem("moved", "", IC.link, "Address changed", moved);
-  h += sideItem("trash", "", IC.trash, "Trash", (db.trash || []).length);
+  h += sideItem("trash", "", IC.trash, "Trash", (db.trash || []).length + db.nbin.length);
   h += '<div class="side-h"><span>Folders</span><span class="side-btns">' + (folderReordering ? '<button class="addbtn fdx-az" data-act="foldersAz"' + (db.settings.folderMine ? "" : " disabled") + '>A to Z</button>' : '<button class="addbtn" data-act="newFolder" aria-label="New folder">' + IC.folderPlus + '<span>New folder</span></button>') + (!folderReordering && db.folders.filter(f => f.id !== PRIV).length < 2 ? "" : '<button class="fre' + (folderReordering ? ' on' : '') + '" data-act="reorderFolders" aria-label="' + (folderReordering ? 'Done' : 'Reorder folders') + '">' + GRIP + (folderReordering ? '<span>Done</span>' : '') + '</button>') + '</span></div>';
   const tree = folderTree().filter(x => x.f.id !== PRIV);
   // The private folder is always last in the list and can't be moved.
@@ -344,7 +346,7 @@ const tagLinks = t => db.links.filter(l => !isPrivLink(l) && hasTag(l, t));
 // Changes tags on links and offers Undo. A page showing a tag that gets another name, or goes, moves along with it.
 function tagChange(label, fn, was, to, after){
   const from = { ...view }, here = was && view.t === "tag" && view.id.toLowerCase() === was.toLowerCase();
-  withUndo(label, () => { fn(); if (here) view = to ? { t: "tag", id: to } : { t: "all", id: "" }; }, () => { if (here && view.t === (to ? "tag" : "all")) { view = from; render(); } if (after) after(); });
+  withUndo(label, () => { fn(); if (was) db.notes.forEach(n => { if (!n.priv && hasTag(n, was)) { swapTag(n, was, to); n.mt = now(); } }); if (here) view = to ? { t: "tag", id: to } : { t: "all", id: "" }; }, () => { if (here && view.t === (to ? "tag" : "all")) { view = from; render(); } if (after) after(); });
 }
 const swapTag = (l, was, to) => { const out = []; l.tags.forEach(x => { const y = x.toLowerCase() === was.toLowerCase() ? to : x; if (y && !out.some(z => z.toLowerCase() === y.toLowerCase())) out.push(y); }); l.tags = out; };
 async function deleteTag(name, done){
@@ -490,7 +492,7 @@ function warmPictures(){
 function flagsHtml(l){
   let f = "";
   if (l.pin) f += '<span class="flag pin" title="Pinned">' + IC.pin + '</span>';
-  if (l.note) f += '<span class="flag noteflag" role="button" title="Has a note">' + IC.note + '</span>';
+  if (noteTxt(l)) f += '<span class="flag noteflag" role="button" title="Has a note">' + IC.note + '</span>';
   if (view.t === "later" && !query) {}   // the whole list is one or the other there
   else if (l.later && !l.read) f += '<span class="flag unread">' + IC.later + 'Unread</span>';
   else if (l.later) f += '<span class="flag" title="In the reading list">' + IC.later + 'Read</span>';
@@ -518,7 +520,7 @@ function cardHtml(l, i){
     '<div class="cbody"><div class="ttl">' + mark(l.title || d) + '</div>' +
     '<div class="meta"><span class="dm">' + mark(d) + '</span>' + fold + '</div>' +
     (l.tags.length ? '<div class="tags">' + l.tags.map(t => '<span class="tg">' + mark(t) + '</span>').join("") + '</div>' : "") +
-    (why || (l.note ? '<div class="note">' + mark(l.note) + '</div>' : "")) + '</div></article>';
+    (why || (noteTxt(l) ? '<div class="note">' + mark(noteTxt(l).slice(0, 400)) + '</div>' : "")) + '</div></article>';
 }
 function rowHtml(l){
   const d = domain(l.url), h = linkHue(l);
@@ -566,15 +568,15 @@ function trashRow(x){
     '<button class="btn sm trs-back" data-tact="restore" aria-label="Restore">' + IC.undo + '<span>Restore</span></button><button class="more" data-act="menu" aria-label="More">' + IC.dots + '</button></div>';
 }
 function renderTrash(){
-  const T = trashFound(), all = (db.trash || []).length, away = selecting ? awayN(T.map(x => x.l)) : 0;
+  const T = trashFound(), NB = ntBinFound(), nb = db.nbin.length, all = (db.trash || []).length, away = selecting ? awayN(T.map(x => x.l)) : 0;
   if (query) visibleLinks();   // for the number beside Everywhere
-  let h = '<div class="head thead"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length, "result") + ' for “' + esc(query.trim()) + '”' : !all ? "Nothing deleted" : plural(all, "link") + (all >= 1000 ? " · full, the oldest drop off" : " · the last 1,000 are kept")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
+  let h = '<div class="head thead"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length + NB.length, "result") + ' for “' + esc(query.trim()) + '”' : !all && !nb ? "Nothing deleted" : [all && plural(all, "link"), nb && plural(nb, "note")].filter(Boolean).join(" and ") + (all >= 1000 ? " · full, the oldest drop off" : " · the last 1,000 are kept")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
   if (T.length) h += '<button class="btn openall" data-act="select">' + IC.select + 'Select</button>';
-  if (T.length && !query) h += '<button class="btn openall" data-tact="restoreAll">' + IC.undo + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Empty</button>';
+  if ((T.length || nb) && !query) h += '<button class="btn openall" data-tact="restoreAll">' + IC.undo + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Empty</button>';
   h += '</div>' + (query ? searchBar() : "") + '<div id="clipHost"></div>';
-  if (!T.length && query) h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing matches</h2><p>No deleted link fits this search.</p>' + noneActs() + '</div>';
-  else if (!T.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links you delete wait here until you restore them or delete them for good.</p></div>';
-  else h += '<div id="items" class="rows">' + T.map(trashRow).join("") + '</div>';
+  if (!T.length && !NB.length && query) h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing matches</h2><p>No deleted link fits this search.</p>' + noneActs() + '</div>';
+  else if (!T.length && !NB.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links and notes you delete wait here until you restore them or delete them for good.</p></div>';
+  else h += ntBinHtml(NB, T.length > 0) + (T.length ? '<div id="items" class="rows">' + T.map(trashRow).join("") + '</div>' : "");
   // like the other lists: the same place on screen after one has gone from it
   const top = $("content").scrollTop, drawing = "trash|" + query, spot = drawing === drawnAs && top > 0 ? screenSpot() : [], tall = spot.length ? heights() : new Map();
   $("content").innerHTML = h; lastPinSig = ""; drawnAs = drawing;
@@ -631,6 +633,7 @@ async function trashKill(ids, title, text, btn){
   persist(); render();
 }
 function trashAct(a, id){
+  if (db.nbin.length && (a === "restoreAll" || a === "emptyAll")) return ntBinAll(a);
   const all = (db.trash || []).map(x => x.l.id), x = id && trashItem(id);
   if (a === "restore") return trashBack([id]);
   if (a === "restoreAll") return trashBack(all, true);
@@ -722,7 +725,9 @@ function renderMain(){
   kzApply();   // each section has its own pinched size
   if (view.t === "vault") { restDrop(); drawnAs = ""; renderVaultMain(); return; }
   lit = searchTerms(query).map(x => x.t); whyPaths = lit.length ? folderPaths() : null;
+  ntIndex();
   if (trashOn()) { renderTrash(); return; }
+  if (notesOn()) { restDrop(); renderNotes(); return; }
   const list = visibleLinks();
   const total = db.links.filter(l => !isPrivLink(l)).length;
   const mode = layoutMode(), drawing = layoutKey() + (view.t === "later" ? view.id : "") + "|" + query + "|" + mode;
@@ -733,7 +738,7 @@ function renderMain(){
   const away = selecting ? awayN(list) : 0;
   // both halves of the reading list keep the same buttons, so nothing moves when going from one to the other
   const later = view.t === "later" && !query ? db.links.filter(l => l.later && !isPrivLink(l)) : null, many = later ? later.length : list.length, off = n => reordering || list.length < n ? " disabled" : "";
-  let h = '<div class="head"><div' + (own || inPriv() && !query ? ' class="fdx-own' + (own ? "" : " pvf-own") + '"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : inPriv() && !query ? '<span>' + esc(viewTitle()) + '</span><button class="pvf-lock" data-act="lockPrivate" aria-label="Lock the private folder">Lock</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length, "result") + ' for “' + esc(query.trim()) + '”' : plural(many, "link") + (up ? " · in " + esc(up.name) : "")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
+  let h = '<div class="head"><div' + (own || inPriv() && !query ? ' class="fdx-own' + (own ? "" : " pvf-own") + '"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : inPriv() && !query ? '<span>' + esc(viewTitle()) + '</span><button class="pvf-lock" data-act="lockPrivate" aria-label="Lock the private folder">Lock</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length + (hereOnly() || inPriv() ? 0 : ntFind(false).length), "result") + ' for “' + esc(query.trim()) + '”' : plural(many, "link") + (view.t === "tag" ? (n => n ? ", " + plural(n, "note") : "")(db.notes.filter(n => !n.priv && hasTag(n, view.id)).length) : "") + (up ? " · in " + esc(up.name) : "")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
   if (query || view.t === "recent" || list.length < 2) reordering = false;
   if (many > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder"' + (list.length < 2 ? ' disabled' : '') + '>' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
   if (many) h += '<button class="btn openall" data-act="select"' + off(1) + '>' + IC.select + 'Select</button>';
@@ -743,7 +748,8 @@ function renderMain(){
   if (many > 1) { const cur = sortNow(); h += '<select class="sortsel" id="sortSel" aria-label="Sort"' + off(2) + '>' + sortChoices().map(k => '<option value="' + k + '"' + (cur === k ? " selected" : "") + '>' + SORTS[k] + '</option>').join("") + '</select>'; }
   h += '<div class="seg" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"], ["grid", IC.grid, "Launcher"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + (mode === k ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div></div>';
   h += (query ? searchBar() : later && many ? laterBar(later) : "") + '<div id="clipHost"></div>';
-  if (!total && !query && !list.length) {
+  const beside = ntBeside(list.length); h += beside;   // notes a search or a tag found too
+  if (!list.length && beside) {} else if (!total && !query && !list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button>' + (SHOW_NAT && window.syncDialog && !syOn() ? '<button class="btn" data-act="gsRestore">' + IC.refresh + 'Restore from Google Drive</button>' : '') + '</div></div>';
   } else if (!list.length && inPriv() && !query) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing private yet</h2><p>Links in here are encrypted and open in private tabs. They stay out of All links, search and the tags.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button></div></div>';
@@ -844,9 +850,10 @@ const moreWatch = window.IntersectionObserver ? new IntersectionObserver(es => {
 function watchMore(){ if (!moreWatch) return; moreWatch.disconnect(); const b = document.querySelector("#content .more-btn"); if (b) moreWatch.observe(b); }
 function renderSel(){
   // here rather than in syncSel only, because a redraw keeps the old Pinned row with whatever marks it had
-  document.querySelectorAll("#content .tile[data-id], #content .card[data-id], #content .row[data-id]").forEach(el => el.classList.toggle("sel", sel.has(el.dataset.id)));
+  document.querySelectorAll("#content .tile[data-id], #content .card[data-id], #content .row[data-id], #content .nte-c[data-id]").forEach(el => el.classList.toggle("sel", sel.has(el.dataset.id)));
   $("selbar").classList.toggle("trs-bar", trashOn());
   if (trashOn()) { trashBar($("selbar")); return; }
+  if (notesOn()) { ntBar($("selbar")); return; }
   const bar = $("selbar"), selL = db.links.filter(l => sel.has(l.id));
   // a ticked link that has gone since, deleted from its own menu say, no longer counts
   if (selL.length < sel.size) { const there = new Set(selL.map(l => l.id)); [...sel].forEach(id => there.has(id) || sel.delete(id)); if (!sel.size && !selManual) selecting = false; }
@@ -868,8 +875,9 @@ function render(){
   const q = $("q"); if (q.value !== query) q.value = query;
   $("qClear").hidden = !query;
   if (!query) searchHere = null;
-  $("q").placeholder = view.t === "vault" ? vSearchHint() : view.t === "trash" ? "Search Trash" : inPriv() ? "Search Private" : innerWidth < 560 ? "Search links" : "Search links, tags and notes";
+  $("q").placeholder = view.t === "vault" ? vSearchHint() : view.t === "trash" ? "Search Trash" : view.t === "notes" ? "Search notes" : inPriv() ? "Search Private" : innerWidth < 560 ? "Search links" : "Search links, tags and notes";
   document.body.classList.toggle("vaultview", view.t === "vault");
+  ntFab();
   renderSide(); renderMain(); renderSel();
   if (resAgain) resAgain();
 }
@@ -889,6 +897,7 @@ function selected(){
   return db.links.filter(l => sel.has(l.id)).sort((a, b) => n(a) - n(b));
 }
 async function selAction(a){
+  if (notesOn()) return ntSel(a);
   if (trashOn()) return trashSel(a);
   const L = selected();
   if (a === "cancel") { clearSel(); render(); return; }
@@ -917,17 +926,17 @@ async function selAction(a){
 }
 
 // The tags of the chosen links in one list: a tick for all of them, a line for some of them. New ones are typed at the top.
-function selTags(L){
+function selTags(L, done){   // links, or notes: then done is called after saving
   const low = t => t.toLowerCase(), names = new Map(), start = new Map();
   allTags().forEach(t => names.set(low(t.name), t.name));
   L.forEach(l => l.tags.forEach(t => { const k = low(t); if (!names.has(k)) names.set(k, t); start.set(k, (start.get(k) || 0) + 1); }));
   const now1 = new Map([...names.keys()].map(k => [k, start.get(k) === L.length ? "all" : start.get(k) ? "some" : ""])), was = new Map(now1);
   // the ones they have come first, and nothing changes place while ticking
   const order = [...names.keys()].sort((a, b) => !!start.get(b) - !!start.get(a));
-  const m = modal({ title: "Tags", icon: IC.tag, sub: L.length === 1 ? L[0].title || domain(L[0].url) : plural(L.length, "link"), body:
+  const m = modal({ title: "Tags", icon: IC.tag, sub: done ? L.length === 1 ? ntName(L[0]) : plural(L.length, "note") : L.length === 1 ? L[0].title || domain(L[0].url) : plural(L.length, "link"), body:
     '<div class="fdx-bar"><input class="field" id="stNew" maxlength="200" placeholder="' + (names.size ? "Find or add a tag" : "Add a tag") + '" aria-label="Find or add a tag" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div><div class="fchecks fdx-list"></div>',
     actions: [{ label: "Cancel", fn: () => { m.leave(); return false; } }, { id: "stOk", label: "Save", cls: "pri", fn: save }] });
-  if (L.some(isPrivLink)) m.shows = () => true;
+  if (L.some(l => isPrivLink(l) || l.priv)) m.shows = () => true;
   const box = m.body.querySelector("#stNew"), rows = m.body.querySelector(".fdx-list");
   const fresh = () => [...new Map(box.value.split(",").map(canonTag).filter(Boolean).map(t => [low(t), t])).values()].filter(t => !names.has(low(t)));
   const diff = () => [...now1].filter(([k, v]) => v !== (was.get(k) || ""));
@@ -949,9 +958,10 @@ function selTags(L){
   function save(){
     if (fresh().length) take();
     const ch = diff(); if (!ch.length) return false;
-    withUndo(L.length === 1 ? "Tags saved" : "Tags saved on " + plural(L.length, "link"), () => L.forEach(l => ch.forEach(([k, v]) => {
+    withUndo(L.length === 1 ? "Tags saved" : "Tags saved on " + plural(L.length, done ? "note" : "link"), () => L.forEach(l => { if (done) l.mt = now(); ch.forEach(([k, v]) => {
       if (!v) l.tags = l.tags.filter(x => low(x) !== k); else if (!hasTag(l, k)) l.tags.push(names.get(k));
-    })));
+    }); }));
+    if (done) done();
     if (selecting) { clearSel(); render(); }
   }
   rows.addEventListener("click", e => {
@@ -1039,6 +1049,7 @@ function linkMenu(l, btn){
     l.later ? { icon: IC.check, label: l.read ? "Mark as unread" : "Mark as read", fn: () => { const r = !l.read; rlDo([l], r ? "Marked as read" : "Marked as unread", x => rlRead(x, r)); } } : null,
     { icon: IC.folder, label: "Folders", small: l.folder ? folderName(l.folder) + ((l.xf || []).length ? " +" + l.xf.length : "") : "", fn: async () => { const ids = await pickFolders("Folders", fids(l)); if (ids && ids.join() !== fids(l).join()) withUndo("Folders saved", () => setFolders(l, ids)); } },
     { icon: IC.tag, label: "Tags", small: l.tags.length ? l.tags[0].slice(0, 20) + (l.tags.length > 1 ? " +" + (l.tags.length - 1) : "") : "", fn: () => selTags([l]) },
+    ntMenuRow(l),
     "-",
     { icon: IC.copy, label: "Copy link", fn: () => copyText(l.url, "Link copied") },
     { icon: IC.share, label: "Share", fn: () => shareLink(l) },
@@ -1098,6 +1109,7 @@ function bindList(){
   c.addEventListener("click", e => {
     if (swallow) { swallow = false; return; }
     const tb = e.target.closest("[data-tact]"); if (tb && !(selecting && tb.closest(".row"))) { const r = tb.closest("[data-id]"); trashAct(tb.dataset.tact, r && r.dataset.id); return; }
+    if (ntTap(e)) return;
     const act = e.target.closest("[data-act]");
     const item = e.target.closest("[data-id]");
     if (act && act.dataset.act !== "menu") { listAct(act.dataset.act); return; }
@@ -1108,12 +1120,14 @@ function bindList(){
     if (!selecting && e.target.closest(".flags")) return;   // a tap on the badges, or the space between them, doesn't open the link
     if (!selecting && item.classList.contains("tile") && e.target === item && !nearTileContent(e, item)) return;   // launcher tiles: only a little room around the icon and name counts
     if (trashOn()) { const x = trashItem(item.dataset.id); if (!x) return; if (selecting) toggleSel(x.l.id); else if (act) trashMenu(x, act); else trashPeek(x.l); return; }
+    if (notesOn()) { if (selecting) toggleSel(item.dataset.id); else ntOpen(ntById(item.dataset.id)); return; }
     const l = byId(item.dataset.id); if (!l) return;
     if (act && act.dataset.act === "menu" && !selecting) { linkMenu(l, act); return; }   // while selecting the menu button is the tick
     if (selecting) toggleSel(l.id); else openLink(l);
   });
-  c.addEventListener("change", e => { if (e.target.id === "sortSel") { setSort(e.target.value); toTop(); persist(); render(); } });
-  c.addEventListener("contextmenu", e => { if (reordering) { e.preventDefault(); return; } const item = e.target.closest("[data-id]"); if (item) { e.preventDefault(); if (lastPointer === "touch" || swallow) return; if (trashOn()) { const x = trashItem(item.dataset.id); if (x) trashMenu(x); return; } const l = byId(item.dataset.id); if (l) linkMenu(l); } });
+  c.addEventListener("change", e => { if (e.target.id === "ntSort") { db.settings.noteSort = e.target.value; toTop(); persist(); render(); return; }
+    if (e.target.id === "sortSel") { setSort(e.target.value); toTop(); persist(); render(); } });
+  c.addEventListener("contextmenu", e => { if (reordering) { e.preventDefault(); return; } const item = e.target.closest("[data-id]"); if (item) { e.preventDefault(); if (lastPointer === "touch" || swallow) return; if (trashOn()) { const x = trashItem(item.dataset.id); if (x) trashMenu(x); return; } if (notesOn()) { startSel(item.dataset.id); return; } const l = byId(item.dataset.id); if (l) linkMenu(l); } });
   let lastPointer = "";
   c.addEventListener("pointerdown", e => {
     lastPointer = e.pointerType;
@@ -1176,7 +1190,7 @@ function bindList(){
   // the search key puts the keyboard away, so the results can be seen
   $("q").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (query) $("q").blur(); } });
   $("qClear").addEventListener("click", () => { $("q").value = ""; endSearch(); });
-  $("fab").addEventListener("click", () => openEditor(null));
+  $("fab").addEventListener("click", () => view.t === "notes" ? ntNew() : openEditor(null));
   $("menuBtn").addEventListener("click", openDrawer);
   $("scrim").addEventListener("click", closeDrawer);
   $("toolsBtn").addEventListener("click", toolsMenu);
@@ -1532,7 +1546,7 @@ function initSwipeSel(){
       // a finger past either end of the pinned row counts as on its last card there, so none slip by while the row scrolls
       if (r && y >= r.top && y <= r.bottom) x = Math.min(r.right - 4, Math.max(r.left + 4, x));
       const under = document.elementFromPoint(x, Math.min(b.bottom - 2, Math.max(b.top + 2, y)));
-      const el = under && under.closest(".tile[data-id], .card[data-id], .row[data-id]");
+      const el = under && under.closest(".tile[data-id], .card[data-id], .row[data-id], .nte-c[data-id]");
       if (!el || !c.contains(el) || sel.has(el.dataset.id) === d.on) continue;
       sel[d.on ? "add" : "delete"](el.dataset.id); changed = true;
     }
@@ -1877,9 +1891,9 @@ document.addEventListener("click", e => {
   const card = x.closest(".card");
   if (!card || prev === card) return;
   const l = db.links.find(k => k.id === card.dataset.id);
-  if (!l || !l.note) return;
+  if (!l || !noteTxt(l)) return;
   const pop = document.createElement("div");
-  pop.className = "notepop"; pop.textContent = l.note;
+  pop.className = "notepop"; pop.textContent = noteTxt(l);
   document.body.appendChild(pop);
   const r = x.getBoundingClientRect();
   let top = r.bottom + 6; if (top + pop.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - pop.offsetHeight - 6);

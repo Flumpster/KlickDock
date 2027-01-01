@@ -104,9 +104,11 @@ window.__tabList = list => {
   const cur = box.querySelector(".tm-row.on"); if (cur) box.scrollTop = cur.offsetTop - box.clientHeight / 2 + cur.offsetHeight / 2;
 };
 window.__resumed = () => { setTimeout(checkClipboard, 250); syncSoon(1500); };
+window.__note = () => ntFromAlarm();
 window.__shared = () => {
   let s = null;
   try { if (NATIVE && typeof Android.pendingShare === "function") s = JSON.parse(String(Android.pendingShare() || "null")); } catch (e) {}
+  if (s && !s.url && s.text) { ntNew({ t: s.title || "", x: ntFromText(s.text) }, true); return; }   // words without a link become a note
   if (!s || !s.url) return;
   const u = cleanUrl(pullUrl(" " + s.url + " .")); if (!u) { toast("That isn’t a web address"); return; }
   const ex = findByUrl(u);
@@ -151,7 +153,7 @@ function boot(){
   dbLoaded = true;
   lockPrivStore();
   sySeed();
-  if (window.__DEMO && !db.links.length) seedDemo();
+  if (window.__DEMO && !db.links.length) { seedDemo(); ntDemo(); }
   $("brand").innerHTML = LOGO + '<span>Klick<b>Dock</b></span>';
   $("menuBtn").innerHTML = IC.menu;
   $("searchIc").innerHTML = IC.search;
@@ -162,7 +164,7 @@ function boot(){
   $("laterBtn").onclick = () => { if (!folderReordering) setView("later"); };
   syTop();
   window.__tabs(tabsN);
-  $("fab").innerHTML = IC.plus + '<span>Add link</span>';
+  ntFab();
   applyTheme(); pushEngine(); pushHues(); nat("setLock", lockSpec()); nat("setPhoneUnlock", !db.settings.vaultPhoneOff);
   bindList();
   checkSafety();
@@ -174,7 +176,7 @@ function boot(){
   setTimeout(warmPictures, 600); setTimeout(badAgain, 6000);
   syncStart(); picTidySoon(20000);
   getAppVersion().then(v => { appVersion = v; setTimeout(atStart, 1000); });
-  setTimeout(() => { window.__shared(); checkClipboard(); }, 400);
-  nat("pageReady");
+  setTimeout(() => { window.__shared(); window.__note(); checkClipboard(); }, 400);
+  nat("pageReady"); ntAlarms();
 }
 boot();

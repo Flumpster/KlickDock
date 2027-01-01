@@ -258,17 +258,18 @@ function settingsDialog(start){
     else if (b.dataset.s === "wipe") {
       const pn = KD.privateCount();
       const st = syState(), nl = db.links.filter(l => !isPrivLink(l)).length, nf = db.folders.filter(f => f.id !== PRIV).length;
-      const all = [nl && plural(nl, "link"), nf && plural(nf, "folder"), pn && plural(pn, "private link"), vaultExists() && "your passwords", NATIVE && "the browser’s tabs and history", NATIVE && "Shield’s rules", "every setting"].filter(Boolean);
+      const nn = db.notes.length + db.nbin.length + (privOpen ? 0 : KD.privateNotes());
+      const all = [nl && plural(nl, "link"), nn && plural(nn, "note"), nf && plural(nf, "folder"), pn && plural(pn, "private link"), vaultExists() && "your passwords", NATIVE && "the browser’s tabs and history", NATIVE && "Shield’s rules", "every setting"].filter(Boolean);
       if (!(await confirmBox("Reset KlickDock?", "This deletes " + all.slice(0, -1).join(", ") + (all.length > 1 ? " and " : "") + all[all.length - 1] + " from this device" + (NATIVE ? ", then closes the app. " : ". ") +
         (st.on && !st.need ? "The copy in Google Drive stays, and turning sync on again brings it back." : s.lastBackup ? "Your last backup was " + ago(s.lastBackup) + "." : "You haven’t made a backup yet."), "Reset everything", true))) return;
       if (NATIVE && nat("factoryReset") === true) return;   // Android wipes all the app's data and closes it
       // no app around (a web page), so reset what the page holds
-      if (pn) { lockPriv(); privClear(); }
+      if (pn || KD.privateNotes()) { lockPriv(); privClear(); }
       vaultDelete();
       keptWrite("");
       lsSet(SKEY, "");
       allowEmpty = true;
-      withUndo("Everything deleted", () => { db.links = []; db.folders = []; db.trash = []; db.settings = { ...DEFAULTS, introDone: false }; view = { t: "all", id: "" }; query = ""; });
+      withUndo("Everything deleted", () => { db.links = []; db.folders = []; db.trash = []; db.notes = []; db.nbin = []; db.settings = { ...DEFAULTS, introDone: false }; view = { t: "all", id: "" }; query = ""; });
       m.close();
       setTimeout(() => { try { maybeIntro(); } catch (e) {} }, 600);
     }

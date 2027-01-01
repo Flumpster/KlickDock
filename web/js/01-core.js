@@ -172,7 +172,7 @@ const plural = (n, a, b) => n + " " + (n === 1 ? a : (b || a + "s"));
 // ---- saved data ----
 const KEY = "kd1";
 const DEFAULTS = { lockWhen: "away", theme: "system", themeDark: "", themeLight: "", tTitle: "", tMeta: "", tTags: "", tSide: "", tButtons: "", tHead: "", tDesc: "", tFDesc: "", tFTitle: "", tFMeta: "", tFTags: "", tFSide: "", tFButtons: "", tFHead: "", tWeight: "", tSize: "", tAll: 0, tItalic: "", tCaps: "", tSolid: false, openMode: "internal", chooser: false, clip: true, showPriv: true, pinCards: true, desktop: true, adblock: true, privPins: false, fullscreen: false, view: "cards", sort: "new", engine: "ddg", lastBackup: 0, splash: "on", splashUntil: 0 };
-let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [] };
+let db = { v: 1, links: [], folders: [], settings: { ...DEFAULTS }, trash: [], notes: [], nbin: [] };
 // A link has one main folder (folder) and any number of extra ones (xf). It shows up in every one of them.
 const fids = l => l.folder ? [l.folder].concat(l.xf || []) : [];
 const inFolders = (l, set) => fids(l).some(i => set.has(i));
@@ -238,10 +238,17 @@ function picKnow(name, data){ picOf.set(data, name); picBy.set(name, data); }
 function picName(data){ let n = picOf.get(data); if (!n) picKnow(n = picHash(data), data); return n; }
 const picRef = v => isPic(v) ? PIC + picName(v) : v;
 // a link as it is written down, and a whole list of them or of the Trash
+// A note holds its pictures the same way, as a list (pics)
+const ntSlim = n => n.pics && n.pics.length ? Object.assign({}, n, { pics: n.pics.map(picRef) }) : n;
+const ntBin = (t, fn) => (t || []).map(x => x.n.pics.length ? Object.assign({}, x, { n: fn(x.n) }) : x);
 const picSlim = l => l.pic || l.ico ? Object.assign({}, l, { pic: picRef(l.pic), ico: picRef(l.ico) }) : l;
-const picNames = list => { const s = new Set(); list.forEach(l => [l.pic, l.ico].forEach(v => { if (typeof v === "string" && v.startsWith(PIC)) s.add(v.slice(3)); })); return [...s]; };
+const picNames = list => { const s = new Set(); list.forEach(l => [l.pic, l.ico].concat(Array.isArray(l.pics) ? l.pics : []).forEach(v => { if (typeof v === "string" && v.startsWith(PIC)) s.add(v.slice(3)); })); return [...s]; };
 // puts the pictures back into links that were read, in place. Ones not in "from" come out empty
-function picFill(list, from){ list.forEach(l => ["pic", "ico"].forEach(k => { if (typeof l[k] === "string" && l[k].startsWith(PIC)) l[k] = from.get(l[k].slice(3)) || ""; })); return list; }
+function picFill(list, from){
+  list.forEach(l => ["pic", "ico"].forEach(k => { if (typeof l[k] === "string" && l[k].startsWith(PIC)) l[k] = from.get(l[k].slice(3)) || ""; }));
+  list.forEach(n => { if (Array.isArray(n.pics)) n.pics = n.pics.map(v => typeof v === "string" && v.startsWith(PIC) ? from.get(v.slice(3)) || "" : v).filter(Boolean); });
+  return list;
+}
 function picWrite(name, text){
   if (NATIVE && typeof Android.picSave === "function") return nat("picSave", name, text) === true;
   return lsSet("kdp." + name, text);
@@ -259,7 +266,7 @@ function picRead(names){
 }
 // The pictures of a library that was just read, in the Trash too. False when they couldn't be read, so nothing is saved over them
 function picOpen(j){
-  const list = (Array.isArray(j.links) ? j.links : []).concat((Array.isArray(j.trash) ? j.trash : []).map(x => x && x.l)).filter(l => l && typeof l === "object"), names = picNames(list);
+  const list = (Array.isArray(j.links) ? j.links : []).concat((Array.isArray(j.trash) ? j.trash : []).map(x => x && x.l)).concat(Array.isArray(j.notes) ? j.notes : [], (Array.isArray(j.nbin) ? j.nbin : []).map(x => x && x.n)).filter(l => l && typeof l === "object"), names = picNames(list);
   const got = picRead(names.filter(n => !picBy.has(n))); if (!got) return false;
   got.forEach((t, n) => { if (isPic(t)) { picKnow(n, t); picHave.add(n); } });
   picFill(list, picBy);
@@ -268,9 +275,10 @@ function picOpen(j){
 // for saving: writes a picture that isn't saved yet. One that can't be written stays inside the link, so it is never lost
 function picPut(l){
   if (!l.pic && !l.ico) return l;
-  const put = v => { if (!isPic(v)) return v; const n = picName(v); if (!picHave.has(n)) { if (!picWrite(n, v)) return v; picHave.add(n); } return PIC + n; };
-  return Object.assign({}, l, { pic: put(l.pic), ico: put(l.ico) });
+  return Object.assign({}, l, { pic: picPutOne(l.pic), ico: picPutOne(l.ico) });
 }
+function picPutOne(v){ if (!isPic(v)) return v; const n = picName(v); if (!picHave.has(n)) { if (!picWrite(n, v)) return v; picHave.add(n); } return PIC + n; }
+const ntPut = n => n.pics.length ? Object.assign({}, n, { pics: n.pics.map(picPutOne) }) : n;
 const picTrash = (t, fn) => (t || []).map(x => x.l.pic || x.l.ico ? Object.assign({}, x, { l: fn(x.l) }) : x);
 // Pictures nothing uses any more are deleted a little later. The safety copies count as using them. The ones of the Private folder have names
 // starting with p, and are only judged when what it holds is known.
@@ -287,8 +295,8 @@ function picTidy(){
 }
 // forgets the pictures only the Private folder used, once it has locked
 function picForget(){
-  const own = [], add = l => { [l.pic, l.ico].forEach(v => { if (isPic(v)) own.push([picName(v), v]); }); };
-  db.links.forEach(add); (db.trash || []).forEach(x => add(x.l));
+  const own = [], add = l => { [l.pic, l.ico].concat(l.pics || []).forEach(v => { if (isPic(v)) own.push([picName(v), v]); }); };
+  db.links.forEach(add); (db.trash || []).forEach(x => add(x.l)); db.notes.forEach(add); db.nbin.forEach(x => add(x.n));
   picBy.clear(); picOf.clear(); own.forEach(([n, v]) => picKnow(n, v));
   privPic.clear(); privWas = "";
 }
@@ -305,7 +313,7 @@ function loadDb(){
   healPriv();
   let raw = rawGet(KEY);
   // nothing here at all, not even an emptied library: the page's storage was lost, so the file copy comes straight back
-  if (raw === null && !dbUnsafe) { const m = mirrorRaw(); if (countOf(m)) raw = m; }
+  if (raw === null && !dbUnsafe) { const m = mirrorRaw(); if (countOf(m) || ntCount(m)) raw = m; }
   if (isNote(raw)) { inFile = true; raw = mirrorRaw(); if (!raw) { dbUnsafe = true; return; } }
   if (raw) {
     try {
@@ -313,7 +321,8 @@ function loadDb(){
       if (j && Array.isArray(j.links)) {
         if (!picOpen(j)) { dbUnsafe = true; return; }   // the library is fine, only its pictures can't be read this time
         const d = fixData(j);
-        db = { v: 1, links: d.links, folders: d.folders, settings: { ...DEFAULTS, ...(j.settings || {}) }, trash: fixTrash(j.trash) };
+        db = { v: 1, links: d.links, folders: d.folders, settings: { ...DEFAULTS, ...(j.settings || {}) }, trash: fixTrash(j.trash), notes: fixNotes(j.notes), nbin: fixNbin(j.nbin) };
+        ntSweep();
         if (!inFile && d.links.length && raw.length < 1500000 && rawGet(BAK) !== raw) lsSet(BAK, raw);
       } else dbUnsafe = true;
     } catch (e) { dbUnsafe = true; }
@@ -321,6 +330,7 @@ function loadDb(){
   }
 }
 function mirrorRaw(){ try { const r = nat("loadMirror"); return typeof r === "string" ? r : ""; } catch (e) { return ""; } }
+function ntCount(raw){ try { return fixNotes(JSON.parse(raw || "").notes).length; } catch (e) { return 0; } }
 function countOf(raw){ try { const j = JSON.parse(raw || ""); return j && Array.isArray(j.links) ? fixData(j).links.length : 0; } catch (e) { return 0; } }
 // the copy with the most links, from the in-storage copy or the file copy
 function bestCopy(){ const a = rawGet(BAK) || "", b = mirrorRaw(); const na = countOf(a), nb = countOf(b); return nb > na ? { raw: b, n: nb } : { raw: a, n: na }; }
@@ -345,6 +355,7 @@ function restoreCopy(raw){
     const d = fixData(j);
     db.links = d.links.concat(db.links.filter(isPrivLink)); db.folders = d.folders.concat(db.folders.filter(f => f.id === PRIV)); db.settings = { ...DEFAULTS, ...(j.settings || {}) };
     db.trash = fixTrash(j.trash);
+    { const have = new Set(db.notes.map(n => n.id)); db.notes = db.notes.concat(fixNotes(j.notes).filter(n => !have.has(n.id))); }
     persist(); render(); keptWrite(""); toast("Links restored");
     return true;
   } catch (e) { toast("The safety copy couldn’t be read"); return false; }
@@ -373,16 +384,18 @@ const isPrivLink = l => l.folder === PRIV;
 // On the phone the saved private links are locked with a key Android keeps (PrivBox.kt), so a copy of the app's files can't be read.
 // If this phone's key can't open them (restored from a cloud backup onto another phone, say) they are left exactly as they are and never written over.
 let privBad = false;
+// The private notes are kept beside the links. privNotes is what was last read while the folder is locked, null when it has to be read first.
+let privNotes = null;
 function privRead(){
-  privBad = false;
+  privBad = false; privNotes = null;
   const raw = lsGet(PKEY, "");
-  if (!raw) return [];
+  if (!raw) { privNotes = []; return []; }
   let txt = raw;
   if (raw.slice(0, 3) === "k1.") {
     txt = NATIVE ? String(nat("privOpen", raw) || "") : "";
     if (!txt) { privBad = true; return []; }
   }
-  try { const j = JSON.parse(txt); if (j && Array.isArray(j.links) && privPicsIn(j.links)) return j.links; } catch (e) {}
+  try { const j = JSON.parse(txt); if (j && Array.isArray(j.links)) { const nn = Array.isArray(j.notes) ? j.notes : []; if (privPicsIn(j.links.concat(nn))) { privNotes = nn; return j.links; } } } catch (e) {}
   privBad = true; return [];   // damaged, so it is not written over either
 }
 // Its pictures are saved beside it, each locked with the same key and under a name that says nothing. One that can't be locked stays inside the links.
@@ -401,7 +414,7 @@ function privPicsIn(links){
   picFill(links, known);
   return true;
 }
-function privPicsOut(links){
+function privPicsOut(links, notes){
   const used = new Set();
   const put = v => {
     if (!isPic(v)) return v;
@@ -414,17 +427,19 @@ function privPicsOut(links){
     used.add(n); return PIC + n;
   };
   const out = links.map(l => l.pic || l.ico ? Object.assign({}, l, { pic: put(l.pic), ico: put(l.ico) }) : l);
-  return [out, used];
+  return [out, used, notes.map(n => (n.pics || []).length ? Object.assign({}, n, { pics: n.pics.map(put) }) : n)];
 }
-function privWrite(links){
+function privWrite(links, notes){
+  if (!notes) { if (!privOpen && !privNotes) privRead(); notes = privOpen ? db.notes.filter(isPrivNote) : privNotes; }
   if (privBad) return false;
-  const [slim, used] = privPicsOut(links), was = JSON.stringify({ links: slim });
+  const [slim, used, slimN] = privPicsOut(links, notes), was = JSON.stringify(slimN.length ? { links: slim, notes: slimN } : { links: slim });
   let out = was;
   // locking takes a while, so it is skipped when nothing in there has changed
   if (was === privWas && lsGet(PKEY, "") === privBox) return true;
   if (NATIVE) { const s = nat("privSeal", out); if (typeof s === "string" && s) out = s; }
   const ok = lsKeep(PKEY, out);
   if (!ok) { storeWarn(); return false; }
+  if (!privOpen) privNotes = notes;
   privCopy(out); privWas = was; privBox = out;
   const gone = !privPics || [...privPics].some(n => !used.has(n)); privPics = used;
   if (gone) { privPic.forEach((n, d) => { if (!used.has(n)) privPic.delete(d); }); picTidySoon(); }
@@ -455,18 +470,20 @@ function putStoreBack(){
 }
 // Links saved by an older version are plain text. Lock them once at start-up.
 function lockPrivStore(){
-  try { const raw = lsGet(PKEY, ""); if (raw && raw.slice(0, 3) !== "k1." && NATIVE) { const arr = privRead(); if (!privBad && arr.length) privWrite(arr); } } catch (e) {}
+  try { const raw = lsGet(PKEY, ""); if (raw && raw.slice(0, 3) !== "k1." && NATIVE) { const arr = privRead(); if (!privBad && (arr.length || privNotes.length)) privWrite(arr); } } catch (e) {}
 }
 function loadPriv(){
   const out = privRead().map(fixLink).filter(Boolean).map(l => Object.assign(l, { folder: PRIV }));
   // read while it is locked, for a sync say: its pictures aren't kept in memory for longer than that takes
-  clearTimeout(privT); if (!privOpen) privT = setTimeout(() => { if (!privOpen) picForget(); }, 3000);
+  clearTimeout(privT); if (!privOpen) privT = setTimeout(() => { if (!privOpen) { privNotes = null; picForget(); } }, 3000);
   return out;
 }
+function loadPrivNotes(){ loadPriv(); return fixNotes(privNotes).map(n => Object.assign(n, { priv: n.priv || 1 })); }
 // The private links couldn't be written. Ones that came out of the library just now go back to where they were, or they would be saved nowhere.
 function privBack(){
   let was = []; try { was = JSON.parse(inFile ? mirrorRaw() : rawGet(KEY) || "").links || []; } catch (e) {}
   const at = new Map(was.map(l => [l.id, l])); let n = 0;
+  try { const nt = new Set((JSON.parse(inFile ? mirrorRaw() : rawGet(KEY) || "").notes || []).map(x => x.id)); db.notes.forEach(x => { if (x.priv && nt.has(x.id)) x.priv = 0; }); } catch (e) {}
   db.links.forEach(l => { const o = isPrivLink(l) && at.get(l.id); if (o) { l.folder = o.folder || null; l.xf = (o.xf || []).slice(); n++; } });
   if (n) setTimeout(render);
 }
@@ -496,17 +513,18 @@ function flush(){
     if (allowEmpty) lsSet(BAK, "");
     else { const prev = rawGet(KEY); if (prev && prev.length < 1500000) { try { const p = JSON.parse(prev); if (p && Array.isArray(p.links) && p.links.length) lsSet(BAK, prev); } catch (e) {} } }
   } else allowEmpty = false;
+  ntSweep();
   if (window.syStamp) syStamp();
   const locked = privOpen ? lsGet(PKEY, "") : "";
   if (privOpen && !privWrite(db.links.filter(isPrivLink))) privBack();
-  const lib = { links: db.links.filter(l => !isPrivLink(l)).map(picPut), trash: picTrash(db.trash, picPut) };
+  const lib = { links: db.links.filter(l => !isPrivLink(l)).map(picPut), trash: picTrash(db.trash, picPut), notes: db.notes.filter(n => !n.priv).map(ntPut), nbin: ntBin(db.nbin, ntPut) };
   const out = JSON.stringify(Object.assign({}, db, lib, { folders: db.folders.filter(f => f.id !== PRIV) }));
-  const used = new Set(picNames(lib.links.concat(lib.trash.map(x => x.l))));
+  const used = new Set(picNames(lib.links.concat(lib.trash.map(x => x.l), lib.notes, lib.nbin.map(x => x.n))));
   if ([...picUsed].some(n => !used.has(n))) picTidySoon();
   picUsed = used;
   // the library wasn't saved, so a link just taken out of the private folder is only safe in there
   if (!saveLib(out) && locked) { if (lsSet(PKEY, locked)) privCopy(locked); privPics = null; }
-  pushHues();
+  pushHues(); ntAlarms();
   if (window.syncDirty) syncDirty();
 }
 // The built-in browser colours each tab letter the same as that link in the library, and shows the icon chosen for it.
@@ -549,7 +567,9 @@ const folderTwin = (name, parent, own) => db.folders.find(f => f.id !== own && f
 function folderIds(id){ const s = new Set([id]); let grew = true; while (grew) { grew = false; db.folders.forEach(f => { if (f.parent && s.has(f.parent) && !s.has(f.id)) { s.add(f.id); grew = true; } }); } return s; }
 function folderNames(id){ const out = []; let f = folderById(id), n = 0; while (f && n++ < 20) { out.unshift(f.name); f = f.parent ? folderById(f.parent) : null; } return out; }
 const folderPath = id => folderNames(id).join(" / ");
-function allTags(){ const m = new Map(); db.links.forEach(l => isPrivLink(l) || l.tags.forEach(t => { const k = t.toLowerCase(); const e = m.get(k); if (e) e.n++; else m.set(k, { name: t, n: 1 }); })); return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)); }
+function allTags(){ const m = new Map(); db.links.forEach(l => isPrivLink(l) || l.tags.forEach(t => { const k = t.toLowerCase(); const e = m.get(k); if (e) e.n++; else m.set(k, { name: t, n: 1 }); }));
+  db.notes.forEach(n => n.priv || n.tags.forEach(t => { const k = t.toLowerCase(), e = m.get(k); if (e) e.n++; else m.set(k, { name: t, n: 1 }); }));
+  return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)); }
 // a tag as it is saved: no # in front, no commas, no double spaces. One that is on a link already keeps the way it was first written
 function canonTag(t){
   t = String(t).replace(/[,\s]+/g, " ").trim().replace(/^[#\s]+/, "");
@@ -571,16 +591,16 @@ function trashLinks(list){
 }
 function withUndo(label, fn, after){   // after: runs once it has been undone, for a window that is still showing the result
   const before = libSnap();
-  fn();
+  fn(); ntSweep();
   const back = undoer(before);
   persist(); render();
   toast(label, { action: "Undo", fn: () => { back(); persist(); render(); if (after) after(); } });
 }
 // Notes what has changed since "before" and returns the step back. Only those things are put back, so anything saved or edited in the
 // meantime stays, and private links go back into the private folder even when it has locked since.
-const libSnap = () => JSON.stringify({ links: db.links.map(picSlim), folders: db.folders, trash: picTrash(db.trash, picSlim) });
+const libSnap = () => JSON.stringify({ links: db.links.map(picSlim), folders: db.folders, trash: picTrash(db.trash, picSlim), notes: db.notes.map(ntSlim), nbin: ntBin(db.nbin, ntSlim) });
 function undoer(before){
-  const j = JSON.parse(before); picFill(j.links.concat((j.trash || []).map(x => x.l)), picBy);
+  const j = JSON.parse(before); picFill(j.links.concat((j.trash || []).map(x => x.l), j.notes || [], (j.nbin || []).map(x => x.n)), picBy);
   const txt = x => JSON.stringify(x), tid = x => x.at + "|" + x.l.id;
   const diff = (was, is, key) => {
     const W = new Map(was.map(x => [key(x), x])), I = new Map(is.map(x => [key(x), x])), order = was.map(key);
@@ -607,17 +627,22 @@ function undoer(before){
     return list;
   };
   const id = x => x.id, L = diff(j.links, db.links, id), F = diff(j.folders, db.folders, id), T = j.trash ? diff(j.trash, db.trash || [], tid) : null;
+  const nid = x => x.at + "|" + x.n.id, N = j.notes ? diff(j.notes, db.notes, id) : null, B = j.nbin ? diff(j.nbin, db.nbin, nid) : null, nowP = new Map(db.notes.map(n => [n.id, n.priv]));
   const now2 = new Map(db.links.map(l => [l.id, isPrivLink(l)]));
-  const secret = L.gone.some(g => isPrivLink(g.x)) || L.came.some(k => now2.get(k)) || L.edits.some(([k, f]) => now2.get(k) || f.folder === PRIV);
+  const secret = L.gone.some(g => isPrivLink(g.x)) || L.came.some(k => now2.get(k)) || L.edits.some(([k, f]) => now2.get(k) || f.folder === PRIV) ||
+    !!N && (N.gone.some(g => g.x.priv) || N.came.some(k => nowP.get(k)) || N.edits.some(([k, f]) => nowP.get(k) || f.priv));
   return () => {
-    const shut = secret && !privOpen, hidden = shut ? loadPriv() : [];
+    const shut = secret && !privOpen, hidden = shut ? loadPriv() : [], hiddenN = shut ? loadPrivNotes() : [];
     if (shut && privBad) { toast("The Private folder can’t be opened, so this can’t be undone"); return false; }
     const all = put(db.links.concat(hidden), L);
-    if (shut && !privWrite(all.filter(isPrivLink))) return false;
+    const allN = N ? put(db.notes.concat(hiddenN), N) : db.notes.concat(hiddenN);
+    if (shut && !privWrite(all.filter(isPrivLink), allN.filter(isPrivNote))) return false;
+    db.notes = shut ? allN.filter(n => !n.priv) : allN;
     db.links = shut ? all.filter(l => !isPrivLink(l)) : all;
     db.folders = put(db.folders, F);
     if (!privOpen) db.folders = db.folders.filter(f => f.id !== PRIV);
     if (T) db.trash = put(db.trash || [], T).slice(0, 1000);
+    if (B) db.nbin = put(db.nbin, B).slice(0, 500);
     return true;
   };
 }
