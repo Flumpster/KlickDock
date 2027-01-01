@@ -645,7 +645,7 @@ function privLetIn(){
 }
 async function openPrivate(){
   if ((NATIVE || window.__DEMO) && !vaultExists()) {   // the first visit makes the password, and is let straight in
-    setView("vault"); VAULT.forPriv = true;   // the same page as Passwords, which goes on to the folder once it is made
+    VAULT.page = "home"; setView("vault"); VAULT.forPriv = true;   // the same page as Passwords, which goes on to the folder once it is made
     return;
   }
   if (await privLetIn()) setView("folder", PRIV);

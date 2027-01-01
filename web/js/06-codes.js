@@ -302,7 +302,7 @@ function auImpMenu(){
 }
 // Picking a file means leaving KlickDock for a moment, which can lock the passwords
 async function auStillOpen(){
-  return VAULT.open || (await vaultUnlockQuick()) || !!(await vPwDialog("Type your KlickDock password", "Your passwords locked while you picked the file.", ["KlickDock password"], "Continue", async v => (await vaultUnlockPw(v[0])) ? "" : "That isn’t the KlickDock password."));
+  return vOpenNow("Your passwords locked while you picked the file.");
 }
 function auChoose(accept, fn){
   const f = AU.file = document.createElement("input"); f.type = "file"; if (accept) f.accept = accept;

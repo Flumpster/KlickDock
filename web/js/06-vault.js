@@ -160,7 +160,7 @@ async function vaultQuickOn(){
   return "ok";
 }
 function vaultQuickOff(){ nat("vaultQuickClear"); vaultWrite(Object.assign({}, VAULT.env, { quick: null })); }
-function vaultLock(){ if (VAULT.page !== "codes") VAULT.page = "home"; VAULT.sub = "";
+function vaultLock(){ if (VAULT.page !== "codes" && VAULT.page !== "gen") VAULT.page = "home"; VAULT.sub = "";
   if (!VAULT.open) return;
   auForget();
   modals.filter(m => m.vault).reverse().forEach(m => m.close());   // an item's menu can still copy its password
@@ -718,8 +718,21 @@ function vCopy(text, what){
 }
 
 // ---- the page (a view of the library, like All links) ----
-function openVault(){ if (VAULT.page === "codes") VAULT.page = "home"; setView("vault"); }
-function openCodes(){ VAULT.page = "codes"; VAULT.sub = ""; setView("vault"); }
+function openVault(page){
+  const here = view.t === "vault";
+  if (page || VAULT.page === "codes" || VAULT.page === "gen") { VAULT.page = page || "home"; VAULT.sub = ""; }
+  VAULT.genOnly = page === "gen";   // Back leaves again, as it was opened from the main menu
+  setView("vault");
+  if (here && page !== "gen") askPhoneLock();
+}
+function openCodes(){ openVault("codes"); }
+function openGen(){ openVault("gen"); }
+// the generator has nothing to hide, so it works while the passwords are locked or not made yet
+const genShown = () => VAULT.page === "gen" && !query.trim();
+// Opens the passwords for something already under way. True once they are open
+async function vOpenNow(why, ok){
+  return VAULT.open || (await vaultUnlockQuick()) || !!(await vPwDialog("Type your KlickDock password", why, ["KlickDock password"], ok || "Continue", async v => (await vaultUnlockPw(v[0])) ? "" : "That isn’t the KlickDock password."));
+}
 // going into Passwords asks for the phone's lock straight away, like the Private folder does
 function askPhoneLock(){
   const env = vaultEnvRead();
@@ -738,7 +751,8 @@ window.addEventListener("resize", () => { if (view.t === "vault") vPad(); });
 const vSearchHint = () => VAULT.page === "codes" ? "Search codes" : "Search passwords";
 function renderVaultMain(){
   $("q").placeholder = vSearchHint();
-  const c = $("content"), vm0 = c.querySelector(".vmain"), top = vm0 ? vm0.scrollTop : c.scrollTop, st = VAULT.open ? "open" : vaultExists() ? "locked" : "none", pk = st + VAULT.page + VAULT.sub + VAULT.tab;
+  const c = $("content"), vm0 = c.querySelector(".vmain"), top = vm0 ? vm0.scrollTop : c.scrollTop, gen = genShown(), st = VAULT.open || gen ? "open" : vaultExists() ? "locked" : "none", pk = st + VAULT.page + VAULT.sub + VAULT.tab;
+  if (gen && VAULT.shownKey === pk && c.querySelector(".vgen")) return;   // locking or unlocking must not swap the password on screen for another
   if (st === "none") { c.innerHTML = setupHtml(); bindSetup(c); }
   else if (st === "locked") { c.innerHTML = lockedHtml(); bindLocked(c); }
   else { c.innerHTML = listHtml(); vBindPage(c); }
@@ -958,7 +972,11 @@ function vBindPage(c){
     const o = Object.assign({}, GEN_DEFAULT, db.settings.gen || {});
     let cur = "";
     genBind(c, o, v => { cur = v; });
-    const cr = c.querySelector("#gCreate"); if (cr) cr.onclick = () => { const it = vItem(1); if (o.mode === "user") it.login.username = cur; else it.login.password = cur; itemEdit(it, true); };
+    const cr = c.querySelector("#gCreate"); if (cr) cr.onclick = async () => {
+      const made = cur;
+      if (!VAULT.open && !vaultExists() && !(await vaultMake())) return;
+      if (!(await vOpenNow("To save it as a login."))) return;
+      const it = vItem(1); if (o.mode === "user") it.login.username = made; else it.login.password = made; itemEdit(it, true); };
     const cp = c.querySelector("#gCopy"); if (cp) cp.onclick = () => vCopy(cur, o.mode === "user" ? "Username" : "Password");
   } else if (pg === "set" && VAULT.sub) vsBind(c);
 }
@@ -998,7 +1016,7 @@ async function vaultClick(e){
   const act = b.dataset.v, id = b.dataset.vid, it = id && VAULT.data && VAULT.data.items.find(x => x.id === id);
   if (act.startsWith("au")) return auClick(act, it, b);
   if (act === "lock") { vaultLock(); toast("Vault locked"); return; }
-  if (act === "nav") { if (query) { query = ""; $("q").value = ""; document.querySelectorAll("#qClear").forEach(x => { x.hidden = true; }); } VAULT.page = b.dataset.p; VAULT.sub = ""; return vaultDraw(); }
+  if (act === "nav") { if (query) { query = ""; $("q").value = ""; document.querySelectorAll("#qClear").forEach(x => { x.hidden = true; }); } VAULT.page = b.dataset.p; VAULT.sub = ""; VAULT.genOnly = false; vaultDraw(); if (!VAULT.open && VAULT.page !== "gen") askPhoneLock(); return; }
   if (act === "cat") { VAULT.page = "cat"; VAULT.tab = b.dataset.t; return vaultDraw(); }
   if (act === "back") { if (VAULT.page === "set" && VAULT.sub) VAULT.sub = ""; else VAULT.page = "home"; return vaultDraw(); }
   if (act === "sub") { VAULT.sub = b.dataset.s; return vaultDraw(); }

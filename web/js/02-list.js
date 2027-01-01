@@ -241,7 +241,7 @@ function setView(t, id){
   closeDrawer();
   atTop = moved; render(); atTop = false;   // the same section tapped again glides up instead
   $("content").scrollTop = 0;
-  if (t === "vault" && came !== "vault") askPhoneLock();
+  if (t === "vault" && came !== "vault" && !genShown()) askPhoneLock();
 }
 
 // ---- sidebar ----
