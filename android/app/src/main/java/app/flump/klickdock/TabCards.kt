@@ -103,6 +103,19 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
     /** On its way in or out, when taps do nothing. */
     var busy = false
         private set
+    /** Grown to the whole page, and only still up until that page has drawn. */
+    var landed = false
+        private set
+    private var land: (() -> Unit)? = null
+    private var pageTop = 0
+
+    /** A tab that hasn't been on screen yet: the page's own colour, and [wait] calls back when the page has drawn. */
+    class Fresh(val colour: Int, val wait: (() -> Unit) -> Unit)
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (landed && e.y < pageTop) { land?.invoke(); return false }   // the browser's bar can be used already
+        return super.onTouchEvent(e)
+    }
 
     init {
         isClickable = true   // nothing falls through to the page behind
@@ -432,7 +445,9 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
 
     // ---------- in and out ----------
 
-    private inner class Fly(private val pic: Bitmap) : View(context) {
+    /** With no picture it is the empty card that grows, with the site's icon in the middle, and turns into the page's colour. */
+    private inner class Fly(private val pic: Bitmap?, private val mark: Drawable?, private val colour: Int) : View(context) {
+        var grown = 0f
         val at = RectF()
         var bend = 0f
         private val path = Path()
@@ -441,10 +456,21 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         override fun onDraw(c: Canvas) {
             path.reset(); path.addRoundRect(at, bend, bend, Path.Direction.CW)
             c.clipPath(path)
+            if (pic == null) {
+                c.drawColor(blend(look.back, colour, grown))
+                val half = d * (20 + 8 * grown)
+                mark?.let { it.setBounds((at.centerX() - half).toInt(), (at.centerY() - half).toInt(), (at.centerX() + half).toInt(), (at.centerY() + half).toInt()); it.draw(c) }
+                return
+            }
             c.drawColor(look.back)
             to.set(at.left, at.top, at.right, at.top + pic.height * (at.width() / pic.width))
             c.drawBitmap(pic, null, to, paint)
         }
+    }
+
+    private fun blend(a: Int, b: Int, f: Float): Int {
+        fun mid(x: Int, y: Int) = (x + (y - x) * f).toInt()
+        return Color.rgb(mid(Color.red(a), Color.red(b)), mid(Color.green(a), Color.green(b)), mid(Color.blue(a), Color.blue(b)))
     }
 
     /** Where a card's picture is, or null when it is off the screen. */
@@ -457,15 +483,21 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         return if (r.bottom <= dp(52) || r.top >= height) null else r
     }
 
-    private fun run(pic: Bitmap?, small: Rect?, page: Rect, opening: Boolean, done: () -> Unit) {
+    private fun run(pic: Bitmap?, small: Rect?, page: Rect, opening: Boolean, mark: Drawable? = null, fresh: Fresh? = null, done: () -> Unit) {
         busy = true
-        val fly = if (pic != null && small != null && !page.isEmpty) Fly(pic).also { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) } else null
+        // the page that was open would show between the fading cards, and then jump to the new one
+        val plain = if (fresh != null && !page.isEmpty) View(context).also {
+            it.setBackgroundColor(look.back)
+            addView(it, 0, LayoutParams(page.width(), page.height()).also { p -> p.leftMargin = page.left; p.topMargin = page.top })
+        } else null
+        val fly = if ((pic != null || !opening) && small != null && !page.isEmpty) Fly(pic, mark, fresh?.colour ?: look.back).also { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) } else null
         fun put(f: Float) {   // 0 is the card, 1 the whole page
             front.alpha = if (opening) ((1f - f) * 1.6f).coerceAtMost(1f) else (1f - f).coerceIn(0f, 1f)
             if (fly == null || small == null) return
             fun mid(a: Int, b: Int) = a + (b - a) * f
             fly.at.set(mid(small.left, page.left), mid(small.top, page.top), mid(small.right, page.right), mid(small.bottom, page.bottom))
             fly.bend = dp(12) * (1f - f)
+            fly.grown = f
             fly.invalidate()
         }
         put(if (opening) 1f else 0f)
@@ -476,6 +508,17 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: Animator) {
                     if (opening) { busy = false; fly?.let { removeView(it) }; done() }
+                    else if (fresh != null) {
+                        val top = fly ?: plain
+                        if (fly != null) plain?.visibility = GONE
+                        front.visibility = INVISIBLE
+                        pageTop = page.top
+                        landed = true
+                        var gone = false
+                        val go = { if (!gone) { gone = true; land = null; if (top == null) done() else top.animate().alpha(0f).setDuration(160).withEndAction { done() }.start() } }
+                        land = go
+                        fresh.wait(go)
+                    }
                     else if (fly != null) fly.animate().alpha(0f).setDuration(110).withEndAction { done() }.start()   // the page is under it by now
                     else done()
                 }
@@ -516,10 +559,10 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         scroll.scrollTo(0, (c.top - (scroll.height - c.height) / 2).coerceAtLeast(0))
     }
 
-    /** The card grows into the page, and then [done] takes all this away. */
-    fun leave(page: Rect, key: Any?, done: () -> Unit) {
+    /** The card grows into the page, and then [done] takes all this away. With [fresh] it stays until the page has drawn. */
+    fun leave(page: Rect, key: Any?, fresh: Fresh?, done: () -> Unit) {
         val c = cards.firstOrNull { it.key == key }
-        run(c?.pic?.pic, key?.let { place(it) }, page, false, done)
+        run(c?.pic?.pic, key?.let { place(it) }, page, false, c?.pic?.empty, fresh, done)
     }
 
     private companion object { const val HEAD = 40 }

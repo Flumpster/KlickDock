@@ -1305,6 +1305,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     }
 
     private fun openCards() {
+        if (cards?.landed == true) dropCards()
         if (cards != null || cardsAsked || !isOpen) return
         closeFind(); hideAf(); hideSuggest(); flickDone()
         val t = current
@@ -1369,11 +1370,27 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private fun showCards(pic: Bitmap?, spot: android.graphics.Rect) { makeCards().enter(pic, spot, current) }
 
     /** Back to the page that is open, which grows out of its card. */
-    private fun closeCards() {
+    private fun closeCards(fresh: TabCards.Fresh? = null) {
         val c = cards ?: return
         if (c.busy) return
         // the bars come back when a tab is picked, so the page is measured as it is now
-        c.leave(pageSpot(), current) { if (cards === c) dropCards() }
+        c.leave(pageSpot(), current, fresh) { if (cards === c) dropCards() }
+    }
+
+    /** Calls back once the page is really on screen and the one before it is gone, or after a moment when it is slow to load. */
+    private fun whenDrawn(t: Tab, most: Long, then: () -> Unit) {
+        var over = false
+        fun go() { if (!over) { over = true; then() } }
+        fun look() {
+            if (over) return
+            if (t !== current) { go(); return }
+            if (!t.painted || covering != null) { postDelayed({ look() }, 16L); return }
+            t.web.postVisualStateCallback(0L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) { postDelayed({ go() }, 48L) }
+            })
+        }
+        look()
+        postDelayed({ go() }, most)
     }
 
     private fun dropCards() {
@@ -1389,7 +1406,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     // the colours or the set of tabs changed: the cards are made again where they were
     private val cardsNew = Runnable {
         val c = cards
-        if (c != null) { removeView(c); makeCards().appear(current) }
+        if (c?.landed == true) dropCards()
+        else if (c != null) { removeView(c); makeCards().appear(current) }
     }
     private fun cardsAgain() { if (cards != null) { removeCallbacks(cardsNew); post(cardsNew) } }
     private val cardsNow = Runnable { cards?.update(cardItems(), cardCount()) }
@@ -1399,8 +1417,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         override fun pick(key: Any) {
             val t = key as? Tab ?: return
             if (t !in tabs) return
-            if (t !== current) select(t)
-            closeCards()
+            if (t === current) { closeCards(); return }
+            select(t)
+            // a page not seen before still has to draw, and the one before it can be up until then
+            val fresh = t.url.isNotEmpty() && (!t.painted || t.shownW == 0 || covering != null)
+            closeCards(if (fresh) TabCards.Fresh(if (t.pageBg != 0) t.pageBg else bgC) { whenDrawn(t, 800L, it) } else null)
         }
         override fun close(key: Any) { (key as? Tab)?.let { closeTabNow(it, true) } }
         override fun move(from: Int, to: Int) {
@@ -4605,6 +4626,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (customView != null) { leaveFullscreen(); return }
         // menus that leave the keyboard alone (cut and copy, password fill) don't get the Back press themselves
         menuPw?.let { if (it.isShowing) { it.dismiss(); return } }
+        if (cards?.landed == true) dropCards()   // the page is open already, so Back is for the page
         if (cards != null) { closeCards(); return }
         if (listShown) { hideAf(); return }
         if (address.hasFocus()) { address.clearFocus(); hideKeyboard(); return }
