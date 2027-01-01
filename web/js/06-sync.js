@@ -627,11 +627,12 @@ function syTop(){
   syTopIs = is;
   b.hidden = is === "off";
   b.classList.toggle("ktr-bad", is === "bad");
-  b.setAttribute("aria-label", { busy: "Syncing", bad: "Sync needs a look", waits: "Sync now, changes are waiting" }[is] || "Synced, sync now");
+  b.setAttribute("aria-label", { busy: "Google Drive sync, syncing", bad: "Google Drive sync needs a look", waits: "Google Drive sync, changes are waiting" }[is] || "Google Drive sync, up to date");
   b.innerHTML = is === "off" ? "" : is === "busy" ? SY_SPIN : SY_CLOUD({ ok: '<path d="m9.2 13.8 2 2 3.6-3.8"/>', bad: '<path d="M12 11v2.6M12 16.2v.01"/>' }[is] || "");
 }
-// a tap syncs, or opens the sync window when something needs settling. A hold always opens it
-function syTopTap(){
+// a tap opens the sync window. A hold syncs at once, or opens the window too when something needs settling
+function syTopTap(){ if (syOn() && !modals.length) syncDialog(); }
+function syTopHold(){
   const st = syState();
   if (!st.on || syRunning) return;
   if (st.need || st.split) { syncDialog(); return; }

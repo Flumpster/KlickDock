@@ -158,7 +158,7 @@ function boot(){
   $("qClear").innerHTML = IC.x;
   $("toolsBtn").innerHTML = IC.dots;
   bindTabsBtn();
-  tapOrHold($("syncBtn"), syTopTap, () => { if (syOn() && !modals.length) syncDialog(); });
+  tapOrHold($("syncBtn"), syTopTap, syTopHold);
   $("laterBtn").onclick = () => { if (!folderReordering) setView("later"); };
   syTop();
   window.__tabs(tabsN);

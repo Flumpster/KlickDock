@@ -177,6 +177,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val maxTabs = 40
     private val TOP_H = 54   // height of the tab row
     private val PLUS_ROOM = 62   // the new tab button and its margins at the end of the tab row
+    private val TAB_FOOT = 10   // the open tab's feet, which curve out into the address row at both sides. Every tab on top has this much clear at each end
     private val UNDER_END = 25   // how far the top tab strip runs under the home and new tab buttons, to the middle of each
 
     private val column = LinearLayout(act)
@@ -217,23 +218,24 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             super.onMeasure(View.MeasureSpec.makeMeasureSpec(room, View.MeasureSpec.getMode(w)), h)
         }
 
-        // tabs slide under the round buttons at both ends and fade along their curve
-        private val curve = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private var curveFor = 0
+        // tabs fade out as they slide under the home and new tab buttons at both ends
+        private val fade = android.graphics.Paint()
+        private var fadeFor = 0
         override fun dispatchDraw(c: android.graphics.Canvas) {
             super.dispatchDraw(c)
-            val r = dp(31).toFloat()   // the home button is 21 round, solid to 24 and faded out by 31
-            if (curve.shader == null || curveFor != barC) {
-                curveFor = barC
-                curve.shader = android.graphics.RadialGradient(0f, 0f, r, intArrayOf(barC, barC, barC and 0x00FFFFFF), floatArrayOf(0f, dp(24) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
+            val r = dp(28).toFloat()
+            if (fade.shader == null || fadeFor != bgC) {
+                fadeFor = bgC
+                fade.shader = android.graphics.LinearGradient(0f, 0f, r, 0f, intArrayOf(bgC, bgC, bgC and 0x00FFFFFF), floatArrayOf(0f, dp(18) / r, 1f), android.graphics.Shader.TileMode.CLAMP)
             }
             // the strip's two ends are the middles of the buttons
-            for (x in floatArrayOf(scrollX.toFloat(), (scrollX + width).toFloat())) {
-                c.save()
-                c.translate(x, height / 2f)
-                c.drawCircle(0f, 0f, r, curve)
-                c.restore()
-            }
+            c.save()
+            c.translate(scrollX.toFloat(), 0f)
+            c.drawRect(0f, 0f, r, height.toFloat(), fade)
+            c.translate(width.toFloat(), 0f)
+            c.scale(-1f, 1f)
+            c.drawRect(0f, 0f, r, height.toFloat(), fade)
+            c.restore()
         }
     }
     private val topRow = LinearLayout(act)
@@ -816,7 +818,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         strip.isHorizontalScrollBarEnabled = false
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(6 + UNDER_END), 0, dp(6 + UNDER_END), 0)   // the last tab stops clear of the new tab button
+        row.setPadding(dp(9 + UNDER_END), 0, dp(9 + UNDER_END), 0)   // the last tab stops clear of the new tab button
         strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         strip.viewTreeObserver.addOnPreDrawListener { holdTabs(); true }
         addBtn = icon(R.drawable.ic_plus, "New tab") { newTab() }
@@ -872,7 +874,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         return RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), shape, mask)
     }
 
-    private fun syncNavBar() { act.setStatusBar(if (visibility == View.VISIBLE) barC else null); act.underNav() }
+    private fun syncNavBar() { act.setStatusBar(if (visibility != View.VISIBLE) null else if (sideMode() || oneBar()) barC else bgC); act.underNav() }
 
     private fun applyColors() {
         act.setPrivateBars(priv)
@@ -881,8 +883,9 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         setBackgroundColor(bgC)
         column.setBackgroundColor(bgC)
         bar.setBackgroundColor(barC)
-        strip.setBackgroundColor(barC)
-        topRow.setBackgroundColor(barC)
+        // the tabs on top lie on the page's colour, and the open one has the address row's, so the two are one piece
+        strip.setBackgroundColor(bgC)
+        topRow.setBackgroundColor(bgC)
         // the rail's bottom corner is rounded, with a fine edge line that follows the curve (the line is drawn off view on the other sides)
         run {
             val r = dp(22).toFloat()
@@ -904,12 +907,11 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         }
         // painting the bar again must not put out the light on an open menu (menuAgain is only set for that button's own menu)
         if (menuAgain != null && menuPw?.isShowing == true) markMore()
-        // the house and the new tab button at the two ends of the tabs are circles, filled and outlined like the address bar (pillC, edgeC)
+        // the house is a circle, filled and outlined like the address bar (pillC, edgeC). So is the new tab button on the side, on top it is a bare plus
         listOf(downBtn, addBtn).forEach { b ->
             val ring = GradientDrawable()
             ring.shape = GradientDrawable.OVAL
-            ring.setColor(pillC)
-            ring.setStroke(dp(3) / 2, edgeC)
+            if (b !== addBtn || sideMode()) { ring.setColor(pillC); ring.setStroke(dp(3) / 2, edgeC) } else ring.setColor(0)
             val press = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(Color.BLACK) }
             b.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
             b.setPadding(0, 0, 0, 0)
@@ -2644,6 +2646,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             row.clipChildren = false; row.clipToPadding = false
             chip.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             chip.translationZ = dp(10).toFloat()
+            if (!sideMode()) { lifted = chip; redrawChips() }
             chip.animate().scaleX(1.07f).scaleY(1.07f).setDuration(110).start()
             chip.postOnAnimation(scroller)
         }
@@ -2689,6 +2692,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         val drop = e.actionMasked == MotionEvent.ACTION_UP
                         tabs.forEach { x -> if (x.chip !== chip) x.chip?.let { cv -> cv.animate().cancel(); cv.translationX = 0f; cv.translationY = 0f } }
                         chip.animate().cancel(); chip.translationX = 0f; chip.translationY = 0f; chip.scaleX = 1f; chip.scaleY = 1f; chip.translationZ = 0f
+                        if (lifted != null) { lifted = null; redrawChips() }
                         val c = card
                         card = null
                         if (c != null) {
@@ -2714,6 +2718,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         val moveTo = to; val moveFrom = from
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).let { an -> if (sd) an.translationY(land) else an.translationX(land) }.withEndAction {
                             c.forEach { x -> x?.animate()?.cancel(); x?.translationX = 0f; x?.translationY = 0f; x?.scaleX = 1f; x?.scaleY = 1f; x?.translationZ = 0f }
+                            val was = lifted; lifted = null
                             if (moveTo != moveFrom && moveFrom in tabs.indices) {
                                 val tab = tabs.removeAt(moveFrom)
                                 tabs.add(moveTo.coerceIn(0, tabs.size), tab)
@@ -2721,7 +2726,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                                 holdChip = null   // the order changed on purpose
                                 tabs.forEach { x -> x.chip?.let { cv -> row.removeView(cv); row.addView(cv, chipParams(sideMode())) } }
                                 redrawChips()
-                            }
+                            } else if (was != null) redrawChips()
                         }.start()
                         true
                     } else false
@@ -2751,21 +2756,63 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         holdLeft = first?.left ?: 0
     }
 
+    private var lifted: View? = null   // the top tab being dragged, which is a box of its own until it is let go
+
+    /**
+     * What is behind a tab on top. The open tab has round shoulders and feet that curve out into the address row below it, the others have
+     * nothing but a [line] on their right. A tab being dragged ([loose]) is a plain rounded box, as the others slide past under it.
+     */
+    private inner class TopTab(private val fill: Int, private val line: Int, private val loose: Boolean) : android.graphics.drawable.Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val shape = android.graphics.Path()
+        override fun onBoundsChange(b: android.graphics.Rect) {
+            shape.reset()
+            val f = dp(TAB_FOOT).toFloat()
+            val l = b.left + f; val r = b.right - f; val top = b.top.toFloat(); val end = b.bottom.toFloat()
+            if (fill == 0 || r <= l) return   // a closing tab gets narrower than its feet
+            val c = minOf(dp(13).toFloat(), (r - l) / 2)
+            if (loose) { shape.addRoundRect(l, top, r, end - dp(6), c, c, android.graphics.Path.Direction.CW); return }
+            shape.moveTo(l - f, end)
+            shape.arcTo(l - 2 * f, end - 2 * f, l, end, 90f, -90f, false)
+            shape.arcTo(l, top, l + 2 * c, top + 2 * c, 180f, 90f, false)
+            shape.arcTo(r - 2 * c, top, r, top + 2 * c, 270f, 90f, false)
+            shape.arcTo(r, end - 2 * f, r + 2 * f, end, 180f, -90f, false)
+            shape.close()
+        }
+        override fun draw(c: Canvas) {
+            if (fill != 0) { paint.color = fill; c.drawPath(shape, paint) }
+            if (line != 0) {
+                // in the middle of the space between two tabs, which overlap by 12dp (chipParams), and level with the words
+                val x = bounds.right - dp(6).toFloat(); val y = bounds.top + (bounds.height() - dp(6)) / 2f
+                paint.color = line
+                c.drawRect(x - dp(1) / 2f, y - dp(9), x + dp(1) / 2f, y + dp(9), paint)
+            }
+        }
+        override fun setAlpha(a: Int) { }
+        override fun setColorFilter(f: android.graphics.ColorFilter?) { }
+        @Suppress("DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
     private fun redrawChips() {
         val side = sideMode()
         countTabs()
-        tabs.forEach { t ->
+        tabs.forEachIndexed { n, t ->
             val on = t === current
-            val look = "$on $side $chipOnC $chipC $accent $lineC"
+            // a fine line stands between two tabs when neither is the open one
+            val parted = !side && lifted == null && !on && n < tabs.size - 1 && tabs[n + 1] !== current
+            val up = t.chip === lifted
+            val look = "$on $side $chipOnC $chipC $accent $lineC $barC $edgeC $parted $up"
             if (t.chipLook != look || t.chip?.background == null) {
                 t.chipLook = look
-                val d = GradientDrawable()
-                d.cornerRadius = dp(if (side) 16 else 20).toFloat()
-                // side tabs in dark get a lighter box, so each one stands out from the rail
-                val lift = side && !light && !priv
-                d.setColor(if (on) chipOnC else if (lift) (if (skin != null) chipOnC else 0xFF2B303C.toInt()) else chipC)
-                if (on) d.setStroke(dp(2), accent) else if (lift) d.setStroke(dp(3) / 2, splitC) else d.setStroke(dp(1), ctlC)
-                t.chip?.background = d
+                if (side) {
+                    val d = GradientDrawable()
+                    d.cornerRadius = dp(16).toFloat()
+                    // side tabs in dark get a lighter box, so each one stands out from the rail
+                    val lift = !light && !priv
+                    d.setColor(if (on) chipOnC else if (lift) (if (skin != null) chipOnC else 0xFF2B303C.toInt()) else chipC)
+                    if (on) d.setStroke(dp(2), accent) else if (lift) d.setStroke(dp(3) / 2, splitC) else d.setStroke(dp(1), ctlC)
+                    t.chip?.background = d
+                } else t.chip?.background = TopTab(if (up) (if (light) chipC else chipOnC) else if (on) barC else 0, if (parted) edgeC else 0, up)
             }
             val title = t.title.ifEmpty { if (t.url.isEmpty()) "New tab" else hostOf(t.url) }
             if (side) {
@@ -2793,7 +2840,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (c === chipShown || !holder.isShown || c.width <= 0) return
         chipShown = c
         if (side) rail.rest(inView(c.top, c.bottom, rail.scrollY, rail.height, dp(34), 0)).let { if (slide) rail.smoothScrollTo(0, it) else rail.scrollTo(0, it) }
-        else inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(6 + UNDER_END), 0).let { if (slide) strip.smoothScrollTo(it, 0) else strip.scrollTo(it, 0) }
+        else inView(c.left, c.right, strip.scrollX, strip.width - strip.paddingLeft - strip.paddingRight, dp(3 + UNDER_END), 0).let { if (slide) strip.smoothScrollTo(it, 0) else strip.scrollTo(it, 0) }
     }
 
     /**
@@ -3357,7 +3404,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             topRow.addView(addBtn, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.setMargins(dp(2), 0, dp(14), 0) })   // the mirror of the house
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(6 + UNDER_END), 0, dp(6 + UNDER_END), 0)   // the last tab stops clear of the new tab button
+            row.setPadding(dp(9 + UNDER_END), 0, dp(9 + UNDER_END), 0)   // the last tab stops clear of the new tab button
             strip.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         // both sets of tabs, so the ones in the other mode (normal or private) are not left half in the old layout
@@ -3392,7 +3439,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             label.textSize = 14.5f
             label.setTypeface(null, android.graphics.Typeface.NORMAL)
             (label.layoutParams as? LinearLayout.LayoutParams)?.let { it.width = ViewGroup.LayoutParams.WRAP_CONTENT; it.height = ViewGroup.LayoutParams.WRAP_CONTENT; it.weight = 0f }
-            t.chip?.setPadding(dp(8), 0, dp(4), 0)
+            t.chip?.setPadding(dp(TAB_FOOT + 9), 0, dp(TAB_FOOT + 3), dp(6))   // the words stay level with the house
             x?.visibility = View.VISIBLE
         }
     }
@@ -3831,8 +3878,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun chipParams(side: Boolean): LinearLayout.LayoutParams {
-        val lp = if (side) LinearLayout.LayoutParams(dp(48), dp(48)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40))
-        if (side) lp.setMargins(0, 0, 0, dp(10)) else lp.setMargins(dp(3), 0, dp(3), 0)
+        val lp = if (side) LinearLayout.LayoutParams(dp(48), dp(48)) else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).also { it.gravity = Gravity.BOTTOM }
+        // on top the clear ends of two tabs overlap, so the open tab's feet reach under its neighbours
+        if (side) lp.setMargins(0, 0, 0, dp(10)) else lp.setMargins(-dp(6), 0, -dp(6), 0)
         return lp
     }
 
