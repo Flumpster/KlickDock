@@ -271,19 +271,11 @@ function sideMark(){
     el.classList.toggle("on", here && view.t === t && (t === "folder" ? i === id : t === "tag" ? i.toLowerCase() === id : true));
   });
 }
-// the reading list in the top bar of wide screens, with how many are unread
-function laterTop(n){
-  const b = $("laterBtn"), t = n > 99 ? "99+" : n;
-  b.classList.toggle("ktr-on", view.t === "later" && !query);
-  b.setAttribute("aria-label", "Reading list" + (n ? ", " + n + " unread" : ""));
-  b.innerHTML = IC.later + (n ? '<span class="ktr-n">' + t + '</span>' : "");
-}
 function renderSide(){
   if (held()) return;
   drawnSearch = searchKey();
   const L = db.links.filter(l => !isPrivLink(l));   // private links never count here, the lists don’t show them
   const unread = L.filter(l => l.later && !l.read).length;
-  laterTop(unread);
   const dead = L.filter(isDead).length, moved = L.filter(isMoved).length;
   let h = '<div class="side-h"><span>Library</span></div>';
   h += sideItem("all", "", IC.layers, "All links", L.length);
@@ -1880,28 +1872,13 @@ function fitTags(card0){
     }
   });
 }
-// tapping the note badge shows the whole note in a small popup
-let notePopCard = null;
+// tapping the note badge opens the note, or a menu of them when the link has several
 document.addEventListener("click", e => {
-  const x = e.target.closest && e.target.closest(".noteflag"), had = document.querySelector(".notepop");
-  if (had) had.remove();
-  const prev = notePopCard; notePopCard = null;
-  if (!x) return;
-  e.stopPropagation(); e.preventDefault();
-  const card = x.closest(".card");
-  if (!card || prev === card) return;
-  const l = db.links.find(k => k.id === card.dataset.id);
-  if (!l || !noteTxt(l)) return;
-  const pop = document.createElement("div");
-  pop.className = "notepop"; pop.textContent = noteTxt(l);
-  document.body.appendChild(pop);
-  const r = x.getBoundingClientRect();
-  let top = r.bottom + 6; if (top + pop.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - pop.offsetHeight - 6);
-  const left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8));
-  pop.style.top = top + "px"; pop.style.left = left + "px";
-  notePopCard = card; fitObs.takeRecords();
+  const x = e.target.closest && e.target.closest(".noteflag"), card = x && x.closest(".card"); if (!card || selecting) return;
+  e.stopPropagation(); e.preventDefault(); closePops();
+  const l = db.links.find(k => k.id === card.dataset.id), L = l ? ntOf(l) : []; if (!L.length) return;
+  if (L.length > 1) ntPick(l, x); else ntOpen(L[0]);
 }, true);
-document.addEventListener("scroll", () => { const p = document.querySelector(".notepop"); if (p) { p.remove(); notePopCard = null; } }, true);
 let tagPopCard = null;
 document.addEventListener("click", e => {
   const x = e.target.closest && e.target.closest(".tgx"), had = document.querySelector(".tagpop");

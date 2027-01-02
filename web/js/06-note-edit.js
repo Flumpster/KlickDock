@@ -239,7 +239,7 @@ function ntOpen(n, typed){
   // ---- what is around the text ----
   function drawDate(){ q(".nte-d").textContent = !here() ? "New note" : "Edited " + (now() - n.mt < 60000 ? "just now" : ntDay(n.mt).replace(/^(Today|Yesterday)/, s => s.toLowerCase()) + ", " + ntClock(n.mt)); }
   function draw(){
-    sheet.dataset.c = n.c; nbPut(sheet, n.bg); m.el.querySelector(".sh-head h2").textContent = n.priv ? "Private note" : "Note"; m.el.querySelector(".kw-tile").innerHTML = n.priv ? IC.lock : IC.note;
+    sheet.dataset.c = n.c; nbPut(sheet, n.bg); noteTone(); m.el.querySelector(".sh-head h2").textContent = n.priv ? "Private note" : "Note"; m.el.querySelector(".kw-tile").innerHTML = n.priv ? IC.lock : IC.note;
     bPin.classList.toggle("on", n.pin); bPin.setAttribute("aria-label", n.pin ? "Unpin" : "Pin"); bBell.classList.toggle("on", !!n.rem); bLink.classList.toggle("on", ntLinks(n).length > 0); bTag.classList.toggle("on", n.tags.length > 0);
     q(".nte-pics").innerHTML = n.pics.map((p, i) => '<button type="button" data-p="' + i + '" aria-label="Picture ' + (i + 1) + '"><img src="' + esc(p) + '" alt=""></button>').join(""); q(".nte-pics").dataset.n = Math.min(3, n.pics.length);
     { const F = flOf(n), box = q(".nq-fl"), key = F.map(f => f.r + f.n).join(); if (box._key !== key) { box._key = key; box.innerHTML = F.map(nqRow).join(""); if (nqOn && !F.some(f => f.r === nqOn.f.r)) nqStop(); } }
@@ -575,7 +575,7 @@ function ntOpen(n, typed){
         on && SHOW_NAT ? { icon: n.priv ? IC.unlock : IC.lock, label: n.priv ? "Not private any more" : "Make private", fn: async () => { await ntPrivate([n], !n.priv, () => { if (!done) draw(); }); if (!done) draw(); } } : null,
         "-",
         on ? { icon: IC.copy, label: "Copy text", fn: () => copyText([n.t, ntPlain(n.x)].filter(Boolean).join("\n\n"), "Note copied", !!n.priv) } : null,
-        on ? { icon: IC.layers, label: "Make a copy", fn: () => { const c = Object.assign(ntCopy(n), { id: ntId(), added: now(), mt: now(), pin: false, rem: 0, rep: "", t: n.t ? (n.t + " (copy)").slice(0, 300) : "" }); m.close(); db.notes.push(c); persist(); render(); ntOpen(c); toast("This is the copy"); } } : null,
+        on ? { icon: IC.dup, label: "Make a copy", fn: () => { const c = Object.assign(ntCopy(n), { id: ntId(), added: now(), mt: now(), pin: false, rem: 0, rep: "", t: n.t ? (n.t + " (copy)").slice(0, 300) : "" }); m.close(); db.notes.push(c); persist(); render(); ntOpen(c); toast("This is the copy"); } } : null,
         on ? { icon: IC.share, label: "Share", fn: () => { const t = [n.t, ntPlain(n.x)].filter(Boolean).join("\n\n"); if (NATIVE) nat("shareText", t, n.t || "Note"); else if (navigator.share) navigator.share({ text: t, title: n.t }).catch(() => {}); else copyText(t, "Note copied"); } } : null,
         on ? { icon: IC.download, label: "Export as markdown", fn: () => ntExport([n]) } : null,
         on ? "-" : null,

@@ -919,7 +919,7 @@ function vRowHtml(i){
     '<div class="rt">' + (i.fav ? '<span style="color:var(--accent)">' + VIC.star.replace("<svg", '<svg width="17" height="17"') + '</span>' : "") + '</div>' + vKeyBtn(i) + '<button class="more" data-v="menu" data-vid="' + i.id + '" aria-label="More">' + IC.dots + '</button></div>';
 }
 // ---- the pages of the vault: My vault (types and folders), a list, Generator and Settings, with a bar along the bottom ----
-const vNav = pg => '<nav class="vnav" aria-label="Passwords">' + [["home", VIC.key, "My vault"], ["codes", IC.clock, "Codes"], ["gen", VIC.wand, "Generator"], ["set", IC.gear, "Settings"]].map(([k, ic, nm]) => '<button data-v="nav" data-p="' + k + '" class="' + (pg === k ? "on" : "") + '">' + ic + '<span>' + nm + '</span></button>').join("") + '</nav>';
+const vNav = pg => '<nav class="vnav" aria-label="Passwords">' + [["home", VIC.key, "My vault"], ["codes", IC.code, "Codes"], ["gen", VIC.wand, "Generator"], ["set", IC.gear, "Settings"]].map(([k, ic, nm]) => '<button data-v="nav" data-p="' + k + '" class="' + (pg === k ? "on" : "") + '">' + ic + '<span>' + nm + '</span></button>').join("") + '</nav>';
 const vBack = '<button class="btn openall vcog" data-v="back" aria-label="Back" title="Back">' + VIC.back + '</button>';
 const vSecH = t => '<div class="vsech">' + t + '</div>';
 const vCatName = (t, D) => t === "fav" ? "Favourites" : t === "t1" ? "Logins" : t === "t2" ? "Secure notes" : t === "t3" ? "Cards" : t === "t4" ? "Identities" : t === "nf" ? "No folder" : t.startsWith("f:") ? ((D.folders.find(f => "f:" + f.id === t) || {}).name || "Folder") : "All items";

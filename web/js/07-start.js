@@ -47,11 +47,11 @@ function onBack(){
   if (view.t !== "all") { setView("all"); return true; }
   return false;
 }
-// the small bubbles: a note, hidden tags or badges, "Also in"
+// the small bubbles: hidden tags or badges, "Also in"
 function closePops(){
-  const open = document.querySelectorAll(".notepop, .tagpop, .flagpop, .fxpop");
+  const open = document.querySelectorAll(".tagpop, .flagpop, .fxpop");
   open.forEach(p => p.remove());
-  notePopCard = tagPopCard = null; vChipPop = false;
+  tagPopCard = null; vChipPop = false;
   return open.length > 0;
 }
 window.__onBack = onBack;
@@ -161,7 +161,7 @@ function boot(){
   $("toolsBtn").innerHTML = IC.dots;
   bindTabsBtn();
   tapOrHold($("syncBtn"), syTopTap, syTopHold);
-  $("laterBtn").onclick = () => { if (!folderReordering) setView("later"); };
+  $("themeBtn").onclick = themeNext;
   syTop();
   window.__tabs(tabsN);
   ntFab();

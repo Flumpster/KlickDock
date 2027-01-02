@@ -201,7 +201,7 @@ function auCard(i, src, list){
 function auPageHtml(){
   const all = auItems(), D = VAULT.data, q = query.trim(), n = f => all.filter(f).length;
   const lock = '<button class="btn openall vcog" data-v="lock" aria-label="Lock" title="Lock">' + IC.lock + '</button>';
-  if (!all.length) return '<div class="head vhd"><div><h1>Authenticator</h1><div class="sub">No codes yet</div></div><span class="vgrow"></span>' + lock + '</div><div class="empty">' + vBig(IC.clock) + '<h2>No codes yet</h2><p>For sites that ask for a 6 digit code when you sign in. Scan the QR code they show, or bring your codes over from another app.</p><div class="acts"><button class="btn pri" data-v="auAdd">' + IC.plus + 'Add a code</button><button class="btn" data-v="auImp">' + IC.upload + 'Import</button></div></div>';
+  if (!all.length) return '<div class="head vhd"><div><h1>Authenticator</h1><div class="sub">No codes yet</div></div><span class="vgrow"></span>' + lock + '</div><div class="empty">' + vBig(IC.code) + '<h2>No codes yet</h2><p>For sites that ask for a 6 digit code when you sign in. Scan the QR code they show, or bring your codes over from another app.</p><div class="acts"><button class="btn pri" data-v="auAdd">' + IC.plus + 'Add a code</button><button class="btn" data-v="auImp">' + IC.upload + 'Import</button></div></div>';
   const chips = [["all", "All", all.length], ["fav", "Favourites", n(i => i.fav)]].concat(D.folders.map(f => ["f:" + f.id, f.name, n(i => i.folder === f.id)])).filter(c => c[2]);
   if (!chips.some(c => c[0] === AU.f)) AU.f = "all";
   const rows = auShown(), list = layoutMode() === "list", sort = AU_SORTS[db.settings.auSort] ? db.settings.auSort : "az", icon = auIcons();
@@ -209,7 +209,7 @@ function auPageHtml(){
     (all.length > 1 ? '<span class="au-so">' + AUSORT + '<select class="sortsel" id="auSort" aria-label="Sort">' + Object.keys(AU_SORTS).map(k => '<option value="' + k + '"' + (k === sort ? " selected" : "") + '>' + AU_SORTS[k] + '</option>').join("") + '</select></span>' : "") +
     '<div class="seg" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + ((k === "list") === list ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div>' + lock + '</div>' +
     (chips.length > 1 && !q ? '<div class="vchips au-bar">' + chips.map(c => '<button class="tagpill au-chip' + (c[0] === AU.f ? " on" : "") + '" data-v="auChip" data-f="' + esc(c[0]) + '"><span>' + esc(c[1]) + '</span><small>' + c[2] + '</small></button>').join("") + '</div>' : '<div class="au-gap"></div>') +
-    (rows.length ? '<div class="' + (list ? "au-l" : "au-g") + '" id="auList">' + rows.map(i => auCard(i, icon(i), list)).join("") + '</div>' : '<div class="empty">' + vBig(IC.clock) + '<h2>Nothing matches</h2><p>Try a different word.</p></div>');
+    (rows.length ? '<div class="' + (list ? "au-l" : "au-g") + '" id="auList">' + rows.map(i => auCard(i, icon(i), list)).join("") + '</div>' : '<div class="empty">' + vBig(IC.code) + '<h2>Nothing matches</h2><p>Try a different word.</p></div>');
 }
 function auBind(c){
   const s = c.querySelector("#auSort"); if (s) s.onchange = () => { db.settings.auSort = s.value; persist(); vaultDraw(); };
@@ -294,7 +294,7 @@ function auPick(title, icon, sub, rows, fns){
   m.body.querySelectorAll("[data-au]").forEach(b => { b.onclick = () => { m.close(); fns[b.dataset.au](); }; });
 }
 function auAddMenu(){
-  auPick("Add a code", IC.clock, "From the site’s sign-in settings", [["scan", AUQ, "Scan a QR code", "Point the camera at it"], ["pic", AUPIC, "Use a picture", "A screenshot of the QR code"], ["key", VIC.key, "Type the key", "If the site shows letters"], ["imp", IC.upload, "Import from another app", "Bring them all over at once"]],
+  auPick("Add a code", IC.code, "From the site’s sign-in settings", [["scan", AUQ, "Scan a QR code", "Point the camera at it"], ["pic", AUPIC, "Use a picture", "A screenshot of the QR code"], ["key", VIC.key, "Type the key", "If the site shows letters"], ["imp", IC.upload, "Import from another app", "Bring them all over at once"]],
     { scan: () => auScan(), pic: auPicture, key: () => auEdit(null, true), imp: auImpMenu });
 }
 function auImpMenu(){
@@ -402,7 +402,7 @@ function auEdit(it, isNew, got){
     '<div class="vgrp">' + f("auName", "Name", name0, { cap: "words" }) + f("auUserI", "Account", L.username, { attrs: ' inputmode="email"' }) + f("auKey", "Key", p.secret, { secret: true, cls: "mono" }) + '</div>' +
     '<div class="vgrp">' + (free.length ? sl("auLogin", "Goes with", fits.length === 1 ? fits[0].i.id : "", [["", "On its own"]].concat(free.map(x => [x.i.id, x.n + (x.i.login.username ? ", " + x.i.login.username : "")]))) : "") + sl("auFold", "Folder", folder0, [["", "No folder"]].concat(D.folders.map(x => [x.id, x.name])).concat([["__new", "New folder…"]])) + f("auWeb", "Website (optional)", L.uris[0], { attrs: ' inputmode="url"' }) + '</div>' +
     '<button type="button" class="vedmore" id="auMore">Advanced<span class="vedch">' + VIC.chev + '</span></button><div id="auAdv" hidden><div class="vgrp">' + sl("auKind", "Kind", p.steam ? "steam" : p.algo, [["SHA1", "Standard"], ["SHA256", "SHA-256"], ["SHA512", "SHA-512"], ["steam", "Steam"]]) + sl("auDig", "Digits", p.digits, nums([6, 7, 8], p.digits).map(x => [x, x])) + sl("auPer", "New code every", p.period, nums([30, 60], p.period).map(x => [x, x + " seconds"])) + '</div></div><span class="err" id="auErr" hidden></span>';
-  const m = modal({ title: isNew ? "Add a code" : "Edit code", icon: IC.clock, body, onClose: () => clearTimeout(timer), actions: [{ label: isNew ? "Add code" : "Save", cls: "pri", fn: save }] });
+  const m = modal({ title: isNew ? "Add a code" : "Edit code", icon: IC.code, body, onClose: () => clearTimeout(timer), actions: [{ label: isNew ? "Add code" : "Save", cls: "pri", fn: save }] });
   m.vault = true; m.el.classList.add("au-win", "au-edit");
   let timer = 0, cur = L.totp;
   const q = x => m.body.querySelector("#" + x), v = x => q(x) ? q(x).value.trim() : "";
@@ -469,7 +469,7 @@ function auImport(list){
   if (!list.length) return alertBox("Nothing to import", "There are no codes in it.");
   const sub = [have ? have + " already here" : "", bad.length ? bad.length + " can’t be added" : ""].filter(Boolean).join(", ") || "All of them are new";
   const row = e => '<div class="au-row' + (e.have || e.bad ? " au-off" : "") + '">' + auTile(e.name, icon({ name: e.name, login: { uris: e.uris || [] } })) + '<div class="au-w"><div class="au-n"><span>' + esc(e.name || "Code") + '</span></div><div class="au-a">' + esc(e.bad ? "Can’t be added, it " + e.bad : e.user || e.folder || "") + '</div></div>' + (e.have ? '<small class="au-has">Already here</small>' : e.folder && !e.bad ? '<small class="au-has">' + esc(e.folder) + '</small>' : "") + '</div>';
-  const m = modal({ title: plural(list.length, "code") + " found", icon: IC.clock, sub, body: '<div class="au-l">' + fresh.concat(list.filter(e => e.bad), list.filter(e => e.have)).map(row).join("") + '</div>', actions: fresh.length ? [{ label: "Add " + plural(fresh.length, "code"), cls: "pri", fn: async () => {
+  const m = modal({ title: plural(list.length, "code") + " found", icon: IC.code, sub, body: '<div class="au-l">' + fresh.concat(list.filter(e => e.bad), list.filter(e => e.have)).map(row).join("") + '</div>', actions: fresh.length ? [{ label: "Add " + plural(fresh.length, "code"), cls: "pri", fn: async () => {
     if (!VAULT.open) return false;
     const D = VAULT.data, ids = new Set(), made = new Set();
     fresh.forEach(e => {

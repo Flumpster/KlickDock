@@ -51,6 +51,8 @@ const IC = {
   moveto: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 14h6M13 11l3 3-3 3"/>'),
   upload: svg('<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>'),
   gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>'),
+  code: svg('<rect x="6.5" y="3" width="11" height="18" rx="2.5"/><path d="M9.6 12.2l1.7 1.7 3.1-3.6"/>'),
+  dup: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2M14 11.2v5.6M11.2 14h5.6"/>'),
   clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   inbox: svg('<path d="M3 13l3-8h12l3 8v6a1 1 0 01-1 1H4a1 1 0 01-1-1v-6zM3 13h5l1 3h6l1-3h5"/>'),
   layers: svg('<path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5" />'),
@@ -63,6 +65,8 @@ const IC = {
   clip: svg('<rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V4a1 1 0 011-1h4a1 1 0 011 1v1M9 12h6M9 16h4"/>'),
   note: svg('<path d="M5 4h14v12l-5 5H5V4zM14 21v-5h5M8.5 9h7M8.5 13h4"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>'),
+  sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'),
+  device: svg('<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M11 18h2"/>'),
   moon: svg('<path d="M20 14.5A8.5 8.5 0 119.5 4a7 7 0 0010.5 10.5z"/>')
 };
 const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x=".5" y=".5" width="31" height="31" rx="9" fill="#fff" stroke="#dfe3ea"/><g fill="none" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 8.3v15.4" stroke="#3b6cf4"/><path d="M16 16.6L21.8 9" stroke="#ffb224"/><path d="M16 16.6l5.8 7.1" stroke="#ef5b5b"/></g></svg>';
@@ -919,6 +923,16 @@ function noteInside(m, o, host){
   place(); const eye = window.ResizeObserver ? new ResizeObserver(place) : null; if (eye) eye.observe(up); window.addEventListener("resize", place);
   const shut = m.close; m.close = v => { if (eye) eye.disconnect(); window.removeEventListener("resize", place); shut(v); };
 }
+// Everything in front of a note takes the note's colour, menus and pickers too. The drawing screen doesn't, colours have to look true there.
+function noteTone(){
+  let at = -1; modals.forEach((x, i) => { if (x.el && x.el.classList.contains("nte-win")) at = i; });
+  if (at < 0) return;
+  const up = modals[at].el.querySelector(".sheet"), on = !!(up.dataset.c || up.dataset.b), c = on ? getComputedStyle(up).getPropertyValue("--nc").trim() : "";
+  modals.slice(at + 1).forEach(x => {
+    if (!x.el || x.ownSlide) return;
+    x.el.classList.toggle("ntt", on); if (on) { x.el.style.setProperty("--ntt", c); x.el.style.setProperty("--ntt-s", up.dataset.c ? "86%" : "80%"); }
+  });
+}
 // A short window can slide out from underneath the one that opened it, which stays put.
 // Where there isn't room below, it opens over it like the others do.
 function tuckUnder(m, under){
@@ -1096,7 +1110,7 @@ function modal(o){
   else if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
   if (o.drop) wrap.classList.add("km-wrap");   // set before the shading is worked out, a drop-down shades nothing
   $("layer").appendChild(wrap);
-  modals.push(m);
+  m.ownSlide = !!o.ownSlide; modals.push(m); noteTone();
   if (o.tuck && modals.length > 1 && modals[modals.length - 2].el) tuckUnder(m, modals[modals.length - 2].el);
   // it waits for the one before to get out of the way
   if ((sfStack() || wrap.classList.contains("sf-swap")) && !wrap.classList.contains("sf-own")) { wrap.classList.add("sf-after"); wrap._in = Date.now(); }
@@ -1137,7 +1151,7 @@ function menuSheet(title, items, sub, at, from){
     else m.el.style.setProperty("--km-right", Math.max(6, Math.round(innerWidth - r.right)) + "px");
     m.el.querySelector(".sheet").setAttribute("aria-label", title);
   }
-  const list = m.body.querySelector(".menu-list");
+  m.el.classList.add("mnu"); const list = m.body.querySelector(".menu-list");
   items.forEach(it => {
     if (it === "-") { const d = document.createElement("div"); d.className = "mi-sep"; list.appendChild(d); return; }
     if (!it) return;
@@ -1222,6 +1236,19 @@ function applyTheme(){
   nat("setTheme", dark ? "dark" : "light");
   applyText();
   setsShow();
+  themeTop();
+}
+// the theme button in the top bar of wide screens shows the choice in use, and each tap goes on to the next: device, dark, light
+const themeNow = () => db.settings.theme === "dark" || db.settings.theme === "light" ? db.settings.theme : "system";
+function themeTop(){
+  const b = $("themeBtn"), t = themeNow();
+  b.innerHTML = t === "dark" ? IC.moon : t === "light" ? IC.sun : IC.device;
+  b.setAttribute("aria-label", "Theme: " + (t === "system" ? "device" : t));
+}
+function themeNext(){
+  const t = themeNow(), to = t === "system" ? "dark" : t === "dark" ? "light" : "system";
+  db.settings.theme = to; persist(); applyTheme();
+  toast(to === "system" ? "Same theme as your device" : to === "dark" ? "Dark theme" : "Light theme");   // on a dark device the first tap changes nothing else
 }
 // the colours and weight of the writing round the app
 const TEXT_COLOURS = ["white", "grey", "cream", "ice", "amber"];

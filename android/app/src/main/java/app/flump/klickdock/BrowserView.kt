@@ -5423,6 +5423,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** One row of the app's own menus. */
     private class MItem(val label: String, val on: Boolean? = null, val enabled: Boolean = true, val sub: String? = null, val side: String? = null, val picks: List<Int>? = null, val pickCur: Int = 0, val pickRun: ((Int) -> Unit)? = null, val tog: ((Boolean) -> Unit)? = null, val togOn: Boolean = false, val icon: Int = 0, val pic: Int = 0, val brief: String? = null, val opens: Boolean = false, val bare: Boolean = false, val danger: Boolean = false, val fly: ((View) -> Unit)? = null, val run: () -> Unit)
 
+    /** The weight of a menu's words, the same as in the library's menus. */
+    private val rowFace: Typeface by lazy { if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 500, false) else Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+
     /** A menu in the app's colours, so it matches the light and dark switch (the stock popup can't be themed). */
     private fun showThemedMenu(anchor: View, endAlign: Boolean, items: List<MItem>, title: String? = null, center: Boolean = false, keepFocus: Boolean = false, at: android.graphics.Rect? = null, mid: Boolean = false, tiles: Boolean = false) {
         // the tap that has just closed this button's menu doesn't open it again
@@ -5442,8 +5445,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (mid) col.setPadding(dp(6), 0, dp(6), 0) else col.setPadding(0, dp(6), 0, dp(6))
         var pw: android.widget.PopupWindow? = null
         // the main menu looks like the library's: a gold line on top, a thin line between sections and icons on tiles.
-        // Headings are for larger screens only. The hold menu on a page asks for the same look.
-        val boxed = tiles || (anchor === moreBtn && title == null && !center && at == null)
+        // Headings are for larger screens only. Every menu with icons has this look, a list to pick from stays plain.
+        val boxed = tiles || items.any { it.icon != 0 } || (anchor === moreBtn && title == null && !center && at == null)
         val large = resources.configuration.screenWidthDp >= 600 && resources.configuration.screenHeightDp >= 520
         if (boxed) col.setPadding(dp(6), dp(6), dp(6), dp(6))
         // on a phone held upright the menu with icon buttons is wider, with bigger buttons
@@ -5530,7 +5533,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 ic.setImageResource(it0.icon)
                 ic.setColorFilter(if (!it0.enabled) mutedC else if (it0.danger) dangerC() else accent)
                 ic.setPadding(dp(6), dp(6), dp(6), dp(6))
-                ic.background = GradientDrawable().also { g -> g.cornerRadius = dp(9).toFloat(); g.setColor((inkC and 0x00FFFFFF) or (if (light) 0x0D000000 else 0x14000000)) }
+                ic.background = GradientDrawable().also { g -> g.cornerRadius = dp(9).toFloat(); g.setColor(if (it0.danger && it0.enabled) tint(dangerC(), 0x14) else (inkC and 0x00FFFFFF) or (if (light) 0x0D000000 else 0x14000000)) }
                 if (!it0.enabled) ic.alpha = 0.5f
                 row.addView(ic, LinearLayout.LayoutParams(dp(30), dp(30)).also { lp -> lp.rightMargin = dp(12) })
             } else if (it0.icon != 0) {
@@ -5555,6 +5558,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val tv = android.widget.TextView(context)
             tv.text = it0.label
             tv.textSize = 16f
+            tv.typeface = rowFace
             tv.setTextColor(if (!it0.enabled) (mutedC and 0x00FFFFFF) or 0x80000000.toInt() else if (it0.danger) dangerC() else inkC)
             if (it0.sub != null) {
                 val stack = LinearLayout(context)
@@ -5839,11 +5843,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         fun short(name: String): String? = if (listed) null else name
         val shareUrl = if (Shield.stripOn) Shield.stripTracking(url) ?: url else url
         if (priv) {
-            items.add(MItem("Save to KlickDock…", null, hasPage, icon = R.drawable.ic_menu_save, brief = "Save") { act.savePrivateLink(url, t.title) })
+            items.add(MItem("Save to KlickDock…", null, hasPage, icon = R.drawable.ic_menu_star, brief = "Save") { act.savePrivateLink(url, t.title) })
         } else {
-            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_save, brief = short(if (saved) "Saved" else "Save")) { act.saveToDock(url, t.title) })
+            items.add(MItem(if (saved) "Saved in KlickDock" else "Save to KlickDock", null, hasPage && !saved, icon = R.drawable.ic_menu_star, brief = short(if (saved) "Saved" else "Save")) { act.saveToDock(url, t.title) })
             if (state == "later") items.add(MItem("Remove from reading list", icon = R.drawable.ic_menu_unlater, brief = short("Unlist")) { act.removeLater(url) })
-            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_later, brief = short("Later")) { act.saveToDock(url, t.title, true) })
+            else items.add(MItem("Read later in KlickDock", null, hasPage, icon = R.drawable.ic_menu_read, brief = short("Later")) { act.saveToDock(url, t.title, true) })
         }
         items.add(MItem("Find in page", null, hasPage, icon = R.drawable.ic_menu_find, brief = short("Find")) { openFind() })
         // the large tablet list leaves Share out while its toolbar button is showing
@@ -5858,7 +5862,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val off = ph.isNotEmpty() && siteOff(ph, t.priv)
             items.add(MItem("Block ads on this site", !off, ph.isNotEmpty() && !bank, icon = R.drawable.ic_menu_block) { toggleSite(ph, t.priv); act.toast(if (siteOff(ph, t.priv)) "Ads allowed on " + ph.removePrefix("www.") else "Blocking ads on " + ph.removePrefix("www.")); t.web.reload() })
         }
-        items.add(MItem("Banking mode", bank, ph.isNotEmpty() && url.startsWith("https"), icon = R.drawable.ic_lock) { setBank(t, ph, !bank); act.toast(if (bank) "Banking mode off" else "Banking mode on for " + bankKey(ph)) })
+        items.add(MItem("Banking mode", bank, ph.isNotEmpty() && url.startsWith("https"), icon = R.drawable.ic_menu_lock) { setBank(t, ph, !bank); act.toast(if (bank) "Banking mode off" else "Banking mode on for " + bankKey(ph)) })
         // stays in the menu with Shield off, which is when a page often needs looking at
         if (devMode && !bank && act.getSharedPreferences("kd_native", 0).getBoolean("pagereport", true)) items.add(MItem("Page report", null, ph.isNotEmpty(), icon = R.drawable.ic_menu_shield) { pageReport(t) })
         items.add(MItem("# View") { })
@@ -5932,10 +5936,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             items.add(MItem("Share link", icon = R.drawable.ic_menu_share) { act.shareText(u, "") })
             items.add(MItem("#") { })
             if (priv) {
-                items.add(MItem("Save to KlickDock\u2026", icon = R.drawable.ic_menu_save) { act.savePrivateLink(u, "") })
+                items.add(MItem("Save to KlickDock\u2026", icon = R.drawable.ic_menu_star) { act.savePrivateLink(u, "") })
             } else {
-                items.add(MItem("Save to KlickDock", icon = R.drawable.ic_menu_save) { act.saveToDock(u, "") })
-                items.add(MItem("Read later in KlickDock", icon = R.drawable.ic_menu_later) { act.saveToDock(u, "", true) })
+                items.add(MItem("Save to KlickDock", icon = R.drawable.ic_menu_star) { act.saveToDock(u, "") })
+                items.add(MItem("Read later in KlickDock", icon = R.drawable.ic_menu_read) { act.saveToDock(u, "", true) })
             }
         }
         if (img.isNotEmpty()) {
@@ -7103,7 +7107,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             box.set(0f, 0f, w, h)
             c.drawRoundRect(box, h / 2, h / 2, paint)
             val r = h / 2 - dp(4)
-            paint.color = if (checked) (if (light) 0xFFFFFFFF.toInt() else onAccent) else (if (light) 0xFFFFFFFF.toInt() else skin?.ink ?: 0xFFB8BFCC.toInt())
+            paint.color = if (checked) knobC else Color.WHITE
             c.drawCircle(if (checked) w - h / 2 else h / 2, h / 2, r, paint)
         }
     }
@@ -7168,10 +7172,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         return b
     }
 
+    /** A switch's knob when it is on, as in the library: white, but dark on the themes with a pale colour. */
+    private val knobC: Int get() = if (light) Color.WHITE else skin?.onAccent ?: Color.WHITE
     private fun styleSwitch(sw: Switch) {
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else skin?.muted ?: 0xFFB8BFCC.toInt()))
-        sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(tint(accent, 0x66), ctlC))
+        sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(knobC, Color.WHITE))
+        sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(accent, ctlC))
     }
 
     private var shieldDlg: AlertDialog? = null
@@ -8435,8 +8441,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             r.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val sw = Switch(ctx)
             sw.isChecked = isOn
-            sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, if (light) 0xFFFFFFFF.toInt() else skin?.muted ?: 0xFFB8BFCC.toInt()))
-            sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf((accent and 0x00FFFFFF) or 0x66000000, ctlC))
+            sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(knobC, Color.WHITE))
+            sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(accent, ctlC))
             sw.setOnCheckedChangeListener { _, v -> change(v) }
             r.addView(sw)
             fx(r, 12)
@@ -8877,7 +8883,7 @@ else setv(ae,c);
             r.setOnClickListener { go() }
             col.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        if (!Vault.open) row("Unlock passwords", "", R.drawable.ic_lock) { askUnlock { showList(t, kind, at, true) } }
+        if (!Vault.open) row("Unlock passwords", "", R.drawable.ic_menu_lock) { askUnlock { showList(t, kind, at, true) } }
         else {
             m.forEach { l ->
                 val name = savedName(l, t.web.url)

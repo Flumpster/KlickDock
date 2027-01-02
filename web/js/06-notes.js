@@ -63,13 +63,21 @@ function ntIndex(){
   db.notes.forEach(n => n.at.forEach(i => { const t = [n.t, ntPlain(n.x)].filter(Boolean).join("\n") || ntName(n), had = ntMap.get(i); ntMap.set(i, had ? had + "\n\n" + t : t); }));
 }
 const noteTxt = l => ntMap.get(l.id) || l.note || "";
+// the notes of one link to choose from: a window, or a menu beside what was tapped, above it where there is more room there
+function ntPick(l, at){
+  const m = menuSheet("Notes", ntOf(l).map(n => ({ icon: IC.note, label: ntName(n).slice(0, 80), fn: () => ntOpen(n) })).concat("-", { icon: IC.plus, label: "Add another note", fn: () => ntNew({ at: [l.id] }) }), at ? "" : l.title || domain(l.url), at);
+  if (isPrivLink(l)) m.shows = () => true;
+  if (!at) return;
+  const r = at.getBoundingClientRect(), sh = m.el.querySelector(".sheet"), need = m.body.scrollHeight + 2, x = Math.max(6, Math.min(Math.round(r.left), innerWidth - sh.offsetWidth - 6)) + "px";
+  m.el.classList.add("ntp", "km-left"); m.el.style.setProperty("--km-left", x); m.el.style.setProperty("--km-top", Math.round(r.bottom + 6) + "px");
+  if (need > innerHeight - r.bottom - 14 && r.top > innerHeight - r.bottom) { m.el.classList.add("nq-up"); m.el.style.setProperty("--nq-l", x); m.el.style.setProperty("--nq-b", Math.round(innerHeight - r.top + 6) + "px"); }
+}
 function ntMenuRow(l){
   const L = ntOf(l);
   return { icon: IC.note, label: L.length ? L.length > 1 ? "Notes" : "Note" : "Add a note", small: L.length > 1 ? String(L.length) : L.length ? ntName(L[0]).slice(0, 20) : "", fn: () => {
     if (!L.length) return ntNew({ at: [l.id] });
     if (L.length === 1) return ntOpen(L[0]);
-    const m = menuSheet("Notes", L.map(n => ({ icon: IC.note, label: ntName(n).slice(0, 80), fn: () => ntOpen(n) })).concat("-", { icon: IC.plus, label: "Add another note", fn: () => ntNew({ at: [l.id] }) }), l.title || domain(l.url));
-    if (isPrivLink(l)) m.shows = () => true;
+    ntPick(l);
   } };
 }
 // the notes in Edit link

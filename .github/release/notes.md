@@ -1,58 +1,35 @@
 ## Before you update
-- Make a backup first. Going back to an older version afterwards would lose your notes, also the ones on links
-- Update KlickDock on all your devices before syncing, as older versions don't show notes
+- Update KlickDock on all your devices before you sync them. Going back to an older version loses recordings and files in notes
 
 ## Notes
-- New section in the side menu for notes on anything, with tick lists, headings, bullets, numbers, quotes and code
-- What you type is formatted as you go and saved by itself. MD shows the same note as markdown
-- Put a note on one or more links, from the link's menu or from the note. Notes you already had on links are now real notes and stay on their link
-- Pictures, quiet background colours, pins, search, and the same tags as your links
-- Reminders, once or repeating. Android shows them even when KlickDock is closed, and you can put one off for an hour or a day
-- Private notes, behind the same lock as the Private folder. Notes on private links are always private
-- Bring your notes over from Google Keep or Quillpad, or from markdown and text files. Export yours as markdown
-- Text shared to KlickDock that has no link in it becomes a note
-- Notes are in backups and Drive sync. When two devices change the same note, both versions are kept
+- A plus button adds a recording, a photo, a picture, a drawing or a file of up to 10 MB
+- Recordings can write down what you say as you talk, on Android 13 and later with a speech service that supports it
+- Draw on an empty page with the brushes, shapes and text of the picture editor, or draw on a picture that is already in the note
+- Web addresses in a note show a preview with the page's title and picture. Private notes don't look anything up
+- Eight backgrounds to choose from, beside the colours
+- Find words in a note, and make a copy of one
+- On big screens a button makes the note full screen for reading and writing, and the next note opens the same way
+- Reminders, links, tags, colours, recordings and pictures open inside the note, which stays still
+- Everything that opens over a note has the note's own colour
+- The outlines of tags and links in notes are easier to see
+- The note button on a link's card opens the note itself, or a menu when there are several
+- Importing from Google Keep and Quillpad brings recordings and files along
+- Recordings and files are synced, backed up and exported with the notes. In private notes they are locked too. A backup holds up to 30 MB of files
 
-## Authenticator
-- New section for the 6 digit codes sites ask for when you sign in, so you no longer need a separate app. It is in the main menu and in the bar under Passwords, and opens with the same lock
-- Tap a code to copy it. A line shows how long it still works
-- Cards or a list, folders, favourites, search and sorting
-- Add a code by scanning its QR code, from a screenshot, or by typing the key
-- Bring all your codes over from Stratum, Aegis, 2FAS, Bitwarden, Ente Auth, Proton Authenticator or Google Authenticator
-- Codes you already keep with a saved login show up by themselves, and a new one can be put with its login
-- Steam codes work too
+## Menus and top bar
+- Every menu in the library and the browser has the same look, with gold icons on tiles
+- The switches look the same everywhere
+- On big screens a button in the top bar changes the theme between device, dark and light. It takes the place of the reading list, which is in the side menu
+- The authenticator has its own icon, and the reading list has the same one in the browser as in the library
 
-## Passwords
-- Password generator in the main menu now opens its own tab, next to Passwords and Authenticator, and works without unlocking
-- Password protected files from Bitwarden can now be imported. Before, the right password was refused
-- Bitwarden can now open the locked file KlickDock exports. Export again if you made one for that
-
-## Tabs along the top
-- New look. The open tab is one piece with the address row and both are lighter, so you can see at a glance which tab is open
-- The other tabs have only a fine line between them, so a full row is much calmer
-- The open tab always stays in sight. When you scroll a full row it stops beside the home button or the plus, and the other tabs slide under it
-
-## Browser
-- Cookie windows and other windows that scroll no longer have a frozen strip at the bottom
-- When a cookie window opens while you scroll, the site's own bottom bar no longer stays on top of it for a moment
-- Round buttons in a page's bottom corner stay on the edge of the screen on more sites
-- Tab icons no longer flicker between two pictures on sites that have several icons
-- Dark icons on the new tab page get a light tile, so you can see them in the dark theme
-
-## Browser on phones
-- The page with your open tabs has a new look, with larger pages and Private, New tab and the menu together at the bottom
-- A new tab opens smoothly, growing out of the button you tapped
-- In a small split screen window on a phone, new tabs no longer open as desktop sites
-
-## Library and browser together
-- The top bars of the library and the browser now line up, so nothing moves up or down when you go from one to the other
-- The three dots have the same size and place in both on phones, and their menus open at the same height
-- On phones the tabs button is now at the far left, in the same place as the browser's home button, so you can go back and forth with one thumb. The side menu button is beside it
-
-## Library
-- A long folder name on a tablet no longer pushes the sort box onto a line of its own
-- On wide screens, a tap on the cloud now opens the Google Drive sync window. Hold it to sync straight away
-
-## Picture editor
-- The full page editor fades in and out the same way from Create and from Advanced, with Edit link staying in its place underneath
-- Done in Advanced goes straight back to Edit link
+## Fixed
+- Adding a single picture to a note did nothing
+- Websites that let you choose several files got nothing when you chose one
+- Undo did nothing after removing the last picture of a note and closing it
+- A photo or file picked for a private note was lost when KlickDock locked while you were picking
+- A note opened during a sync could end up saved twice
+- A link made private on one device and edited on another came back out of the Private folder when they synced
+- Swiping two open tabs away quickly on a phone could leave the second one behind, half faded
+- Changing which links a note is on dropped the ones waiting in Trash
+- A monthly reminder on the 31st moved to an earlier day when opened and saved in a shorter month
+- Pictures of some exported notes, such as copies, didn't come back when imported again
