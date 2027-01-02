@@ -14,19 +14,19 @@ const ntId = () => "n" + uid();
 const ntById = id => db.notes.find(n => n.id === id);
 function fixNote(n){
   if (!n || typeof n !== "object" || !n.id) return null;
-  const rem = +n.rem || 0;
-  return {
+  const rem = +n.rem || 0, files = flFix(n.files), nw = (Array.isArray(n.nw) ? n.nw : []).filter(u => /^https?:/i.test(u || "")).map(u => String(u).slice(0, 2000)).slice(0, 50);
+  return Object.assign({
     id: safeId(n.id), t: String(n.t || "").replace(/\s*\n\s*/g, " ").slice(0, 300), x: String(n.x || "").slice(0, NT_MAX), c: NT_COLOURS[n.c] ? n.c : "",
     tags: [...new Set((Array.isArray(n.tags) ? n.tags : []).map(t => String(t).trim()).filter(Boolean))].slice(0, 100), pin: !!n.pin,
     at: [...new Set((Array.isArray(n.at) ? n.at : []).filter(Boolean).map(safeId))].slice(0, 200),
     pics: (Array.isArray(n.pics) ? n.pics : []).filter(p => typeof p === "string" && p.startsWith("data:image/") && p.length <= NT_PIC).slice(0, NT_PICS),
     rem, rep: rem && NT_REPS[n.rep] ? n.rep : "", priv: n.priv === 2 ? 2 : n.priv ? 1 : 0, added: +n.added || now(), mt: +n.mt || +n.added || now()
-  };
+  }, NB[n.bg] ? { bg: n.bg } : {}, files.length ? { files } : {}, nw.length ? { nw } : {});   // left out when there are none, so older notes stay as they were saved
 }
 function fixNotes(list){ const had = new Set(); return (Array.isArray(list) ? list : []).map(fixNote).filter(n => n && !had.has(n.id) && had.add(n.id)); }
 const fixNbin = list => (Array.isArray(list) ? list : []).map(x => { const n = x && fixNote(x.n); return n ? { at: +x.at || now(), n } : null; }).filter(Boolean).slice(0, NT_BIN);
-const ntEmpty = n => !n.t.trim() && !n.x.trim() && !n.pics.length;
-const ntName = n => n.t || ntPlain(n.x).split("\n").map(s => s.trim()).find(Boolean) || (n.pics.length ? "Picture" : "Empty note");
+const ntEmpty = n => !n.t.trim() && !n.x.trim() && !n.pics.length && !flOf(n).length;
+const ntName = n => n.t || ntPlain(n.x).split("\n").map(s => s.trim()).find(Boolean) || (n.pics.length ? "Picture" : flOf(n).length ? flOf(n)[0].n : "Empty note");
 
 // ---- notes and links ----
 // What used to be a link's own note becomes a real one on that link, wherever such a link comes from: an older version, a backup, an import.
@@ -86,7 +86,7 @@ const notesOn = () => view.t === "notes" && (!query || hereOnly());
 const ntTagView = () => view.t === "notes" && view.id.startsWith("#") ? view.id.slice(1) : "";
 const ntSeek = new WeakMap();
 function ntFits(n, terms, names){
-  const at = n.at.map(i => names.get(i) || "").join("\n"), raw = n.t + "\u0001" + n.x + "\u0001" + n.tags.join("\n") + "\u0001" + at;
+  const at = n.at.map(i => names.get(i) || "").concat(flOf(n).map(f => f.n)).join("\n"), raw = n.t + "\u0001" + n.x + "\u0001" + n.tags.join("\n") + "\u0001" + at;
   let x = ntSeek.get(n); if (!x || x.raw !== raw) ntSeek.set(n, x = { raw, t: seek(n.t), x: seek(ntPlain(n.x)), md: seek(n.x), tags: n.tags.map(seek), at: seek(at) });
   let sum = 0;
   for (const { t, tag } of terms) {
@@ -156,11 +156,11 @@ function ntLinks(n){ const by = new Map(db.links.map(l => [l.id, l])); return n.
 const ntChip = l => '<span class="nte-l" role="button" data-nl="' + esc(l.id) + '">' + (l.ico || okPic(l.icon) ? '<img class="fb" src="' + esc(l.ico || l.icon) + '" alt="" referrerpolicy="no-referrer">' : IC.link) + '<span>' + esc(l.title || domain(l.url)) + '</span></span>';
 function ntCard(n){
   const L = ntLinks(n), past = n.rem && !n.rep && n.rem < now();
-  return '<article class="nte-c' + (sel.has(n.id) ? " sel" : "") + '" data-id="' + esc(n.id) + '" data-c="' + n.c + '" tabindex="0">' +
+  return '<article class="nte-c' + (sel.has(n.id) ? " sel" : "") + '" data-id="' + esc(n.id) + '" data-c="' + n.c + '"' + (n.bg ? ' data-b="' + n.bg + '"' : "") + ' tabindex="0">' + nbHtml(n.bg) +
     (n.pics.length ? '<div class="nte-pic"><img src="' + esc(n.pics[0]) + '" alt="" decoding="async">' + (n.pics.length > 1 ? '<span>+' + (n.pics.length - 1) + '</span>' : "") + '</div>' : "") +
     (n.pin ? '<i class="nte-pin">' + IC.pin + '</i>' : "") +
     (n.t ? '<h3>' + mark(n.t) + '</h3>' : "") + (n.x.trim() ? '<div class="nte-b nte-x">' + ntCardText(n.x) + '</div>' : "") +
-    (L.length ? '<div class="nte-ls">' + L.slice(0, 2).map(ntChip).join("") + (L.length > 2 ? '<span class="nte-more">' + plural(L.length - 2, "more link") + '</span>' : "") + '</div>' : "") +
+    nqCard(n) + (L.length ? '<div class="nte-ls">' + L.slice(0, 2).map(ntChip).join("") + (L.length > 2 ? '<span class="nte-more">' + plural(L.length - 2, "more link") + '</span>' : "") + '</div>' : "") +
     (n.rem || n.tags.length ? '<div class="nte-tags">' + (n.rem ? '<span class="nte-rem' + (past ? " past" : "") + '">' + NT_BELL + esc(ntWhen(n)) + '</span>' : "") + n.tags.map(t => '<span>' + mark(t) + '</span>').join("") + '</div>' : "") +
     '<i class="nte-tick">' + IC.check + '</i></article>';
 }
@@ -292,16 +292,25 @@ function ntSel(a){
   else if (a === "export") ntExport(S);
   else if (a === "del") ntDelete(S);
 }
-function ntColour(cur, fn, secret){
-  const m = modal({ title: "Colour", icon: NT_DROP, body: '<div class="nte-cs">' + Object.keys(NT_COLOURS).map(c => '<button type="button" data-c="' + c + '" class="' + (c === cur ? "on" : "") + '"><i></i><span>' + NT_COLOURS[c] + '</span></button>').join("") + '</div>', actions: [] });
+// For one note it stays open, so a colour and a background can be tried together
+function ntColour(cur, fn, secret, bg, bgFn){
+  if (bgFn) nbStyle();
+  const m = modal({ title: bgFn ? "Colour and background" : "Colour", icon: NT_DROP, body: (bgFn ? '<h4 class="nq-h">Colour</h4>' : "") + '<div class="nte-cs">' + Object.keys(NT_COLOURS).map(c => '<button type="button" data-c="' + c + '" class="' + (c === cur ? "on" : "") + '"><i></i><span>' + NT_COLOURS[c] + '</span></button>').join("") + '</div>' +
+    (bgFn ? '<h4 class="nq-h">Background</h4><div class="nte-cs nb-cs" data-c="' + cur + '">' + [["", "None"]].concat(Object.entries(NB)).map(([k, t]) => '<button type="button" data-k="' + k + '" class="' + (k === bg ? "on" : "") + '"><i' + (k ? ' data-b="' + k + '">' + nbHtml(k) : ">") + '</i><span>' + t + '</span></button>').join("") + '</div>' : ""), actions: [] });
   if (secret) m.shows = () => true;
-  m.body.addEventListener("click", e => { const b = e.target.closest("[data-c]"); if (b) { m.close(); fn(b.dataset.c); } });
+  m.body.addEventListener("click", e => { 
+    const b = e.target.closest("button"); if (!b) return;
+    if (!bgFn) { m.close(); fn(b.dataset.c); return; }
+    b.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    if (b.dataset.k !== undefined) bgFn(b.dataset.k); else { m.body.querySelector(".nb-cs").dataset.c = b.dataset.c; fn(b.dataset.c); }
+  });
 }
 // Into the private notes, or out of them. One on a private link can't come out.
 async function ntPrivate(S, on, after){
   if (on && !(await ntPrivLetIn())) return false;
   const ids = new Set(S.map(n => n.id)), L = db.notes.filter(n => ids.has(n.id)), stuck = on ? [] : L.filter(n => ntLinks(n).some(isPrivLink)), go = L.filter(n => !stuck.includes(n) && !!n.priv !== on);
   if (!go.length) { toast(stuck.length ? "A note on a private link stays private" : "Nothing to change"); return false; }
+  if (!on) await flOpen([...flNames(go)]);   // their files come out first
   clearSel();
   withUndo(on ? (go.length === 1 ? "Note is private" : plural(go.length, "note") + " are private") : (go.length === 1 ? "Note isn’t private any more" : plural(go.length, "note") + " aren’t private any more"), () => go.forEach(n => { n.priv = on ? 1 : 0; n.mt = now(); }), after);
   return true;
@@ -346,15 +355,15 @@ const ntPrivSay = (l, n) => [l || !n ? plural(l, "private link") : "", n ? plura
 function ntImport(data, replace, withPriv, map){
   const to = n => { n.at = [...new Set(n.at.map(i => map.get(i) || i))]; return n; }, same = n => n.t + "\n" + n.x, out = { pub: 0, priv: 0 };
   const put = (list, secret, key) => {
-    const L = fixNotes(list).map(to); L.forEach(n => { n.priv = secret ? n.priv || 1 : 0; });
+    const L = fixNotes(list).map(to); flUnpack(data.fd, L); L.forEach(n => { n.priv = secret ? n.priv || 1 : 0; });
     if (replace) {
       const stay = new Set(L.map(n => n.id)), old = db.notes.filter(n => !!n.priv === secret);
       if (!secret) ntToBin(old.filter(n => !stay.has(n.id)));
       db.notes = db.notes.filter(n => !!n.priv !== secret);
     }
-    const ids = new Set(db.notes.map(n => n.id)), texts = new Set(db.notes.filter(n => !!n.priv === secret && !n.pics.length).map(same));
+    const ids = new Set(db.notes.map(n => n.id)), texts = new Set(db.notes.filter(n => !!n.priv === secret && !n.pics.length && !flOf(n).length).map(same));
     L.forEach(n => {
-      if (!replace && (ids.has(n.id) || !n.pics.length && texts.has(same(n)))) return;
+      if (!replace && (ids.has(n.id) || !n.pics.length && !flOf(n).length && texts.has(same(n)))) return;
       if (ids.has(n.id)) n.id = ntId();
       ids.add(n.id); db.notes.push(n); out[key]++;
     });
@@ -364,7 +373,7 @@ function ntImport(data, replace, withPriv, map){
   if (withPriv && Array.isArray(data.pnotes)) put(data.pnotes, true, "priv");
   return out;
 }
-const ntCopy = n => Object.assign({}, n, { at: n.at.slice(), tags: n.tags.slice(), pics: n.pics.slice() });
+const ntCopy = n => Object.assign({}, n, { at: n.at.slice(), tags: n.tags.slice(), pics: n.pics.slice() }, n.files ? { files: n.files.map(f => Object.assign({}, f)) } : {}, n.nw ? { nw: n.nw.slice() } : {});
 // One list of notes from two devices. When both changed the text of the same note, the newer one stays and the other is kept beside it.
 function ntJoin(mine, theirs, base){
   const R = new Map(theirs.map(n => [n.id, n])), out = syMerge(mine, theirs, base || null, syNoteSig).map(ntCopy), by = new Map(out.map(n => [n.id, n]));
@@ -373,9 +382,10 @@ function ntJoin(mine, theirs, base){
     const a = syNoteSig(l), c = syNoteSig(r); if (a === c || (b !== undefined && (a === b || c === b))) return;
     const lost = syNoteSig(w) === a ? r : l;
     w.pics = [...new Set(w.pics.concat(lost.pics))].slice(0, NT_PICS); w.at = [...new Set(w.at.concat(lost.at))]; w.tags = [...new Set(w.tags.concat(lost.tags))];
+    { const F = flFix(flOf(w).concat(flOf(lost))); if (F.length) w.files = F; }
     if (w.t === lost.t && w.x === lost.x || !lost.x.trim() || (w.t === lost.t || !lost.t) && w.x.includes(lost.x.trim())) return;
     const id = "n" + syHash([lost.id, lost.t, lost.x]); if (by.has(id)) return;
-    const copy = Object.assign(ntCopy(lost), { id, t: (lost.t || ntName(lost).slice(0, 60)) + " (other version)", pics: [], pin: false, rem: 0, rep: "" });
+    const copy = Object.assign(ntCopy(lost), { id, t: (lost.t || ntName(lost).slice(0, 60)) + " (other version)", pics: [], pin: false, rem: 0, rep: "" }); delete copy.files;
     by.set(id, copy); out.push(copy);
   });
   return out;
@@ -383,6 +393,8 @@ function ntJoin(mine, theirs, base){
 function ntSyncMerge(out, mine, theirs, base, swaps){
   // a copy last saved by an older version has no notes in it at all, which says nothing about them having been deleted
   const T = theirs.notes ? fixNotes(theirs.notes) : null, P = fixNotes(theirs.pnotes).map(n => Object.assign(n, { priv: n.priv || 1 }));
+  // saved by a version that didn't know recordings, files and backgrounds: it dropped them without anyone asking, so they are put back
+  if (!theirs.np) { const own = new Map(mine.notes.concat(mine.pnotes || []).map(n => [n.id, n])); (T || []).concat(P).forEach(r => { const o = own.get(r.id); if (o) ["bg", "files", "nw"].forEach(k => { if (o[k] && !r[k]) r[k] = o[k]; }); }); }
   let notes = T ? ntJoin(mine.notes, T, base && base.notes) : mine.notes.map(ntCopy);
   const pnotes = !mine.pnotes ? P : theirs.pnotes ? ntJoin(mine.pnotes, P, base && base.pnotes) : mine.pnotes.map(ntCopy);
   // made private on one device and edited on the other: it stays private, with the newer words

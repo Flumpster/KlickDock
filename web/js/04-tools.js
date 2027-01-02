@@ -162,7 +162,7 @@ function parseAnyImport(text, name){
     const j = JSON.parse(t);
     if (Array.isArray(j)) return { folders: [], links: j.map(x => typeof x === "string" ? { url: x } : { url: x.url || x.href || x.link, title: x.title || x.name, tags: x.tags, note: x.note, added: x.added || x.created || x.date }) };
     if (j.root === "placesRoot" || String(j.type || "").startsWith("text/x-moz-place")) return parseFirefox(j);
-    if (Array.isArray(j.links)) return { folders: Array.isArray(j.folders) ? j.folders : [], links: j.links, notes: Array.isArray(j.notes) ? j.notes : null, pnotes: Array.isArray(j.pnotes) ? j.pnotes : [], settings: j.settings, priv: Array.isArray(j.priv) ? j.priv : [], own: j.app === "KlickDock" || j.app === "KlickDepot", vault: j.vault || null, shield: j.shield || null, byHand: j.byHand };
+    if (Array.isArray(j.links)) return { folders: Array.isArray(j.folders) ? j.folders : [], links: j.links, notes: Array.isArray(j.notes) ? j.notes : null, pnotes: Array.isArray(j.pnotes) ? j.pnotes : [], fd: j.fd, settings: j.settings, priv: Array.isArray(j.priv) ? j.priv : [], own: j.app === "KlickDock" || j.app === "KlickDepot", vault: j.vault || null, shield: j.shield || null, byHand: j.byHand };
     if (Array.isArray(j.bookmarks)) return { folders: [], links: j.bookmarks.map(x => ({ url: x.url || x.href, title: x.title || x.name })) };
     throw new Error("unknown json");
   }
@@ -522,7 +522,7 @@ function backupChoice(send){
     '<span class="err" id="pwErr" hidden></span>',
     actions: [{ label: "Cancel" }, { label: send ? "Send" : "Save backup", cls: "pri", fn: async mm => {
       const er = mm.body.querySelector("#pwErr"); er.hidden = true;
-      let out, fname = "KlickDock-backup-" + stamp() + ".kdz";
+      let out, left = 0, fname = "KlickDock-backup-" + stamp() + ".kdz";
       const want = { links: inc.links, notes: inc.notes && pubN().length > 0, settings: inc.settings, shield: inc.shield && hasShield(), priv: enc && inc.priv && hasPriv(), vault: enc && inc.vault && hasVault() };
       if (!want.links && !want.notes && !want.settings && !want.shield && !want.priv && !want.vault) { er.textContent = "Tick at least one thing to include."; er.hidden = false; return false; }
       if (enc) {
@@ -534,12 +534,13 @@ function backupChoice(send){
           const r = await ask("unlock", [], () => ({ ok: true }), 300000);
           if (!r || !r.ok) return false;
         }
-        const text = JSON.stringify({ app: "KlickDock", v: 2, saved: now(), folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], priv: want.priv ? privateLinksNow() : [], notes: want.notes ? pubN() : undefined, pnotes: want.priv ? (privOpen ? db.notes.filter(isPrivNote) : loadPrivNotes()) : undefined, vault: want.vault ? (await vaultBackupEnv() || undefined) : undefined, byHand: want.links ? !!db.settings.folderMine : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined });
+        const pn = want.priv ? (privOpen ? db.notes.filter(isPrivNote) : loadPrivNotes()) : undefined, pk = await flPack((want.notes ? pubN() : []).concat(pn || [])); left = pk.left;
+        const text = JSON.stringify({ app: "KlickDock", v: 2, saved: now(), folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], priv: want.priv ? privateLinksNow() : [], notes: want.notes ? pubN() : undefined, pnotes: pn, fd: pk.fd, vault: want.vault ? (await vaultBackupEnv() || undefined) : undefined, byHand: want.links ? !!db.settings.folderMine : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined });
         try { out = await encryptText(text, a); } catch (e) { er.textContent = "Couldn’t encrypt the backup."; er.hidden = false; return false; }
-      } else out = JSON.stringify({ app: "KlickDock", v: 1, saved: now(), byHand: want.links ? !!db.settings.folderMine : undefined, folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], notes: want.notes ? pubN() : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined }, null, 1);
+      } else { const pk = await flPack(want.notes ? pubN() : []); left = pk.left; out = JSON.stringify({ app: "KlickDock", v: 1, saved: now(), byHand: want.links ? !!db.settings.folderMine : undefined, folders: want.links ? db.folders.filter(f => f.id !== PRIV) : [], links: want.links ? db.links.filter(l => !isPrivLink(l)) : [], notes: want.notes ? pubN() : undefined, settings: want.settings ? db.settings : undefined, shield: want.shield ? shieldNow() : undefined, fd: pk.fd }, null, 1); }
       const name = send ? await shareTextFile(fname, "application/octet-stream", out) : await saveTextFile(fname, "application/octet-stream", out);
       if (!name) return false;
-      db.settings.lastBackup = now(); persist(); if (!send) toast(enc ? "Encrypted backup saved" : "Backup saved");
+      db.settings.lastBackup = now(); persist(); if (left) toast((send ? "" : "Backup saved. ") + plural(left, "file") + " didn’t fit in it", { ms: 9000 }); else if (!send) toast(enc ? "Encrypted backup saved" : "Backup saved");
     } }] });
   const note = () => {
     m.body.querySelector("#cbNote").textContent = enc
@@ -547,7 +548,7 @@ function backupChoice(send){
       : "Not locked, so anyone with the file can read it. The private folder and passwords can only go in an encrypted backup.";
     m.body.querySelector("#cbPass").hidden = !enc;
     const row = (k, t, sub) => '<label class="imp-row"><input type="checkbox" data-k="' + k + '"' + (inc[k] ? " checked" : "") + '><span class="imp-t"><b>' + t + '</b><i>' + sub + '</i></span></label>';
-    m.body.querySelector("#cbWhat").innerHTML = row("links", "Links and folders", plural(db.links.filter(l => !isPrivLink(l)).length, "link") + ", tags, pins, pictures") + (pubN().length ? row("notes", "Notes", plural(pubN().length, "note") + ", with their pictures and reminders") : "") + row("settings", "Settings", "Colours, layout and your other choices") +
+    m.body.querySelector("#cbWhat").innerHTML = row("links", "Links and folders", plural(db.links.filter(l => !isPrivLink(l)).length, "link") + ", tags, pins, pictures") + (pubN().length ? row("notes", "Notes", plural(pubN().length, "note") + ", with pictures, recordings and files" + (flTotal(pubN()) > FL_PACK ? ". Only 30 MB of files fit, the biggest are left out" : "")) : "") + row("settings", "Settings", "Colours, layout and your other choices") +
       (hasShield() ? row("shield", "Shield", "Your rules, filter lists and protection switches") : "") +
       (!enc && hasPriv() ? '<label class="imp-row dup"><input type="checkbox" disabled><span class="imp-t"><b>Private folder</b><i>Not included. Choose Encrypted to back it up</i></span></label>' : "") +
       (enc && hasPriv() ? row("priv", "Private folder", ntPrivSay(KD.privateCount(), KD.privateNotes())) : "") + (enc && hasVault() ? row("vault", "Passwords", "Your vault, still locked by its KlickDock password") : "");

@@ -103,6 +103,8 @@ class MainActivity : Activity() {
         Reset.finishIfPending(this)   // after "Reset everything" the fresh start wipes the old data before anything is read
         super.onCreate(savedInstanceState)
         DevTools.applyLayout(this)
+        // files handed to other apps last time don't stay behind
+        if (savedInstanceState == null) pool.execute { try { ShareProvider.dir(this).listFiles()?.forEach { it.delete() } } catch (e: Exception) { } }
         // start in the look the app was last in, so a light start doesn't show black before the library draws
         dark = getSharedPreferences("kd_native", 0).getBoolean("dark", true)
         Skin.load(this)
@@ -184,7 +186,7 @@ class MainActivity : Activity() {
                 return false
             }
             override fun onShowFileChooser(webView: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
-                chooseFile(callback, params)
+                chooseFile(callback, params, own = true)
             // the authenticator scans QR codes. Only the app's own page, and only the camera
             override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
                 val cam = android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE
@@ -972,7 +974,15 @@ class MainActivity : Activity() {
         if (pageReady) web.postDelayed({ js("window.__resumed&&window.__resumed()") }, 300)
     }
 
+    private var voice: NoteVoice? = null
+
+    private fun stopVoice(keep: Boolean) {
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        voice?.stop(keep); voice = null
+    }
+
     override fun onStop() {
+        stopVoice(true)   // Android takes the microphone away from an app that is out of sight, so what there is gets saved
         Away.left()
         super.onStop()
     }
@@ -1117,10 +1127,36 @@ class MainActivity : Activity() {
     private val reqVoice = 4304
     private val reqFile = 4301
     private val reqSave = 4302
+    private val reqPhoto = 4305
 
-    fun chooseFile(cb: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?): Boolean {
+    private var photo: java.io.File? = null   // where the camera app is asked to put a photo for a note
+
+    /** The camera app, for a photo in a note. It writes into one file of ours that only it is given access to. */
+    private fun takePhoto(): Boolean {
+        askAndroidPerms(arrayOf(android.Manifest.permission.CAMERA)) { ok ->
+            val none = { msg: String -> photo = null; val cb = fileCb; fileCb = null; cb?.onReceiveValue(null); toast(msg) }
+            if (!ok) { none("Allow the camera to take a photo"); return@askAndroidPerms }
+            try {
+                val dir = ShareProvider.dir(this)
+                dir.listFiles()?.forEach { if (it.name.startsWith(ShareProvider.PHOTO)) it.delete() }
+                val f = java.io.File(dir, ShareProvider.PHOTO + System.currentTimeMillis() + ".jpg")
+                f.createNewFile()
+                val uri = ShareProvider.uriFor(f.name)
+                val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                i.clipData = android.content.ClipData.newRawUri("photo", uri)
+                photo = f
+                @Suppress("DEPRECATION") startActivityForResult(i, reqPhoto)
+            } catch (e: Exception) { none("No camera app was found") }
+        }
+        return true
+    }
+
+    /** own: asked by the library page, not by a website. */
+    fun chooseFile(cb: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams?, own: Boolean = false): Boolean {
         fileCb?.onReceiveValue(null)
         fileCb = cb
+        if (own && params?.isCaptureEnabled == true) return takePhoto()
         val i = try { params?.createIntent() } catch (e: Exception) { null }
             ?: Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         // Android's own version of this leaves it out on some devices, and then only one file could be picked
@@ -1264,12 +1300,19 @@ class MainActivity : Activity() {
             if (resultCode == RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { browser.voiceResult(it) }
             return
         }
+        if (requestCode == reqPhoto) {
+            val cb = fileCb; val f = photo
+            fileCb = null; photo = null
+            cb?.onReceiveValue(if (resultCode == RESULT_OK && f != null && f.length() > 0) arrayOf(ShareProvider.uriFor(f.name)) else null)
+            return
+        }
         if (requestCode == reqFile) {
             val cb = fileCb
             fileCb = null
             val clip = data?.clipData
-            val many = if (resultCode == RESULT_OK && clip != null && clip.itemCount > 1) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.toTypedArray() else null
-            cb?.onReceiveValue(many ?: WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+            // a picker that allows several hands over even a single one in this list only, and parseResult doesn't look there
+            val many = if (resultCode == RESULT_OK && clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.toTypedArray() else null
+            cb?.onReceiveValue(many?.takeIf { it.isNotEmpty() } ?: WebChromeClient.FileChooserParams.parseResult(resultCode, data))
         } else if (requestCode == reqSave) {
             val j = saving
             saving = null
@@ -1461,6 +1504,58 @@ class MainActivity : Activity() {
                 out.toString()
             }).get()
         } catch (e: Throwable) { "!" }
+
+        /** Which of these names are saved here, one on each line. Recordings and files of notes are kept beside the pictures. */
+        @JavascriptInterface
+        fun picHas(names: String): String = try {
+            mirrorWriter.submit(java.util.concurrent.Callable { val dir = picDir(); names.split("\n").filter { picOk.matches(it) && java.io.File(dir, it).exists() }.joinToString("\n") }).get()
+        } catch (e: Exception) { "" }
+
+        // ---- recordings and files of notes ----
+
+        /** Starts a recording. Answers {"ok":true,"words":..} or {"err":"perm"|"mic"}, then the page's __rec is told how loud it is and what is said. */
+        @JavascriptInterface
+        fun recStart(id: String, secret: Boolean) {
+            runOnUiThread {
+                askAndroidPerms(arrayOf(android.Manifest.permission.RECORD_AUDIO)) { ok ->
+                    if (!ok) { reply(id, "{\"err\":\"perm\"}"); return@askAndroidPerms }
+                    voice?.stop(false)
+                    val v = NoteVoice(this@MainActivity, secret) { j -> js("window.__rec&&window.__rec($j)") }
+                    if (!v.start()) { reply(id, "{\"err\":\"mic\"}"); return@askAndroidPerms }
+                    voice = v
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    reply(id, JSONObject().put("ok", true).put("words", v.hears).toString())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun recStop(keep: Boolean) { runOnUiThread { stopVoice(keep) } }
+
+        /** Opens a note's file in another app, or hands it to Android's share list. Answers {"ok":true} or {"err":..}. */
+        @JavascriptInterface
+        fun noteFile(id: String, how: String, name: String, mime: String, b64: String) {
+            pool.execute {
+                val uri = try {
+                    val dir = ShareProvider.dir(this@MainActivity)
+                    dir.listFiles()?.forEach { it.delete() }
+                    val safe = name.replace(Regex("[\\/:*?\"<>|]"), "_")
+                    java.io.File(dir, safe).writeBytes(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
+                    ShareProvider.uriFor(safe)
+                } catch (e: Throwable) { reply(id, "{\"err\":\"file\"}"); return@execute }
+                runOnUiThread {
+                    try {
+                        val kind = ShareProvider.kind(name) ?: mime
+                        val i = if (how == "share") Intent.createChooser(Intent(Intent.ACTION_SEND).setType(kind).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                .also { it.clipData = android.content.ClipData.newRawUri(name, uri) }, "Share file")
+                            else Intent(Intent.ACTION_VIEW).setDataAndType(uri, kind).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(i)
+                        reply(id, "{\"ok\":true}")
+                    } catch (e: android.content.ActivityNotFoundException) { reply(id, "{\"err\":\"none\"}") }
+                    catch (e: Exception) { reply(id, "{\"err\":\"open\"}") }
+                }
+            }
+        }
 
         /** Deletes the pictures that aren't in this list and that no copy of the library still uses. A "*" in it keeps all of the Private folder's. */
         @JavascriptInterface
@@ -1813,7 +1908,7 @@ class MainActivity : Activity() {
         fun saveFile(id: String, name: String, mime: String, text: String, how: String) {
             runOnUiThread {
                 askSave(SaveJob(name, mime,
-                    write = { out -> out.write(if (mime == "application/zip") android.util.Base64.decode(text, android.util.Base64.DEFAULT) else text.toByteArray(Charsets.UTF_8)) },
+                    write = { out -> out.write(if (text.startsWith("b64,")) android.util.Base64.decode(text.substring(4), android.util.Base64.DEFAULT) else if (mime == "application/zip") android.util.Base64.decode(text, android.util.Base64.DEFAULT) else text.toByteArray(Charsets.UTF_8)) },
                     start = { },
                     done = { saved, cancelled ->
                         reply(id, if (saved != null) JSONObject().put("ok", true).put("name", saved).toString()

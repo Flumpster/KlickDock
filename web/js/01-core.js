@@ -287,7 +287,8 @@ function picTidySoon(ms){ clearTimeout(picT); picT = setTimeout(picTidy, ms || 1
 function picTidy(){
   if (!dbLoaded || dbUnsafe) return;
   const keep = new Set(picUsed);
-  [KEY, BAK, "kd1x", KEPT].forEach(k => (lsGet(k, "").match(/kp:c[0-9a-z]+/g) || []).forEach(x => keep.add(x.slice(3))));
+  flNew.forEach(n => keep.add(n));
+  [KEY, BAK, "kd1x", KEPT, FL_PEND].forEach(k => (lsGet(k, "").match(/kp:c[0-9a-z]+/g) || []).forEach(x => keep.add(x.slice(3))));
   if (privPics) privPics.forEach(n => keep.add(n)); else keep.add("*");
   picHave = new Set([...picHave].filter(n => keep.has(n)));
   if (NATIVE) { nat("picTidy", [...keep].join("\n")); return; }
@@ -395,7 +396,7 @@ function privRead(){
     txt = NATIVE ? String(nat("privOpen", raw) || "") : "";
     if (!txt) { privBad = true; return []; }
   }
-  try { const j = JSON.parse(txt); if (j && Array.isArray(j.links)) { const nn = Array.isArray(j.notes) ? j.notes : []; if (privPicsIn(j.links.concat(nn))) { privNotes = nn; return j.links; } } } catch (e) {}
+  try { const j = JSON.parse(txt); if (j && Array.isArray(j.links)) { const nn = Array.isArray(j.notes) ? j.notes : []; if (privPicsIn(j.links.concat(nn))) { flPrivIn(j.fm); privNotes = nn; return j.links; } } } catch (e) {}
   privBad = true; return [];   // damaged, so it is not written over either
 }
 // Its pictures are saved beside it, each locked with the same key and under a name that says nothing. One that can't be locked stays inside the links.
@@ -432,7 +433,9 @@ function privPicsOut(links, notes){
 function privWrite(links, notes){
   if (!notes) { if (!privOpen && !privNotes) privRead(); notes = privOpen ? db.notes.filter(isPrivNote) : privNotes; }
   if (privBad) return false;
-  const [slim, used, slimN] = privPicsOut(links, notes), was = JSON.stringify(slimN.length ? { links: slim, notes: slimN } : { links: slim });
+  const [slim, used, slimN] = privPicsOut(links, notes), fm = flPrivOut(slimN);
+  Object.values(fm).forEach(v => used.add(v[0]));
+  const was = JSON.stringify(Object.assign(slimN.length ? { links: slim, notes: slimN } : { links: slim }, Object.keys(fm).length ? { fm } : {}));
   let out = was;
   // locking takes a while, so it is skipped when nothing in there has changed
   if (was === privWas && lsGet(PKEY, "") === privBox) return true;
@@ -446,7 +449,7 @@ function privWrite(links, notes){
   return true;
 }
 // empties it for good
-function privClear(){ lsSet(PKEY, ""); privCopy(""); privPics = new Set(); privPic.clear(); picTidySoon(); }
+function privClear(){ lsSet(PKEY, ""); privCopy(""); privPics = new Set(); privPic.clear(); flPriv.clear(); flPend.clear(); flPendSave(); picTidySoon(); }
 // A second copy of the locked private links is kept outside the page's storage, as for the library and the passwords.
 function privCopy(sealed){ if (NATIVE && (!sealed || sealed.slice(0, 3) === "k1.")) nat("privMirror", sealed); }
 // Brings it back if the storage was lost. An emptied private folder still has its (empty) entry, so it stays empty.
@@ -520,10 +523,12 @@ function flush(){
   const lib = { links: db.links.filter(l => !isPrivLink(l)).map(picPut), trash: picTrash(db.trash, picPut), notes: db.notes.filter(n => !n.priv).map(ntPut), nbin: ntBin(db.nbin, ntPut) };
   const out = JSON.stringify(Object.assign({}, db, lib, { folders: db.folders.filter(f => f.id !== PRIV) }));
   const used = new Set(picNames(lib.links.concat(lib.trash.map(x => x.l), lib.notes, lib.nbin.map(x => x.n))));
+  flNames(lib.notes.concat(lib.nbin.map(x => x.n))).forEach(n => used.add(n));
   if ([...picUsed].some(n => !used.has(n))) picTidySoon();
   picUsed = used;
   // the library wasn't saved, so a link just taken out of the private folder is only safe in there
-  if (!saveLib(out) && locked) { if (lsSet(PKEY, locked)) privCopy(locked); privPics = null; }
+  const saved = saveLib(out); if (saved) used.forEach(n => flNew.delete(n));
+  if (!saved && locked) { if (lsSet(PKEY, locked)) privCopy(locked); privPics = null; }
   pushHues(); ntAlarms();
   if (window.syncDirty) syncDirty();
 }
@@ -739,8 +744,11 @@ function saveWindow(name, mime, text){
     field.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); send(direct ? "downloads" : "folder"); } });
   });
 }
+// Bytes instead of words are given as base64 after this mark
+const FL_RAW = "b64,";
 async function saveTextFile(name, mime, text){
   if (NATIVE) return saveWindow(name, mime, text);
+  if (text.startsWith(FL_RAW)) text = unb64(text.slice(FL_RAW.length));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: mime }));
   a.download = name; document.body.appendChild(a); a.click(); a.remove();

@@ -227,7 +227,7 @@ function openImageEditor(o){
     const W0 = 360, H0 = Math.round(W0 / o.ratio), PW = 720, PH = Math.round(PW / o.ratio);
     // items are everything laid on the picture, in the order added. strokes are finger drawing, kept under them
     const S = { rot: 0, flip: false, zoom: 1, ox: 0, oy: 0, bri: 100, con: 100, sat: 100, fit: "fill", fitc: "#111318", filter: "none", fade: "none", fadeStr: 85, fadeLen: 65, fadec: "#000000", bg: -1, bgc: "#7c4dff", bgg: ["#ff5a8a", "#4a3fbf", 0], items: [], strokes: [], sel: -1, pv: null, vz: 1, vx: 0, vy: 0, vr: 0, vf: false, abri: 100, acon: 100, asat: 100, afilter: "none" };
-    if (o.blank && !o.clear) S.bg = 0;   // something to start on. An icon starts see-through
+    if (o.blank && !o.clear) S.bg = o.under ? -1 : o.paper || 0;   // something to start on. An icon starts see-through
     const snap = { x: false, y: false }; // which middle lines to show while dragging
     const imgs = new Map(); // added pictures by id, outside S so undo steps stay small
     const wet = document.createElement("canvas"), ink = document.createElement("canvas"), whole = document.createElement("canvas");
@@ -377,6 +377,8 @@ function openImageEditor(o){
         if (c.length > 1) { const gr = ctx.createLinearGradient(0, d === 3 ? H0 : 0, d === 2 ? 0 : W0, d === 1 || d === 3 ? 0 : H0); gr.addColorStop(0, c[0]); gr.addColorStop(1, c[1]); ctx.fillStyle = gr; } else ctx.fillStyle = c[0];
         ctx.fillRect(0, 0, W0, H0); return;
       }
+      // drawing on a picture that is there already: it moves along with what is drawn on it
+      if (o.under) { ctx.fillStyle = "#111318"; ctx.fillRect(0, 0, W0, H0); ctx.save(); viewOn(ctx); ctx.drawImage(im, 0, 0, W0, H0); ctx.restore(); return; }
       const f = toned(scale);
       const put = (k, x, y, on) => { const ctx = on || c0; ctx.save(); ctx.translate(W0 / 2 + x, H0 / 2 + y); ctx.rotate(S.rot * Math.PI / 2); if (S.flip) ctx.scale(-1, 1); ctx.scale(k, k); ctx.drawImage(im, -im.naturalWidth / 2, -im.naturalHeight / 2); ctx.restore(); };
       if (S.fit === "colour") { ctx.fillStyle = S.fitc; ctx.fillRect(0, 0, W0, H0); }
@@ -684,7 +686,7 @@ function openImageEditor(o){
       if (t.type === "text") t.own = 1, t.size = Math.round(Math.min(H0 * 0.7, Math.max(8, from.size * k)));
       else { t.w = Math.max(16, from.w * k); t.h = t.type === "line" || t.type === "arrow" ? 0 : Math.max(16, from.h * k); }
     }
-    let penOn = () => false, pen = { tool: "pen", c: "#ff5a5f", w: 5, op: 100, how: "free" };
+    let penOn = () => false, pen = { tool: "pen", c: o.pen || "#ff5a5f", w: 5, op: 100, how: "free" };
     cv.addEventListener("pointerdown", e => {
       e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (x) {}
       const p = pos(e); ptr.set(e.pointerId, at0(e));
@@ -780,7 +782,7 @@ function openImageEditor(o){
     function openAdvanced(){
       const wait = needPacks();
       if (wait) { if (!advAsked) { advAsked = true; wait.then(() => { advAsked = false; if (!m.closed) openAdvanced(); }); } return; }
-      const view = q(".ied-view"), done = () => { saved = true; const none = o.blank && o.clear && S.bg === -1 && !S.items.some(t => !empty(t)) && !S.strokes.length && S.fade === "none"; out = none ? null : render(); adv.close(); m.el._in = Date.now(); m.close(!none); };   // the basic editor goes with it, unseen, so it must not slide
+      const view = q(".ied-view"), done = () => { saved = true; const none = o.draw && !w.dirty() || o.blank && o.clear && S.bg === -1 && !S.items.some(t => !empty(t)) && !S.strokes.length && S.fade === "none"; out = none ? null : render(); adv.close(); m.el._in = Date.now(); m.close(!none); };   // the basic editor goes with it, unseen, so it must not slide
       // the built-in fonts load on first use, so fetch them now and redraw once they are in
       if (document.fonts) Promise.all(["500 20px v-round", "800 20px v-round", "20px v-script", "20px v-poster"].map(f => document.fonts.load(f))).then(() => draw()).catch(() => {});
       const b = (a, label, v) => '<button class="btn sm" type="button" data-a="' + a + '"' + (v !== undefined ? ' data-v="' + v + '"' : "") + ">" + label + "</button>";
@@ -794,7 +796,7 @@ function openImageEditor(o){
       const thumb = (k, i) => { const c = k.startsWith("cut/") ? CUTS[i % CUTS.length] : ""; return '<button type="button" data-a="sticker" data-v="' + k + '" data-c="' + c + '" aria-label="' + k.split("/")[1].replace(/-fill$/, "").replace(/-/g, " ") + '"><img alt="" loading="lazy" src="' + stickerUrl(k, c) + '"></button>'; };
       const packed = (p, from, to) => Object.keys(p.items).slice(from, to).map((n, i) => thumb(p.id + "/" + n, from + i)).join("");
       const more = what => '<button class="btn sm iex-more" type="button" data-a="more" data-v="' + what + '" aria-expanded="false">+ More ' + what + "</button>";
-      const swatches = (list, kind) => '<div class="iex-chips cw-row">' + (kind !== "solid" ? "" : !o.blank || o.clear ? '<button type="button" class="ied-c ' + (o.blank ? "iex-clear" : "iex-own") + '" data-a="bg" data-v="-1" aria-label="' + (o.blank ? "See-through" : "Your photo") + '"></button>' : dot("bg", 16, BGS[16][0], "Light grey")) +
+      const swatches = (list, kind) => '<div class="iex-chips cw-row">' + (kind !== "solid" ? "" : !o.blank || o.clear || o.under ? '<button type="button" class="ied-c ' + (o.blank && !o.under ? "iex-clear" : "iex-own") + '" data-a="bg" data-v="-1" aria-label="' + (o.blank && !o.under ? "See-through" : "Your photo") + '"></button>' : dot("bg", 16, BGS[16][0], "Light grey")) +
         list.map((n, i) => dot("bg", n, BGS[n].length > 1 ? "linear-gradient(135deg," + BGS[n].join(",") + ")" : BGS[n][0], (kind === "solid" ? "Colour " : "Gradient ") + (i + 1))).join("") +
         '<button type="button" class="ied-c cw-add" data-a="cw" data-v="' + kind + '" aria-label="' + (kind === "solid" ? "Custom colour" : "Custom gradient") + '"><i>+</i></button></div>';
       const words = () => '<span class="iex-lab">Text colour</span>' + row(b("tc", "Auto", "") + ["#ffffff", "#111318", "#ffb224", "#ff5a5f", "#4cc9f0", "#7bd88f"].map(c => dot("tc", c, c, "Text colour " + c)).join(""));
@@ -843,7 +845,7 @@ function openImageEditor(o){
       const body = '<div class="iex-main"><div class="iex-stage"></div><div class="iex-side">' +
         names.map((n, i) => '<div class="iex-panel" data-tab="' + n + '">' + tabs[n] + "</div>").join("") +
         '<div class="iex-tabs">' + names.map(n => '<button type="button" data-go="' + n + '">' + IEX_ICONS[n] + "<span>" + (o.blank && n === "Picture" ? "Background" : n) + "</span></button>").join("") + "</div></div></div>";
-      let tab = "Picture", seen = null, saved = false;
+      let tab = o.draw ? "Draw" : "Picture", seen = null, saved = false;
       const hide = { mode: "blocks", shape: "box", str: 4, c: "#000000" };
       const w = modal({ title: o.blank ? o.title : "Advanced", body, sticky: true, over: true, ownSlide: true, onClose: () => { removeEventListener("resize", lay); if (watch) watch.disconnect(); penOn = () => false; adv = null; view.prepend(cv); syncSl(); syncText(); draw(); if (o.blank && !saved) m.close(false); } });
       w.el.classList.add("iex-wrap");

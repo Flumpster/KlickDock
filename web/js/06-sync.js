@@ -310,8 +310,9 @@ const syGot = new Map();
 async function syPicsIn(theirs){
   const links = syTwig(theirs), names = picNames(links), all = new Map();
   const lost = new Map();
+  if (!privOpen && ((theirs.pnotes || []).length || picNames(theirs.priv || []).length)) loadPriv();   // so that its pictures and files are known
+  await syFilesIn(theirs, links);
   if (!names.length) return lost;
-  if (!privOpen && picNames((theirs.priv || []).concat(theirs.pnotes || [])).length) loadPriv();   // so that its pictures are known
   names.forEach(n => { const d = picBy.get(n) || syGot.get(n); if (d) all.set(n, d); });
   const want = names.filter(n => !all.has(n)), at = theirs.pics || {};
   if (want.length) {
@@ -327,6 +328,17 @@ async function syPicsIn(theirs){
   picFill(links, all);
   return lost;
 }
+// The recordings and files of notes go straight to where this device keeps them, one at a time. What doesn't fit is left for later
+async function syFilesIn(theirs, links){
+  const names = [...flNames(links)], here = flHere(names), want = names.filter(n => !here.has(n) && !flPriv.has(n)), at = theirs.pics || {};
+  if (!want.length || !theirs.pk) return;
+  const key = await syKey(theirs.pk);
+  for (const n of want) {
+    const b = at[n] ? await DRIVE.bytes(at[n]) : null; let d = "";
+    try { if (b) d = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.subarray(0, 12) }, key, b.subarray(12))); } catch (e) {}
+    if (d && picHash(d) === n) flWrite(d); else delete at[n];
+  }
+}
 // Sends the pictures Drive doesn't have and fills in up.pk, up.pics and up.drop. Answers with the files to delete once the main file is there.
 // What was sent is noted at once, so a sync that is cut off doesn't send it again.
 async function syPicsOut(up, theirs, full){
@@ -341,9 +353,12 @@ async function syPicsOut(up, theirs, full){
     delete drop[n];
     if (id) up.pics[n] = id; else send.push([n, d]);
   });
+  // the recordings and files of notes, read only when they are sent
+  flNames(syTwig(up)).forEach(n => { const id = had[n] || (drop[n] && drop[n][0]) || (st.ups || {})[n]; delete drop[n]; if (id) up.pics[n] = id; else send.push([n, ""]); });
   if (send.length) {
     const key = await syKey(up.pk);
     await syEach(send, async ([n, d]) => {
+      if (!d) d = await flRead(n); if (!d) return;   // not on this device, another one has it
       const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(d));
       const id = await DRIVE.add(SPIC, new Blob([iv, ct]));
       up.pics[n] = id;
@@ -541,13 +556,14 @@ async function syRun(manual, again){
   }
   // how many passwords there are, for the sync window, as a locked set can't be counted
   const vn = vault.held ? st.vn : !vault.env ? 0 : theirs && vault.env === theirs.vault ? theirs.vn : VAULT.open && VAULT.data ? VAULT.data.items.length : st.vn;
-  const up = { app: "KlickDock", v: 2, saved: now(), vn, folders: out.folders, links: out.links.map(l => Object.assign({}, l)), priv: (out.priv || []).map(l => Object.assign({}, l)), notes: out.notes.map(n => Object.assign({}, n)), pnotes: (out.pnotes || []).map(n => Object.assign({}, n)), vault: vault.env || undefined, settings: out.settings, shield: out.shield || undefined };
+  const up = { app: "KlickDock", v: 2, np: 1, saved: now(), vn, folders: out.folders, links: out.links.map(l => Object.assign({}, l)), priv: (out.priv || []).map(l => Object.assign({}, l)), notes: out.notes.map(n => Object.assign({}, n)), pnotes: (out.pnotes || []).map(n => Object.assign({}, n)), vault: vault.env || undefined, settings: out.settings, shield: out.shield || undefined };
   const upSig = sySent({ folders: up.folders, links: up.links, priv: up.priv, notes: up.notes, pnotes: up.pnotes, settings: up.settings, shield: out.shield }, syVaultSig(vault.env));
   const theirSig = theirs && sySent({ folders: theirs.folders || [], links: theirs.links || [], priv: theirs.priv || [], notes: theirs.notes, pnotes: theirs.pnotes || [], settings: theirs.settings, shield: theirs.shield || null }, syVaultSig(theirs.vault));
   const did = theirs ? { in: came, out: syCount(theirs.links || [], out.links) } : { in: [0, 0, 0], out: [out.links.length, 0, 0] };
   let ver = file && String(file.version), fid = file && file.id;
   const full = new Map(); syTwig(up).forEach(l => [l.pic, l.ico].concat(l.pics || []).forEach(v => { if (isPic(v)) full.set(picName(v), v); }));
-  const unsent = theirs && (!theirs.pk || [...full.keys()].some(n => !(theirs.pics || {})[n]));
+  const nf = [...flNames(syTwig(up))].filter(n => !((theirs && theirs.pics) || {})[n]), nfHere = flHere(nf);
+  const unsent = theirs && nf.some(n => nfHere.has(n) || flPriv.has(n)) || theirs && (!theirs.pk || [...full.keys()].some(n => !(theirs.pics || {})[n]));
   if (upSig !== theirSig || st.npass || unsent || (theirs && !theirs.notes)) {
     syStep(4);
     const slim = l => { const o = picSlim(l), w = !l.noimg && lost.get(l.id); return w ? Object.assign({}, o, { pic: o.pic || w.pic || "", ico: o.ico || w.ico || "" }) : o; };

@@ -51,8 +51,8 @@ const ntTicksMd = L => L.map(x => "- [" + (x.on ? "x" : " ") + "] " + ntEsc(Stri
 async function ntFromKeep(j, pic){
   const t = (+j.userEditedTimestampUsec || +j.createdTimestampUsec || 0) / 1000, list = Array.isArray(j.listContent) ? ntTicksMd(j.listContent.map(x => ({ t: x.text, on: x.isChecked }))) : "";
   const links = (Array.isArray(j.annotations) ? j.annotations : []).filter(a => a && /^https?:/i.test(a.url || "") && !String(j.textContent || "").includes(a.url)).map(a => a.url);
-  const o = { id: ntId(), t: j.title, x: [j.textContent ? ntFromText(j.textContent) : "", list, links.join("\n")].filter(Boolean).join("\n\n"), c: NT_KEEP[j.color] || "", pin: j.isPinned, tags: (Array.isArray(j.labels) ? j.labels : []).map(l => canonTag(String(l && l.name || ""))).filter(Boolean), added: (+j.createdTimestampUsec || 0) / 1000 || t, mt: t, pics: [] };
-  let lost = 0; for (const a of Array.isArray(j.attachments) ? j.attachments : []) { const p = /^image\//.test(a.mimetype || "") ? await pic(a.filePath || "") : ""; if (p) o.pics.push(p); else lost++; }
+  const o = { id: ntId(), t: j.title, x: [j.textContent ? ntFromText(j.textContent) : "", list, links.join("\n")].filter(Boolean).join("\n\n"), c: NT_KEEP[j.color] || "", pin: j.isPinned, tags: (Array.isArray(j.labels) ? j.labels : []).map(l => canonTag(String(l && l.name || ""))).filter(Boolean), added: (+j.createdTimestampUsec || 0) / 1000 || t, mt: t, pics: [], files: [] };
+  let lost = 0; for (const a of Array.isArray(j.attachments) ? j.attachments : []) { const im = /^image\//.test(a.mimetype || ""), p = im ? await pic(a.filePath || "") : await pic.file(a.filePath || "", a.mimetype); if (!p) lost++; else if (im) o.pics.push(p); else o.files.push(p); }
   return { n: fixNote(o), bin: !!j.isTrashed, old: !!j.isArchived, lost };
 }
 async function ntFromQuill(j, pic){
@@ -61,16 +61,16 @@ async function ntFromQuill(j, pic){
   const out = [];
   for (const q of j.notes || []) {
     const o = { id: ntId(), t: q.title, x: q.isList ? ntTicksMd((q.taskList || []).map(x => ({ t: x.content, on: x.isDone }))) : q.isMarkdownEnabled === false ? ntFromText(q.content || "") : q.content, c: NT_KEEP[String(q.color || "").toUpperCase()] || "", pin: q.isPinned,
-      tags: [...new Set((of.get(q.id) || []).concat((q.tags || []).map(t => t && t.name), books.get(q.notebookId)).map(t => canonTag(String(t || ""))).filter(Boolean))], added: (+q.creationDate || 0) * 1000, mt: (+q.modifiedDate || 0) * 1000, rem: 0, pics: [] };
+      tags: [...new Set((of.get(q.id) || []).concat((q.tags || []).map(t => t && t.name), books.get(q.notebookId)).map(t => canonTag(String(t || ""))).filter(Boolean))], added: (+q.creationDate || 0) * 1000, mt: (+q.modifiedDate || 0) * 1000, rem: 0, pics: [], files: [] };
     const r = (+rems.get(q.id) || +((q.reminders || [])[0] || {}).date || 0) * 1000; if (r > now()) o.rem = r;
-    let lost = 0; for (const a of q.attachments || []) { const p = !a.type || a.type === "IMAGE" ? await pic(a.fileName || a.path || "") : ""; if (p) o.pics.push(p); else lost++; }
+    let lost = 0; for (const a of q.attachments || []) { const im = !a.type || a.type === "IMAGE", p = im ? await pic(a.fileName || a.path || "") : await pic.file(a.fileName || a.path || ""); if (!p) lost++; else if (im) o.pics.push(p); else o.files.push(p); }
     out.push({ n: fixNote(o), bin: !!q.isDeleted, old: !!q.isArchived, hid: !!q.isHidden, lost });
   }
   return out;
 }
 const ntBase = s => String(s).split(/[\/\\]/).pop();
 async function ntFromMd(name, text, time, pic){
-  let t = ntBase(name).replace(/\.(md|markdown|txt)$/i, ""), x = text.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n"); const o = { tags: [], pics: [] };
+  let t = ntBase(name).replace(/\.(md|markdown|txt)$/i, ""), x = text.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n"); const o = { tags: [], pics: [], files: [] };
   // the few lines some apps, KlickDock too, put on top
   const f = /^---\n([\s\S]*?)\n---\n?/.exec(x);
   if (f) {
@@ -82,6 +82,8 @@ async function ntFromMd(name, text, time, pic){
   // a picture on a line of its own, when the file came with it
   let lost = 0;
   for (const m of [...x.matchAll(/^!\[[^\]\n]*\]\(([^)\n]+)\)[ \t]*$/gm)]) { let to = m[1]; try { to = decodeURIComponent(to); } catch (e) {} const p = /^https?:/i.test(to) ? "" : await pic(to); if (p) { o.pics.push(p); x = x.replace(m[0], "\u0001"); } }
+  // and so are its recordings and files
+  for (const m of [...x.matchAll(/^\[([^\]\n]*)\]\((files\/[^)\n]+)\)[ \t]*$/gm)]) { let to = m[2]; try { to = decodeURIComponent(to); } catch (e) {} const p = await pic.file(to); if (p) { o.files.push(p); x = x.replace(m[0], "\u0001"); } }
   x = x.replace(/\n*\u0001/g, "").replace(/^\n+/, "");
   return { n: fixNote(Object.assign({ id: ntId(), t, x: /\.txt$/i.test(name) ? ntFromText(x.trimEnd()) : x.trimEnd(), added: time, mt: time }, o)), lost };
 }
@@ -89,11 +91,16 @@ async function ntFromMd(name, text, time, pic){
 async function ntReadFiles(files, step){
   const out = [], pics = new Map(); let bad = 0, got = 0;
   for (const f of files.slice()) if (/\.zip$/i.test(f.name)) { files.splice(files.indexOf(f), 1, ...await ntUnzip(await f.bytes())); }
-  files.forEach(f => { if (/\.(jpe?g|png|gif|webp|bmp|heic|heif|3gp|amr|awb|m4a|mp4|ogg|opus)$/i.test(f.name) || /^media\//.test(f.name)) pics.set(ntBase(f.name).toLowerCase(), f); });
+  files.forEach(f => { if (/\.(jpe?g|png|gif|webp|bmp|heic|heif|3gp|amr|awb|m4a|mp4|ogg|opus)$/i.test(f.name) || /(^|\/)(media|files)\//.test(f.name)) pics.set(ntBase(f.name).toLowerCase(), f); });
   // Keep sometimes says .jpeg for a file it saved as .jpg
   const find = name => { const b = ntBase(name).toLowerCase(), k = b.replace(/\.[^.]*$/, ""); return pics.get(b) || [".jpg", ".jpeg", ".png", ".gif", ".webp", ""].map(e => pics.get(k + e)).find(Boolean); };
   const pic = async name => { const f = name && find(name); if (!f) return ""; try { return await ntShrink(new Blob([await f.bytes()])); } catch (e) { return ""; } };
-  const td = new TextDecoder(), todo = files.filter(f => /\.(json|md|markdown|txt)$/i.test(f.name) && !/(^|\/)(__MACOSX|\.)/.test(f.name));
+  const KIND = { m4a: "audio/mp4", mp4: "video/mp4", "3gp": "audio/3gpp", amr: "audio/amr", awb: "audio/amr-wb", ogg: "audio/ogg", opus: "audio/ogg", mp3: "audio/mpeg", wav: "audio/wav", webm: "audio/webm", pdf: "application/pdf", txt: "text/plain" };
+  pic.file = async (name, mime) => {
+    const f = name && pics.get(ntBase(name).toLowerCase()); if (!f || f.size > FL_MAX) return null;
+    try { const n = ntBase(f.name), m = mime || KIND[(/\.([a-z0-9]+)$/i.exec(n) || ["", ""])[1].toLowerCase()] || "", b = new Blob([await f.bytes()], { type: m }), a = m.startsWith("audio/"); return await flMake(b, { k: a ? "a" : "f", n, m, d: a ? await ntLong(b) : 0 }); } catch (e) { return null; }
+  };
+  const td = new TextDecoder(), todo = files.filter(f => /\.(json|md|markdown|txt)$/i.test(f.name) && !/(^|\/)(__MACOSX|\.)/.test(f.name) && !/(^|\/)files\//.test(f.name));
   const keep = todo.some(f => /\.json$/i.test(f.name) && /(^|\/)Keep\//i.test(f.name));
   for (const f of todo) {
     step(++got, todo.length);
@@ -103,13 +110,15 @@ async function ntReadFiles(files, step){
       const text = td.decode(await f.bytes());
       if (!/\.json$/i.test(f.name)) { if (text.trim()) out.push(await ntFromMd(f.name, text, f.time || now(), pic)); continue; }
       const j = JSON.parse(text);
-      if (Array.isArray(j.notes) && j.app === "KlickDock") { fixNotes(j.notes).forEach(n => out.push({ n: Object.assign(n, { id: ntId(), at: [] }), lost: 0 })); continue; }
+      if (Array.isArray(j.notes) && j.app === "KlickDock") { flUnpack(j.fd, j.notes); fixNotes(j.notes).forEach(n => out.push({ n: Object.assign(n, { id: ntId(), at: [] }), lost: 0 })); continue; }
       if (Array.isArray(j.notes)) { out.push(...await ntFromQuill(j, pic)); continue; }
       if (j && (j.textContent !== undefined || j.listContent || j.userEditedTimestampUsec)) out.push(await ntFromKeep(j, pic));
     } catch (e) { bad++; }
   }
   return { L: out.filter(x => x.n && !ntEmpty(x.n)), bad };
 }
+// how long a recording is, 0 when that can't be told
+const ntLong = b => new Promise(ok => { const a = new Audio(), u = URL.createObjectURL(b), end = v => { clearTimeout(t); URL.revokeObjectURL(u); ok(isFinite(v) ? v : 0); }, t = setTimeout(() => end(0), 4000); a.onloadedmetadata = () => end(a.duration); a.onerror = () => end(0); a.src = u; });
 function ntImportAsk(){
   const m = modal({ title: "Import notes", icon: IC.upload, sub: "The other app keeps its notes", body: '<p class="muted" style="margin:0 0 12px">A zip from Google Keep or Quillpad, or any markdown and text files.</p><button class="btn pri nte-go" type="button" data-f>' + IC.upload + '<span>Choose files</span></button><input type="file" multiple hidden>' +
     '<div class="nte-how"><b>Google Keep</b><p>Go to takeout.google.com, tick only Keep, and download the zip it makes.</p><b>Quillpad</b><p>Settings, Backup. It makes a zip with everything in it.</p></div><p class="muted nte-load" hidden></p>', actions: [] });
@@ -129,7 +138,7 @@ function ntImportAsk(){
 function ntImportPick({ L, bad }){
   const have = new Set(db.notes.map(n => n.t + "\n" + n.x)), fresh = L.filter(x => !have.has(x.n.t + "\n" + x.n.x)), dup = L.length - fresh.length, sum = k => fresh.filter(x => x[k]).length, lost = fresh.reduce((n, x) => n + x.lost, 0);
   const plain = fresh.filter(x => !x.bin && !x.old).length, old = fresh.filter(x => x.old && !x.bin).length, bin = sum("bin"), on = { plain: true, old: true, bin: false }, rows = [["plain", "Notes", plain, ""], ["old", "Archived notes", old, "They get the tag “archive”"], ["bin", "Deleted notes", bin, "They go to Trash"]].filter(r => r[2]);
-  const pics = fresh.reduce((n, x) => n + x.n.pics.length, 0), more = [pics && plural(pics, "picture"), dup && dup + " already here", lost && plural(lost, "attachment") + " left out", bad && plural(bad, "file") + " couldn’t be read", sum("hid") && sum("hid") + " hidden in Quillpad will show here"].filter(Boolean);
+  const pics = fresh.reduce((n, x) => n + x.n.pics.length, 0), fls = fresh.reduce((n, x) => n + flOf(x.n).length, 0), more = [pics && plural(pics, "picture"), fls && plural(fls, "file"), dup && dup + " already here", lost && plural(lost, "attachment") + " left out", bad && plural(bad, "file") + " couldn’t be read", sum("hid") && sum("hid") + " hidden in Quillpad will show here"].filter(Boolean);
   if (!fresh.length) { toast("All " + L.length + " are here already"); return; }
   const m = modal({ title: "Import " + plural(fresh.length, "note"), icon: IC.upload, sub: more.join(", "), body: '<div class="imp-list bk-what">' + rows.map(r => '<label class="imp-row"><input type="checkbox" data-k="' + r[0] + '"' + (on[r[0]] ? " checked" : "") + '><span class="imp-t"><b>' + r[1] + '</b><i>' + r[2] + (r[3] ? ". " + r[3] : "") + '</i></span></label>').join("") + '</div>',
     actions: [{ label: "Cancel" }, { label: "Import", cls: "pri", id: "niGo", fn: () => {
@@ -143,20 +152,23 @@ function ntImportPick({ L, bad }){
 
 // ---- export ----
 const ntFileName = n => (ntName(n).replace(/[\\\/:*?"<>|#\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60).replace(/[. ]+$/, "") || "Note");
-function ntMdFile(n, pics){
+function ntMdFile(n, pics, files){
   const q = s => '"' + String(s).replace(/(["\\])/g, "\\$1") + '"', L = ntLinks(n);
   return "---\n" + (n.t ? "title: " + q(n.t) + "\n" : "") + (n.tags.length ? "tags: [" + n.tags.map(q).join(", ") + "]\n" : "") + (n.pin ? "pinned: true\n" : "") + (n.c ? "colour: " + n.c + "\n" : "") + "created: " + new Date(n.added).toISOString() + "\nedited: " + new Date(n.mt).toISOString() + "\n---\n" +
-    n.x + (L.length ? "\n\n" + L.map(l => "[" + ntEsc(l.title || domain(l.url), true) + "](" + l.url.replace(/[()\s]/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29") + ")").join("\n") : "") + (pics.length ? "\n\n" + pics.map(p => "![](" + p.replace(/ /g, "%20") + ")").join("\n") : "") + "\n";
+    n.x + (L.length ? "\n\n" + L.map(l => "[" + ntEsc(l.title || domain(l.url), true) + "](" + l.url.replace(/[()\s]/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29") + ")").join("\n") : "") + (files && files.length ? "\n\n" + files.map(f => "[" + ntEsc(ntBase(f), true) + "](" + f.replace(/[ ()]/g, c => "%" + c.charCodeAt(0).toString(16)) + ")").join("\n") : "") + (pics.length ? "\n\n" + pics.map(p => "![](" + p.replace(/ /g, "%20") + ")").join("\n") : "") + "\n";
 }
 async function ntExport(S){
   if (!S.length) { toast("No notes to export"); return; }
   if (S.some(isPrivNote) && !(await confirmBox("Export private notes?", "The file isn’t locked, so anyone who has it can read them.", "Export", false))) return;
-  const used = new Set(), te = new TextEncoder(), files = [];
-  S.forEach(n => {
+  const used = new Set(), te = new TextEncoder(), files = []; let gone = 0;
+  for (const n of S) {
     const b = ntFileName(n); let name = b; for (let k = 2; used.has(name.toLowerCase()); k++) name = b + " " + k; used.add(name.toLowerCase());
     const pics = n.pics.map((p, i) => { const m = /^data:image\/([a-z]+)[^,]*;base64,(.*)$/s.exec(p); if (!m) return ""; const f = "pictures/" + name + (n.pics.length > 1 ? " " + (i + 1) : "") + "." + m[1].replace("jpeg", "jpg"); files.push([f, unb64(m[2]), n.mt]); return f; }).filter(Boolean);
-    files.push([name + ".md", te.encode(ntMdFile(n, pics)), n.mt]);
-  });
+    const own = [], here = new Set();
+    for (const f of flOf(n)) { const d = await flRead(flName(f)); if (!d) { gone++; continue; } const e = /\.[a-z0-9]{1,5}$/i.exec(f.n), b = e ? f.n.slice(0, -e[0].length) : f.n, x = e ? e[0] : f.k === "a" ? /webm/.test(f.m) ? ".webm" : /3gp|amr/.test(f.m) ? ".3gp" : ".m4a" : ""; let t = name + " " + b + x; for (let k = 2; here.has(t.toLowerCase()); k++) t = name + " " + b + " " + k + x; here.add(t.toLowerCase()); files.push(["files/" + t, unb64(flB64(d)), n.mt]); own.push("files/" + t); }
+    files.push([name + ".md", te.encode(ntMdFile(n, pics, own)), n.mt]);
+  }
+  if (gone) toast(plural(gone, "file") + " not on this device, so left out");
   if (files.length === 1) { if (await saveTextFile(files[0][0], "text/markdown", new TextDecoder().decode(files[0][1]))) toast("Note exported"); return; }
   const z = ntZip(files), name = S.length === 1 ? ntFileName(S[0]) + ".zip" : "KlickDock-notes-" + stamp() + ".zip";
   if (NATIVE) { if (await saveTextFile(name, "application/zip", b64(z))) toast(plural(S.length, "note") + " exported"); return; }

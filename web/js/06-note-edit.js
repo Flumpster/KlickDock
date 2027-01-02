@@ -203,9 +203,9 @@ function ntOpen(n, typed){
   const m = modal({ title: n.priv ? "Private note" : "Note", icon: IC.note, body:
     '<div class="nte-s"><div class="nte-pics"></div><textarea class="nte-t" rows="1" maxlength="300" placeholder="Title" aria-label="Title" autocapitalize="sentences" enterkeyhint="next"></textarea><div class="nte-d"></div>' +
     '<div class="nte-e nte-x" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note" data-ph="Write a note" autocapitalize="sentences" spellcheck="true"></div>' +
-    '<textarea class="nte-md" aria-label="Note as markdown" spellcheck="false" autocapitalize="off" hidden></textarea><div class="nte-ls"></div><div class="nte-tags"></div></div>' +
-    '<div class="nte-bar"><div class="nte-tools">' + [["ck", NT_IC.ck, "Tick boxes"], ["ul", NT_IC.ul, "Bullets"], ["ol", NT_IC.ol, "Numbers"], ["h", "H", "Heading"], ["b", "<b>B</b>", "Bold"], ["i", "<i>I</i>", "Italic"], ["s", "<s>S</s>", "Strike through"], ["less", NT_IC.less, "Less indent"], ["more", NT_IC.more, "More indent"], ["q", NT_IC.q, "Quote"], ["code", NT_IC.code, "Code"], ["pic", NT_IC.pic, "Picture"]].map(([k, ic, nm]) => '<button type="button" data-t="' + k + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div>' +
-    '<button type="button" data-t="undo" aria-label="Undo" title="Undo" disabled>' + IC.undo + '</button><button type="button" data-t="redo" aria-label="Redo" title="Redo" disabled>' + IC.undo.replace("<svg", '<svg style="transform:scaleX(-1)"') + '</button><button type="button" class="nte-mdb" data-t="md" aria-label="Show as markdown" title="Show as markdown" aria-pressed="false">MD</button></div><input type="file" accept="image/*" multiple hidden>' });
+    '<textarea class="nte-md" aria-label="Note as markdown" spellcheck="false" autocapitalize="off" hidden></textarea><div class="nq-l nq-fl"></div><div class="nq-l nq-wl"></div><div class="nte-ls"></div><div class="nte-tags"></div></div>' +
+    '<div class="nte-bar"><button type="button" class="nq-add" data-t="add" aria-label="Add" title="Add">' + NQ_IC.plus + '</button><div class="nte-tools">' + [["ck", NT_IC.ck, "Tick boxes"], ["ul", NT_IC.ul, "Bullets"], ["ol", NT_IC.ol, "Numbers"], ["h", "H", "Heading"], ["b", "<b>B</b>", "Bold"], ["i", "<i>I</i>", "Italic"], ["s", "<s>S</s>", "Strike through"], ["less", NT_IC.less, "Less indent"], ["more", NT_IC.more, "More indent"], ["q", NT_IC.q, "Quote"], ["code", NT_IC.code, "Code"]].map(([k, ic, nm]) => '<button type="button" data-t="' + k + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div>' +
+    '<button type="button" data-t="undo" aria-label="Undo" title="Undo" disabled>' + IC.undo + '</button><button type="button" data-t="redo" aria-label="Redo" title="Redo" disabled>' + IC.undo.replace("<svg", '<svg style="transform:scaleX(-1)"') + '</button><button type="button" class="nte-mdb" data-t="md" aria-label="Show as markdown" title="Show as markdown" aria-pressed="false">MD</button></div><input type="file" class="nq-in" accept="image/*" multiple hidden><input type="file" class="nq-cam" accept="image/*" capture="environment" hidden><input type="file" class="nq-any" multiple hidden>' });
   m.el.classList.add("nte-win"); m.note = n.id; m.shows = () => !!n.priv;
   const q = s => m.body.querySelector(s), box = q(".nte-e"), title = q(".nte-t"), raw = q(".nte-md"), sc = q(".nte-s"), bar = q(".nte-bar");
   const sheet = m.el.querySelector(".sheet"), xBtn = m.el.querySelector(".sh-head [data-x]");
@@ -222,24 +222,31 @@ function ntOpen(n, typed){
     if (t !== n.t) { n.t = t; ch = true; }
     if (x !== was) { n.x = was = x; ch = true; }
     touch(ch);
+    if (ch) webSoon();
   }
   function touch(ch){
     if (!here()) { if (ntEmpty(n)) return; if (!ch && !typed) return; db.notes.push(n); ch = true; typed = false; }
     if (ch) { n.mt = now(); drawDate(); persist(); }
   }
-  const soon = () => { clearTimeout(t0); t0 = setTimeout(save, 400); };
+  const soon = () => { clearTimeout(t0); t0 = setTimeout(save, 400); if (find) find.again(); };
   const changed = fn => { save(); fn(); if (here()) { n.mt = now(); persist(); } else touch(true); draw(); };
 
   // ---- what is around the text ----
   function drawDate(){ q(".nte-d").textContent = !here() ? "New note" : "Edited " + (now() - n.mt < 60000 ? "just now" : ntDay(n.mt).replace(/^(Today|Yesterday)/, s => s.toLowerCase()) + ", " + ntClock(n.mt)); }
   function draw(){
-    sheet.dataset.c = n.c; m.el.querySelector(".sh-head h2").textContent = n.priv ? "Private note" : "Note"; m.el.querySelector(".kw-tile").innerHTML = n.priv ? IC.lock : IC.note;
+    sheet.dataset.c = n.c; nbPut(sheet, n.bg); m.el.querySelector(".sh-head h2").textContent = n.priv ? "Private note" : "Note"; m.el.querySelector(".kw-tile").innerHTML = n.priv ? IC.lock : IC.note;
     bPin.classList.toggle("on", n.pin); bPin.setAttribute("aria-label", n.pin ? "Unpin" : "Pin"); bBell.classList.toggle("on", !!n.rem); bLink.classList.toggle("on", ntLinks(n).length > 0); bTag.classList.toggle("on", n.tags.length > 0);
     q(".nte-pics").innerHTML = n.pics.map((p, i) => '<button type="button" data-p="' + i + '" aria-label="Picture ' + (i + 1) + '"><img src="' + esc(p) + '" alt=""></button>').join(""); q(".nte-pics").dataset.n = Math.min(3, n.pics.length);
+    { const F = flOf(n), box = q(".nq-fl"), key = F.map(f => f.r + f.n).join(); if (box._key !== key) { box._key = key; box.innerHTML = F.map(nqRow).join(""); if (nqOn && !F.some(f => f.r === nqOn.f.r)) nqStop(); } }
+    drawWeb();
     q(".nte-ls").innerHTML = ntLinks(n).map(ntChip).join("");
     q(".nte-tags").innerHTML = (n.rem ? '<button type="button" class="nte-rem' + (!n.rep && n.rem < now() ? " past" : "") + '" data-h="bell">' + NT_BELL + esc(ntWhen(n)) + (n.rep ? ", " + NT_REPS[n.rep].toLowerCase() : "") + '</button>' : "") + n.tags.map(t => '<button type="button" data-h="tag">' + esc(t) + '</button>').join("");
     drawDate();
   }
+  // the previews follow the addresses in the text, a little after the typing stops
+  let webT = 0;
+  function drawWeb(){ const W = q(".nq-wl"), L = nwOf(n), key = JSON.stringify(L.map(([u, e]) => [u, e.t, okPic(e.i), okPic(e.s)])); if (W._key === key) return; W._key = key; W.innerHTML = L.map(nwRow).join(""); }
+  function webSoon(ms){ clearTimeout(webT); webT = setTimeout(() => { if (done) return; drawWeb(); nwFetch(n, () => { if (!done) drawWeb(); }); }, ms || 1200); }
   const fitTitle = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
   const fitRaw = () => { const y = sc.scrollTop; raw.style.height = "auto"; raw.style.height = raw.scrollHeight + 4 + "px"; sc.scrollTop = y; };
 
@@ -425,7 +432,7 @@ function ntOpen(n, typed){
   document.addEventListener("selectionchange", selCh);
   function tool(t){
     if (t === "undo" || t === "redo") return goStep(t === "undo" ? -1 : 1);
-    if (t === "pic") { q("input[type=file]").click(); return; }
+    if (t === "add") return addMenu();
     if (t === "md") return flip();
     if (md) return rawTool(t);
     if (!caret()) { box.focus({ preventScroll: true }); const i = box.children.length - 1; setCaret([[i, 1e9], [i, 1e9]]); }
@@ -459,7 +466,6 @@ function ntOpen(n, typed){
     if (md) { md = false; box.innerHTML = ntHtml(raw.value.replace(/\s+$/, "")) || lineHtml(""); count(); } else { raw.value = ntRead(box); md = true; }
     box.hidden = md; raw.hidden = !md; if (md) fitRaw(); was = text(); if (here()) n.x = was;
     const b = bar.querySelector('[data-t="md"]'); b.classList.toggle("on", md); b.setAttribute("aria-pressed", String(md)); b.setAttribute("aria-label", md ? "Show formatted" : "Show as markdown");
-    bar.querySelector('[data-t="pic"]').disabled = false;
     if (typing) { const t = md ? raw : box; t.focus({ preventScroll: true }); if (!md) { const i = box.children.length - 1; setCaret([[i, 1e9], [i, 1e9]]); } }
     steps = []; at = -1; step(); lit(); sc.scrollTop = y;
   }
@@ -474,12 +480,76 @@ function ntOpen(n, typed){
     for (const f of L) { const p = await ntShrink(f); if (p) got.push(p); else bad++; }
     if (done && !here()) return;
     if (got.length) changed(() => { n.pics = [...new Set(n.pics.concat(got))].slice(0, NT_PICS); });
+    if (got.length) sc.scrollTo({ top: 0, behavior: "smooth" });   // they stand above the title, out of sight while typing further down
     if (files.length > room) toast("A note holds up to " + NT_PICS + " pictures"); else if (bad) toast(bad === 1 ? "That picture can’t be opened" : bad + " pictures can’t be opened");
   }
-  const fileIn = q("input[type=file]"); fileIn.onchange = () => { const f = [...fileIn.files]; fileIn.value = ""; if (f.length) addPics(f); };
+  const fileIn = q(".nq-in"), camIn = q(".nq-cam"), anyIn = q(".nq-any");
+  fileIn.onchange = () => { const f = [...fileIn.files]; fileIn.value = ""; if (f.length) addPics(f); };
+  camIn.onchange = () => { const f = [...camIn.files]; camIn.value = ""; if (f.length) addPics(f); };
+
+  // ---- recordings and files ----
+  async function addFiles(list, o){
+    const room = FL_NUM - flOf(n).length, got = []; if (list.length > room) toast("A note holds up to " + FL_NUM + " recordings and files");
+    for (const f of list.slice(0, Math.max(0, room))) { const x = await flMake(f, Object.assign({ k: "f", n: f.name || "File" }, o)); if (x) got.push(x); }
+    if (!got.length || !ntStays()) return false;
+    changed(() => { n.files = flFix(flOf(n).concat(got)); });
+    const el = q('.nq-fl .nq-r:last-child'); if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return true;
+  }
+  // false when the note went away while something was being fetched for it
+  const ntStays = () => !done || here();
+  anyIn.onchange = () => { const f = [...anyIn.files]; anyIn.value = ""; if (f.length) addFiles(f); };
+  async function record(){
+    save(); nqStop(); if (flOf(n).length >= FL_NUM) { toast("A note holds up to " + FL_NUM + " recordings and files"); return; }
+    const r = await nqRecord(!!n.priv); if (!r) return;
+    const d = new Date(), name = "Recording " + d.getDate() + " " + d.toLocaleDateString([], { month: "short" }) + " " + ntClock(d.getTime()).replace(":", ".");
+    if (r.text && !done) { const x = ntFromText(r.text); if (md) { raw.value = (raw.value.trim() ? raw.value.replace(/\s+$/, "") + "\n\n" : "") + x; fitRaw(); } else { const last = [...box.children].every(empty); if (last) box.innerHTML = ntHtml(x); else { while (box.children.length > 1 && empty(box.lastElementChild) && box.lastElementChild.dataset.k === "p") box.lastElementChild.remove(); box.insertAdjacentHTML("beforeend", ntHtml("\n" + x)); } tidy(); } step(); }
+    await addFiles([r.blob], { k: "a", n: name, m: r.blob.type, d: r.d, w: r.w });
+    if (!done) save();
+  }
+  async function drawing(i){ save(); const src = i === undefined ? "" : n.pics[i]; if (i === undefined && n.pics.length >= NT_PICS) { toast("A note holds up to " + NT_PICS + " pictures"); return; } const d = await nqDraw(src); if (!d || !ntStays()) return; changed(() => { const P = n.pics.slice(), k = P.indexOf(src); if (src && k >= 0) P[k] = d; else P.push(d); n.pics = [...new Set(P)]; }); sc.scrollTo({ top: 0, behavior: "smooth" }); }
+  function addMenu(){
+    const b = bar.querySelector(".nq-add"), up = () => b.getBoundingClientRect();
+    const mm = menuSheet("Add", [
+      { icon: NQ_IC.mic, label: "Recording", fn: record }, { icon: NQ_IC.cam, label: "Take a photo", fn: () => camIn.click() }, { icon: NT_IC.pic, label: "Picture", fn: () => fileIn.click() },
+      { icon: NQ_IC.draw, label: "Drawing", fn: () => drawing() }, { icon: NQ_IC.file, label: "File", fn: () => anyIn.click() }], "", b);
+    // it stands on the bar, and stays there when the keyboard goes away under it
+    const put = () => { const r = up(); mm.el.style.setProperty("--nq-b", Math.round(innerHeight - r.top + 8) + "px"); mm.el.style.setProperty("--nq-l", Math.round(r.left) + "px"); };
+    mm.el.classList.add("nq-up"); put(); const eye = new ResizeObserver(put); eye.observe(sc); addEventListener("resize", put); const shutM = mm.close; mm.close = v => { eye.disconnect(); removeEventListener("resize", put); shutM(v); };
+    if (n.priv) mm.shows = () => true;
+  }
+  function fileAct(a, el, e){
+    const f = flOf(n).find(x => x.r === el.dataset.fr); if (!f) return;
+    if (a === "play") return nqPlay(f);
+    if (a === "seek") { const r = el.querySelector(".nq-v").getBoundingClientRect(); return nqPlay(f, e.clientX ? Math.max(0, Math.min(.99, (e.clientX - r.left) / r.width)) : undefined); }
+    if (a === "open") return nqOut(f, "open");
+    const mm = nqMenu(f.n, [
+      f.k === "f" ? { icon: IC.ext, label: "Open", fn: () => nqOut(f, "open") } : null, { icon: IC.edit, label: "Rename", fn: () => rename(f) }, { icon: IC.share, label: "Share", fn: () => nqOut(f, "share") }, { icon: IC.download, label: "Save to device", fn: () => nqOut(f, "save") }, "-",
+      { icon: IC.trash, label: "Remove", danger: true, fn: () => { const k = flOf(n).indexOf(f); changed(() => { n.files = flOf(n).filter(x => x.r !== f.r); if (!n.files.length) delete n.files; });
+        toast((f.k === "a" ? "Recording" : "File") + " removed", { action: "Undo", secret: !!n.priv, fn: () => { const o = ntById(n.id); if (!o || flOf(o).some(x => x.r === f.r)) return; const F = flOf(o).slice(); F.splice(k, 0, f); o.files = F; o.mt = now(); persist(); if (!done) draw(); else render(); } }); } }], "", el.querySelector(".nq-m"));
+    if (n.priv) mm.shows = () => true;
+  }
+  function rename(f){
+    const ext = f.k === "f" ? (/\.[a-z0-9]{1,5}$/i.exec(f.n) || [""])[0] : "", m2 = modal({ title: "Rename", icon: IC.edit, body: '<div class="fld kw-fld"><label for="nqNm">Name</label><input class="field" id="nqNm" maxlength="100" autocomplete="off" value="' + esc(ext ? f.n.slice(0, -ext.length) : f.n) + '"></div>',
+      actions: [{ label: "Cancel" }, { label: "Save", cls: "pri", fn: () => { const v = m2.body.querySelector("#nqNm").value.trim(); if (!v) return false; changed(() => { n.files = flFix(flOf(n).map(x => x.r === f.r ? Object.assign({}, x, { n: v + ext }) : x)); }); } }] });
+    if (n.priv) m2.shows = () => true;
+  }
+  function webAct(a, el){
+    const u = el.dataset.wu; if (a === "open") { save(); openInternal(u); return; }
+    nqMenu(domain(u), [{ icon: IC.ext, label: "Open", fn: () => { save(); openInternal(u); } }, { icon: IC.copy, label: "Copy address", fn: () => copyText(u, "Address copied") },
+      !findByUrl(u) ? { icon: IC.plus, label: "Save this link", fn: () => openEditor(null, { url: u, folder: null }) } : null, "-",
+      { icon: IC.trash, label: "Remove preview", danger: true, fn: () => { changed(() => { n.nw = (n.nw || []).concat(u); }); toast("Preview removed", { action: "Undo", fn: () => { const o = ntById(n.id); if (!o) return; o.nw = (o.nw || []).filter(x => x !== u); if (!o.nw.length) delete o.nw; o.mt = now(); persist(); if (!done) draw(); else render(); } }); } }], "", el.querySelector(".nq-m"));
+  }
+  // a picture that is gone, or an icon that won't load
+  q(".nq-wl").addEventListener("error", e => { const i = e.target; if (i.tagName === "IMG") { badPic(i.getAttribute("src"), true); drawWeb(); } }, true);
+
+  // ---- finding ----
+  let find = null;
+  function finding(){ if (find) { find.focus(); return; } if (md) flip(); save(); find = nqFind(m.el.querySelector(".sh-head"), box, sc); m.back = findEnd; find.el.addEventListener("click", e => { const b = e.target.closest("[data-d]"); if (!b) return; +b.dataset.d ? find.go(+b.dataset.d) : findEnd(); }); }
+  function findEnd(){ if (!find) return; find.end(); find = null; m.back = null; }
   function showPic(i){
     save();
-    const v = modal({ title: "Picture", icon: NT_IC.pic, wide: true, body: '<div class="nte-view"><img src="' + esc(n.pics[i]) + '" alt=""></div>', actions: [{ label: "Remove", cls: "danger", icon: IC.trash, fn: () => { const p = n.pics[i]; changed(() => { n.pics = n.pics.filter(x => x !== p); }); toast("Picture removed", { action: "Undo", secret: !!n.priv, fn: () => { const o = ntById(n.id); if (!o || o.pics.includes(p)) return; o.pics.splice(i, 0, p); o.mt = now(); persist(); if (!done) draw(); else render(); } }); } }] });
+    const v = modal({ title: "Picture", icon: NT_IC.pic, wide: true, body: '<div class="nte-view"><img src="' + esc(n.pics[i]) + '" alt=""></div>', actions: [{ label: "Draw on it", icon: NQ_IC.draw, fn: () => { v.close(); drawing(i); return false; } }, { label: "Remove", cls: "danger", icon: IC.trash, fn: () => { const p = n.pics[i]; changed(() => { n.pics = n.pics.filter(x => x !== p); }); toast("Picture removed", { action: "Undo", secret: !!n.priv, fn: () => { const o = ntById(n.id); if (!o || o.pics.includes(p)) return; o.pics.splice(i, 0, p); o.mt = now(); persist(); if (!done) draw(); else render(); } }); } }] });
     if (n.priv) v.shows = () => true;
   }
 
@@ -492,11 +562,12 @@ function ntOpen(n, typed){
     menu: () => {
       save(); const on = here();
       const mm = menuSheet("Note", [
-        { icon: NT_DROP, label: "Colour", small: n.c ? NT_COLOURS[n.c] : "", fn: () => ntColour(n.c, c => changed(() => { n.c = c; }), n.priv) },
-        { icon: NT_IC.pic, label: "Add a picture", fn: () => fileIn.click() },
+        { icon: NT_DROP, label: "Colour and background", fn: () => ntColour(n.c, c => changed(() => { n.c = c; }), n.priv, n.bg || "", b => changed(() => { if (b) n.bg = b; else delete n.bg; })) },
+        n.x.trim() ? { icon: IC.search, label: "Find in note", fn: finding } : null,
         on && SHOW_NAT ? { icon: n.priv ? IC.unlock : IC.lock, label: n.priv ? "Not private any more" : "Make private", fn: async () => { await ntPrivate([n], !n.priv, () => { if (!done) draw(); }); if (!done) draw(); } } : null,
         "-",
         on ? { icon: IC.copy, label: "Copy text", fn: () => copyText([n.t, ntPlain(n.x)].filter(Boolean).join("\n\n"), "Note copied", !!n.priv) } : null,
+        on ? { icon: IC.layers, label: "Make a copy", fn: () => { const c = Object.assign(ntCopy(n), { id: ntId(), added: now(), mt: now(), pin: false, rem: 0, rep: "", t: n.t ? (n.t + " (copy)").slice(0, 300) : "" }); m.close(); db.notes.push(c); persist(); render(); ntOpen(c); toast("This is the copy"); } } : null,
         on ? { icon: IC.share, label: "Share", fn: () => { const t = [n.t, ntPlain(n.x)].filter(Boolean).join("\n\n"); if (NATIVE) nat("shareText", t, n.t || "Note"); else if (navigator.share) navigator.share({ text: t, title: n.t }).catch(() => {}); else copyText(t, "Note copied"); } } : null,
         on ? { icon: IC.download, label: "Export as markdown", fn: () => ntExport([n]) } : null,
         on ? "-" : null,
@@ -507,6 +578,8 @@ function ntOpen(n, typed){
   };
   m.el.querySelector(".sh-head").addEventListener("click", e => { const b = e.target.closest("[data-h]"); if (b) act[b.dataset.h](); });
   sc.addEventListener("click", e => {
+    const fa = e.target.closest("[data-fa]"), wa = e.target.closest("[data-wa]");
+    if (fa) { fileAct(fa.dataset.fa, fa.closest(".nq-r"), e); return; } if (wa) { webAct(wa.dataset.wa, wa.closest(".nq-r")); return; }
     const h = e.target.closest("[data-h]"), p = e.target.closest("[data-p]"), l = e.target.closest("[data-nl]");
     if (h) act[h.dataset.h](); else if (p) showPic(+p.dataset.p);
     else if (l) { const x = byId(l.dataset.nl); if (x) { save(); openLink(x); } }
@@ -518,13 +591,13 @@ function ntOpen(n, typed){
   sc.addEventListener("keydown", e => {
     if (e.key === "Enter") { e.stopPropagation(); if (e.target === title && !e.isComposing) { e.preventDefault(); if (md) raw.focus(); else { box.focus(); setCaret([[0, 0], [0, 0]]); } } }
     if (e.key === "Tab" && e.target === box && picked().some(d => ["ck", "ul", "ol"].includes(d.dataset.k))) { e.preventDefault(); tool(e.shiftKey ? "less" : "more"); }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.target !== title) { const k = e.key.toLowerCase(); if (k === "z" || k === "y") { e.preventDefault(); goStep(k === "y" || e.shiftKey ? 1 : -1); } }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.target !== title) { const k = e.key.toLowerCase(); if (k === "z" || k === "y") { e.preventDefault(); goStep(k === "y" || e.shiftKey ? 1 : -1); } else if (k === "f") { e.preventDefault(); finding(); } }
   });
 
   const shut = m.close;
   m.close = v => {
     if (m.closed) return;
-    const y = sc.scrollTop; save();
+    const y = sc.scrollTop; save(); nqStop(); findEnd(); clearTimeout(webT);
     // one that was emptied isn't worth keeping, though it can be brought back
     if (!done && here() && ntEmpty(n)) db.notes = db.notes.filter(x => x !== n);
     done = true; ntOn = ntOn === me ? null : ntOn; document.removeEventListener("selectionchange", selCh); if (grown) grown.disconnect(); if (vv) { vv.removeEventListener("resize", above); vv.removeEventListener("scroll", above); }
@@ -536,6 +609,7 @@ function ntOpen(n, typed){
   const me = ntOn = { save, m };
   box.innerHTML = ntHtml(n.x) || lineHtml(""); count(); was = ntRead(box); step(); draw(); lit(); fitTitle();
   if (typed) touch(true);
+  webSoon(500);   // once the window is up
   return m;
 }
 // a photo made small enough to keep: 1600 pixels at most, and smaller until it fits

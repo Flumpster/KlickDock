@@ -17,6 +17,9 @@ import java.io.FileNotFoundException
 class ShareProvider : ContentProvider() {
     companion object {
         const val AUTHORITY = "app.flump.klickdock.share"
+        const val PHOTO = "note-photo-"   // the only files another app (the camera) may write
+        /** What kind of file a name says it is, null when that isn't known. */
+        fun kind(name: String): String? = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
         fun dir(ctx: android.content.Context): File = File(ctx.cacheDir, "share").also { it.mkdirs() }
         fun uriFor(name: String): Uri = Uri.parse("content://$AUTHORITY/" + Uri.encode(name))
     }
@@ -32,7 +35,7 @@ class ShareProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(fileFor(uri), ParcelFileDescriptor.MODE_READ_ONLY)
+        fileFor(uri).let { f -> ParcelFileDescriptor.open(f, if (mode.contains('w') && f.name.startsWith(PHOTO)) ParcelFileDescriptor.parseMode(mode) else ParcelFileDescriptor.MODE_READ_ONLY) }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
         val f = fileFor(uri)
@@ -42,7 +45,7 @@ class ShareProvider : ContentProvider() {
         return c
     }
 
-    override fun getType(uri: Uri): String = "application/json"
+    override fun getType(uri: Uri): String = kind(uri.lastPathSegment ?: "") ?: "application/json"
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
