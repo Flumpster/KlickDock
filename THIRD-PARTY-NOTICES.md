@@ -33,6 +33,16 @@ Phosphor Icons, copyright Phosphor Icons, MIT License. https://github.com/phosph
 
 Flat Color Icons, copyright Icons8, MIT License. https://github.com/icons8/flat-color-icons
 
+## Logos in the authenticator
+
+Simple Icons and SVG Logos by Gil Barbara, both CC0 1.0. https://github.com/simple-icons/simple-icons and https://github.com/gilbarbara/logos
+
+Coinbase and Gate.io from Web3 Icons, MIT License. https://github.com/0xa3k5/web3icons
+
+Names and addresses of the sites from 2FA Directory, copyright 2factorauth and contributors, MIT License. https://github.com/2factorauth/twofactorauth
+
+The logos are trademarks of their owners. They are only shown to tell one code from another.
+
 ## Fonts
 
 Fredoka, Pacifico, Anton, Rajdhani, Exo 2 and Oswald, copyright their project authors, SIL Open Font License 1.1.

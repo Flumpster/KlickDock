@@ -68,6 +68,7 @@ function auFromStratum(j){
   return (j.Authenticators || []).filter(Boolean).map(a => {
     const e = auEntry(a.Issuer, a.Username, auMake({ secret: auClean(a.Secret), steam: a.Type === 4, digits: a.Digits || 6, period: a.Period || 30, algo: ["SHA1", "SHA256", "SHA512"][a.Algorithm | 0] || "SHA1" }));
     e.folder = of[a.Secret] || "";
+    const own = String(a.Icon || "")[0] === "@" && (j.CustomIcons || []).find(c => c && c.Id === a.Icon.slice(1)); if (own && typeof own.Data === "string" && own.Data.length < AU_ICO - 50) e.ico = "data:image/png;base64," + own.Data;
     if (a.Type === 1) e.bad = "uses a counter"; else if (a.Type !== 2 && a.Type !== 4) e.bad = "is a kind KlickDock can’t make"; else if (!totpParse(e.totp)) e.bad = "has a key that isn’t right";
     return e;
   });
@@ -180,16 +181,60 @@ function auShown(){
   return list.sort(sort === "za" ? (a, b) => az(b, a) : sort === "used" ? (a, b) => (u[b.id] || 0) - (u[a.id] || 0) || az(a, b) : az);
 }
 const auSplit = c => c.length === 6 ? c.slice(0, 3) + " " + c.slice(3) : c.length === 8 ? c.slice(0, 4) + " " + c.slice(4) : c.length > 8 ? c.replace(/(\d{3})(?=\d{2})/g, "$1 ") : c;
-// The icon a saved link of the same site already has. Nothing is fetched for a code by itself, as that would tell the site's name to others.
+// A code's icon: its own if it was given one, then one put on a saved link of the same site by hand, then KlickDock's own logos, then the icon that link has.
+// Nothing is fetched for a code by itself, as that would tell the site's name to others.
 function auIcons(){
-  const m = new Map(), put = (k, l, s) => { if (k && !m.has(k)) m.set(k, s); };
+  const own = new Map(), m = new Map(), put = (k, l, s) => { if (!k) return; if (l.ico && !own.has(k)) own.set(k, "own:" + s); if (!m.has(k)) m.set(k, l.ico ? "own:" + s : s); };
   db.links.forEach(l => {
     if (isPrivLink(l)) return; const s = l.ico || okPic(l.icon); if (!s) return;
     const h = vHost(l.url), site = vSite(h) || h; put(h, l, s); put(site, l, s); put("=" + site.split(".")[0], l, s);
   });
-  return i => { for (const u of i.login.uris || []) { const h = vHost(u), s = m.get(h) || m.get(vSite(h) || ""); if (s) return s; } const n = String(i.name || "").toLowerCase().trim(); return m.get(n) || m.get(vSite(n) || "") || m.get("=" + n.replace(/[^a-z0-9]/g, "")) || ""; };
+  return i => {
+    if (i.ico) return "own:" + i.ico;
+    const hosts = (i.login.uris || []).map(vHost).filter(Boolean), n = String(i.name || "").toLowerCase().trim(), keys = hosts.flatMap(h => [h, vSite(h) || ""]).concat(n, vSite(n) || "", "=" + n.replace(/[^a-z0-9]/g, "")).filter(k => k && k !== "=");
+    const at = map => { const k = keys.find(x => map.has(x)); return k ? map.get(k) : ""; };
+    return at(own) || auLogo(hosts, n) || at(m);
+  };
 }
-function auTile(name, src){ return '<span class="au-t" style="--h:' + vHue(name || "?") + '"><b>' + esc((name || "?").trim().charAt(0).toUpperCase() || "?") + '</b>' + (src ? '<img class="fb" decoding="sync" src="' + esc(src) + '" alt="" referrerpolicy="no-referrer">' : "") + '</span>'; }
+// ---- logos ----
+// Sites that use codes, by name and address (06-logos.js, made by tools/logo-list.cjs). Loaded the first time the codes are shown
+function auLogo(hosts, n){
+  const L = window.kdLogos; if (!L) return "";
+  const main = n.replace(/\s*[(:|/–—].*$/, "").replace(/\s+(accounts?|login|sign[ -]?in)$/, ""), keys = hosts.flatMap(h => [h, vSite(h) || ""]).concat(n, vSite(n) || "", n.replace(/[^a-z0-9]/g, ""), main.replace(/[^a-z0-9]/g, ""));
+  const k = keys.find(x => x && Object.hasOwn(L.names, x)); return k ? "logo:" + L.names[k] : "";
+}
+const auHue = h => { const c = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .04 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return c[0] * .2126 + c[1] * .7152 + c[2] * .0722; };
+function auTile(name, src){
+  const logo = /^logo:/.test(src || "") ? src.slice(5) : "", M = logo && window.kdLogos.mono[logo], C = logo && window.kdLogos.col[logo];
+  if (M) { const y = auHue(M[0]); return '<span class="au-t au-lg' + (y < .105 ? " au-lgd" : y > .55 ? " au-lgl" : "") + '" style="--lg:#' + M[0] + '">' + (M[1] ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + M[1] + '"/></svg>' : '<b>' + esc((name || "?").trim().charAt(0).toUpperCase() || "?") + '</b>') + '</span>'; }
+  if (C) return '<span class="au-t au-lg' + (C[3] ? " au-lgw" : "") + '"><img decoding="sync" src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ' + C[0] + " " + C[1] + '">' + C[2] + "</svg>") + '" alt=""></span>';
+  if (/^own:data:/.test(src || "")) return '<span class="au-t au-lg au-own"><img decoding="sync" src="' + esc(src.slice(4)) + '" alt=""></span>';
+  return '<span class="au-t" style="--h:' + vHue(name || "?") + '"><b>' + esc((name || "?").trim().charAt(0).toUpperCase() || "?") + '</b>' + (src ? '<img class="fb" decoding="sync" src="' + esc(src) + '" alt="" referrerpolicy="no-referrer">' : "") + '</span>';
+}
+// ---- an icon of your own ----
+// Kept small inside the item, so it is locked, synced and backed up with it
+const AU_ICO = 100000;
+async function auIcoFit(src){
+  const im = await loadImg(src), c = document.createElement("canvas"); c.width = c.height = 112;
+  const x = c.getContext("2d"), w = im.naturalWidth || 112, h = im.naturalHeight || 112, k = Math.min(112 / w, 112 / h); x.imageSmoothingQuality = "high"; x.drawImage(im, (112 - w * k) / 2, (112 - h * k) / 2, w * k, h * k);
+  const a = c.toDataURL("image/png"), b = c.toDataURL("image/webp", .9); return b.startsWith("data:image/webp") && b.length < a.length ? b : a;
+}
+async function auIcoSet(id, ico){
+  if (!(await vOpenNow("Your passwords locked while you were choosing."))) return;
+  const get = () => VAULT.open && VAULT.data.items.find(i => i.id === id), it = get(); if (!it) return toast("That code isn’t here any more");
+  const put = async (x, v) => { if (v) x.ico = v; else delete x.ico; x.updated = now(); await vaultSave(); if (view.t === "vault") vaultDraw(); }, was = it.ico || "";
+  await put(it, ico);
+  toast(ico ? "Icon changed" : "Your icon is gone", { action: "Undo", fn: async () => { const x = get(); if (!x) return toast("Open your passwords first"); await put(x, was); toast("It’s back"); } });
+}
+function auIcoMenu(it){
+  const id = it.id, nm = vShown(it) || "Code", draw = async (src, title, blank) => { const r = await openImageEditor({ src, blank, ratio: 1, outW: 192, mime: "image/png", title, clear: true }); if (r) await auIcoSet(id, await auIcoFit(r)); };
+  const empty = () => { const c = document.createElement("canvas"); c.width = c.height = 192; return c.toDataURL("image/png"); };
+  auPick("Change icon", AUPIC, nm, [["photo", IC.upload, "Choose a photo", "From this device"], ["find", IC.search, "Find online", "Searches the web for " + esc(nm)], ["make", IC.plus, "Create one", "Start from nothing"]].concat(it.ico ? [["edit", IC.edit, "Edit it", "Move, zoom or draw on it"], ["gone", IC.trash, "Remove it", "Goes back to the usual one"]] : []), {
+    photo: () => auChoose("image/*", async f => { const u = URL.createObjectURL(f); try { const im = await loadImg(u), c = document.createElement("canvas"), k = Math.min(1, 1200 / Math.max(im.naturalWidth || 512, im.naturalHeight || 512)); c.width = Math.round((im.naturalWidth || 512) * k); c.height = Math.round((im.naturalHeight || 512) * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); const s = c.toDataURL("image/png"); return () => draw(s, "Position your icon"); } catch (e) { throw new Error("That picture can’t be opened."); } finally { URL.revokeObjectURL(u); } }),
+    find: () => openFinder({ kind: "ico", only: true, url: (it.login.uris || []).map(vWeb).filter(Boolean)[0] || "", title: nm, done: (k, s) => draw(s, "Position your icon") }),
+    make: () => draw(empty(), "Create icon", true), edit: () => draw(it.ico, "Edit icon"), gone: () => auIcoSet(id, "")
+  });
+}
 const AURING = '<span class="au-r" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="100 100"/></svg><i></i></span>';
 function auCard(i, src, list){
   const name = vShown(i) || "(no name)", user = auUser(name, i.login.username), id = ' data-vid="' + i.id + '"';
@@ -212,6 +257,12 @@ function auPageHtml(){
     (rows.length ? '<div class="' + (list ? "au-l" : "au-g") + '" id="auList">' + rows.map(i => auCard(i, icon(i), list)).join("") + '</div>' : '<div class="empty">' + vBig(IC.code) + '<h2>Nothing matches</h2><p>Try a different word.</p></div>');
 }
 function auBind(c){
+  // the letters stay out of sight for the moment the logos take to load, then only the icons are put in
+  if (!window.kdLogos && c.querySelector("#auList")) {
+    c.querySelector("#auList").classList.add("au-wait");
+    const on = () => { const box = $("auList"); if (!box) return; box.classList.remove("au-wait"); if (!window.kdLogos || !VAULT.open) return; const icon = auIcons(), by = new Map(VAULT.data.items.map(i => [i.id, i])); box.querySelectorAll("[data-v=auCopy]").forEach(el => { const i = by.get(el.dataset.vid); if (i) el.querySelector(".au-t").outerHTML = auTile(vShown(i) || "(no name)", icon(i)); }); };
+    auLib("js/06-logos.js", "kdLogos").then(on, on);
+  }
   const s = c.querySelector("#auSort"); if (s) s.onchange = () => { db.settings.auSort = s.value; persist(); vaultDraw(); };
   auTick(); vFitChips();
 }
@@ -276,6 +327,7 @@ function auMenu(it, btn){
     web ? { icon: IC.ext, label: "Open website", fn: () => openInternal(web, it.name) } : null,
     "-",
     { icon: IC.edit, label: alone ? "Edit" : "Edit login", fn: () => alone ? auEdit(it, false) : itemEdit(it, false) },
+    { icon: AUPIC, label: "Change icon", fn: () => auIcoMenu(it) },
     { icon: VIC.star, label: it.fav ? "Remove from favourites" : "Add to favourites", fn: () => { it.fav = !it.fav; it.updated = now(); vaultSave(); vaultDraw(); } },
     { icon: IC.trash, label: alone ? "Delete" : "Remove code", danger: true, fn: async () => {
       if (!(await confirmBox(alone ? "Delete this code?" : "Remove this code?", "If " + nm + " still asks for a code when you sign in, you could be locked out. Turn that off on the site first." + (alone ? "" : " The login itself stays."), alone ? "Delete" : "Remove", true))) return;
@@ -426,7 +478,7 @@ function auEdit(it, isNew, got){
     const on = v("auLogin"), li = on && D.items.find(i => i.id === on), n = li ? vShown(li) : v("auName"), u = li ? li.login.username : v("auUserI");
     ["auFoldW"].forEach(x => q(x).classList.toggle("au-off", !!li)); q("auWeb").closest(".vef").classList.toggle("au-off", !!li);
     pre.querySelector(".au-n span").textContent = n || "Name"; pre.querySelector(".au-a").textContent = auUser(n, u) || "Account";
-    const w = auIcons()({ name: n, login: { uris: li ? li.login.uris : [v("auWeb")].filter(Boolean) } }), t = pre.querySelector(".au-t"), key = (n || "?") + w; if (t._k !== key) { const d = document.createElement("div"); d.innerHTML = auTile(n, w); d.firstChild._k = key; t.replaceWith(d.firstChild); }
+    const w = auIcons()({ ico: li ? li.ico : old && old.ico, name: n, login: { uris: li ? li.login.uris : [v("auWeb")].filter(Boolean) } }), t = pre.querySelector(".au-t"), key = (n || "?") + w; if (t._k !== key) { const d = document.createElement("div"); d.innerHTML = auTile(n, w); d.firstChild._k = key; t.replaceWith(d.firstChild); }
     err(""); paint();
   };
   m.body.addEventListener("input", type); m.body.addEventListener("change", type);
@@ -458,22 +510,23 @@ function auEdit(it, isNew, got){
     }
     await vaultSave(); if (view.t === "vault") vaultDraw(); toast(isNew ? "Code added" : "Saved");
   }
-  type();
+  type(); if (!window.kdLogos) auLib("js/06-logos.js", "kdLogos").then(() => { if (!m.closed) type(); }, () => {});
 }
 
 // ---- many at once ----
-function auImport(list){
+async function auImport(list){
+  await auLib("js/06-logos.js", "kdLogos").catch(() => {});
   const here = auItems().map(i => i.login.totp), seen = [];
   list.forEach(e => { e.have = !e.bad && (here.some(t => auSame(t, e.totp)) || seen.some(t => auSame(t, e.totp))); if (!e.bad && !e.have) seen.push(e.totp); });
   const fresh = list.filter(e => !e.bad && !e.have), have = list.filter(e => e.have).length, bad = list.filter(e => e.bad), icon = auIcons();
   if (!list.length) return alertBox("Nothing to import", "There are no codes in it.");
   const sub = [have ? have + " already here" : "", bad.length ? bad.length + " can’t be added" : ""].filter(Boolean).join(", ") || "All of them are new";
-  const row = e => '<div class="au-row' + (e.have || e.bad ? " au-off" : "") + '">' + auTile(e.name, icon({ name: e.name, login: { uris: e.uris || [] } })) + '<div class="au-w"><div class="au-n"><span>' + esc(e.name || "Code") + '</span></div><div class="au-a">' + esc(e.bad ? "Can’t be added, it " + e.bad : e.user || e.folder || "") + '</div></div>' + (e.have ? '<small class="au-has">Already here</small>' : e.folder && !e.bad ? '<small class="au-has">' + esc(e.folder) + '</small>' : "") + '</div>';
+  const row = e => '<div class="au-row' + (e.have || e.bad ? " au-off" : "") + '">' + auTile(e.name, icon({ ico: e.ico, name: e.name, login: { uris: e.uris || [] } })) + '<div class="au-w"><div class="au-n"><span>' + esc(e.name || "Code") + '</span></div><div class="au-a">' + esc(e.bad ? "Can’t be added, it " + e.bad : e.user || e.folder || "") + '</div></div>' + (e.have ? '<small class="au-has">Already here</small>' : e.folder && !e.bad ? '<small class="au-has">' + esc(e.folder) + '</small>' : "") + '</div>';
   const m = modal({ title: plural(list.length, "code") + " found", icon: IC.code, sub, body: '<div class="au-l">' + fresh.concat(list.filter(e => e.bad), list.filter(e => e.have)).map(row).join("") + '</div>', actions: fresh.length ? [{ label: "Add " + plural(fresh.length, "code"), cls: "pri", fn: async () => {
     if (!VAULT.open) return false;
     const D = VAULT.data, ids = new Set(), made = new Set();
     fresh.forEach(e => {
-      const x = vItem(1); x.name = e.name; x.login.username = e.user; x.login.totp = e.totp; x.fav = !!e.fav; x.login.uris = e.uris || [];
+      const x = vItem(1); x.name = e.name; x.login.username = e.user; x.login.totp = e.totp; x.fav = !!e.fav; if (e.ico) x.ico = e.ico; x.login.uris = e.uris || [];
       if (e.folder) { let f = D.folders.find(y => y.name.toLowerCase() === e.folder.toLowerCase()); if (!f) { f = { id: uid(), name: e.folder }; D.folders.push(f); made.add(f.id); } x.folder = f.id; }
       D.items.push(x); ids.add(x.id);
     });

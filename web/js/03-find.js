@@ -46,7 +46,7 @@ function openFinder(o){
       '<form class="fp-bar" id="fpBar"><button class="btn fp-eng" id="fpEng" type="button" aria-haspopup="menu"></button><input class="field" id="fpQ" type="search" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Search words"><button class="btn" type="submit" aria-label="Search">' + IC.search + '</button></form>' +
       '<div class="fp-out" id="fpOut"></div>',
     // the one being edited always sits on the right
-    actions: (o.kind === "pic" ? ["ico", "pic"] : ["pic", "ico"]).map(k => ({ label: k === "pic" ? "Use as card picture" : "Use as icon", cls: o.kind === k ? "pri" : "", id: k === "pic" ? "fpPic" : "fpIco", keep: true, fn: () => use(k) })),
+    actions: (o.only ? [o.kind] : o.kind === "pic" ? ["ico", "pic"] : ["pic", "ico"]).map(k => ({ label: k === "pic" ? "Use as card picture" : "Use as icon", cls: o.kind === k ? "pri" : "", id: k === "pic" ? "fpPic" : "fpIco", keep: true, fn: () => use(k) })),
     onClose: () => { if (findNow === ctl) findNow = null; nat("findClose"); if (picked) o.done(picked[0], picked[1]); } });
   m.el.querySelector(".sheet").classList.add("fp-sheet");   // one tall size on both tabs, so it never jumps
   const q = s => m.body.querySelector(s), out = q("#fpOut"), bar = q("#fpBar"), input = q("#fpQ");
