@@ -129,7 +129,7 @@ function settingsDialog(start){
   const look =
     '<div class="fld"><span class="lbl">Theme</span>' + segHtml("sTheme", [["system", "Device"], ["dark", "Dark"], ["light", "Light"]], s.theme) + '<div class="kth-row">' + ["dark", "light"].map(k => '<label data-kth-for="' + k + '"><span>' + (k === "dark" ? "Dark colours" : "Light colours") + '</span><div class="kse-box"><span class="kth-now"></span><select class="field" aria-label="' + (k === "dark" ? "Dark colours" : "Light colours") + '">' + Object.keys(THEMES[k]).map(v => '<option value="' + v + '" data-kth="' + k + '">' + THEMES[k][v][0] + '</option>').join("") + '</select></div></label>').join("") + '</div></div>' +
     '<div class="ksd-list tx-row"><button type="button" class="ksd-row" data-s="cardtext">' + IC.edit + '<span><b>App text</b><i>Size, font, bold and colours</i></span></button></div>' +
-    toggleHtml("sPinIcons", "Show pinned links as icons", "Off shows the Pinned row as cards. On shows small icon tiles.", !s.pinCards) +
+    toggleHtml("sPinIcons", "Show pinned links as icons", "Off shows the Pinned row as cards. On shows small icons.", !s.pinCards) +
     '<div class="fld"><span class="lbl">Launch animation</span>' + segHtml("sSplash", [["on", "On"], ["day", "Off for a day"], ["week", "Off for a week"], ["off", "Off"]], splashChoice()) + '<span class="hint">A short logo animation when KlickDock opens. Tap it to skip.</span></div>' +
     toggleHtml("sSplashSound", "Launch sound", "A short jingle with the launch animation", s.splashSound !== false) +
     (SHOW_NAT ? toggleHtml("sFull", "Full screen", "Hides the status bar, and the navigation buttons if you use them", s[fullKey()]) +

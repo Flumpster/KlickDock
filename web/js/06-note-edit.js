@@ -181,9 +181,15 @@ let ntOn = null;   // the open one
 function ntCommit(){ if (ntOn) ntOn.save(); }
 document.addEventListener("visibilitychange", () => { if (document.hidden) { ntCommit(); flush(); } });
 window.addEventListener("pagehide", () => { ntCommit(); flush(); });
+// A new note starts on a background picked at random, but not one that the last few notes have
+let ntBgLast = "";
+function ntBgPick(){
+  const near = db.notes.slice().sort((a, b) => b.added - a.added).slice(0, 4).map(n => n.bg).concat(ntBgLast), L = Object.keys(NB).filter(b => !near.includes(b));
+  return ntBgLast = L[Math.floor(Math.random() * L.length)];
+}
 function ntNew(pre, typed){
   const tag = ntTagView(), l = pre && pre.at && byId(pre.at[0]);
-  const n = fixNote(Object.assign({ id: ntId(), tags: tag ? [tag] : [], priv: l ? isPrivLink(l) ? 2 : 0 : ntPrivView() ? 1 : 0, added: now(), mt: now() }, pre || {}));
+  const n = fixNote(Object.assign({ id: ntId(), tags: tag ? [tag] : [], priv: l ? isPrivLink(l) ? 2 : 0 : ntPrivView() ? 1 : 0, added: now(), mt: now(), bg: ntBgPick() }, pre || {}));
   ntOpen(n, typed);
 }
 const NT_IC = {
