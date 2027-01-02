@@ -1,35 +1,24 @@
 ## Before you update
-- Update KlickDock on all your devices before you sync them. Going back to an older version loses recordings and files in notes
+- Update KlickDock on all your devices before you sync them. Older versions don't know the new note colours and background, and drop them
+
+## Authenticator
+- Codes show the logo of their site, for about 400 well known ones. They are built in, so nothing is looked up online
+- Change icon in a code's menu lets you choose a photo, find one online or create your own
+- Importing from Stratum brings over icons you added there yourself
 
 ## Notes
-- A plus button adds a recording, a photo, a picture, a drawing or a file of up to 10 MB
-- Recordings can write down what you say as you talk, on Android 13 and later with a speech service that supports it
-- Draw on an empty page with the brushes, shapes and text of the picture editor, or draw on a picture that is already in the note
-- Web addresses in a note show a preview with the page's title and picture. Private notes don't look anything up
-- Eight backgrounds to choose from, beside the colours
-- Find words in a note, and make a copy of one
-- On big screens a button makes the note full screen for reading and writing, and the next note opens the same way
-- Reminders, links, tags, colours, recordings and pictures open inside the note, which stays still
-- Everything that opens over a note has the note's own colour
-- The outlines of tags and links in notes are easier to see
-- The note button on a link's card opens the note itself, or a menu when there are several
-- Importing from Google Keep and Quillpad brings recordings and files along
-- Recordings and files are synced, backed up and exported with the notes. In private notes they are locked too. A backup holds up to 30 MB of files
+- New notes start with a random background. Set it to None for a plain one
+- Two new note colours, Plum and Olive, and a new background, Peaks
+- Note colours are fuller in the dark themes, so they are easy to tell apart, and the words on them are easier to read
+- A background no longer colours the note. Without a colour it is drawn in soft grey, with one it takes that colour
+- The heading button shows which size is on, H1 or H2, and buttons that do nothing on a line are greyed out
 
-## Menus and top bar
-- Every menu in the library and the browser has the same look, with gold icons on tiles
-- The switches look the same everywhere
-- On big screens a button in the top bar changes the theme between device, dark and light. It takes the place of the reading list, which is in the side menu
-- The authenticator has its own icon, and the reading list has the same one in the browser as in the library
+## Library
+- Pinned cards are a little bigger on tablets and wide screens, and always fit the row as whole cards
+- Edit link is shorter. The Colour section is gone, as it only coloured the letter of a link without an icon
+- Clearer words about where a link's icon and pinned links show
 
 ## Fixed
-- Adding a single picture to a note did nothing
-- Websites that let you choose several files got nothing when you chose one
-- Undo did nothing after removing the last picture of a note and closing it
-- A photo or file picked for a private note was lost when KlickDock locked while you were picking
-- A note opened during a sync could end up saved twice
-- A link made private on one device and edited on another came back out of the Private folder when they synced
-- Swiping two open tabs away quickly on a phone could leave the second one behind, half faded
-- Changing which links a note is on dropped the ones waiting in Trash
-- A monthly reminder on the 31st moved to an earlier day when opened and saved in a shorter month
-- Pictures of some exported notes, such as copies, didn't come back when imported again
+- Note backgrounds were cut off at the top in wide windows, such as the sun, the moon and the mountain tops
+- Bold switched itself on when you turned a heading off
+- The pin covered the words of a note without a title
