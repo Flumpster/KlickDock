@@ -1,0 +1,11 @@
+const {site,start,page,shot,wait,seed}=require('./start.js'),fs=require('fs'),assert=require('assert');
+const W=+process.argv[2],H=+process.argv[3],T=process.argv[4]||'dark';
+(async()=>{const home=fs.mkdtempSync('/tmp/kdh-'),S=await site(),a=await start(home);
+ const lib=await page(a,'klickdock://app/');lib.on('pageerror',e=>console.log('LIBERR',e.message));const bar=await page(a,'ui/bar');bar.on('pageerror',e=>console.log('BARERR',e.message));
+ await wait(1200);await a.evaluate(({},x)=>{KDT.win.setBounds({x:0,y:0,width:x[0],height:x[1]})},[W,H]);await seed(a,lib,T);
+ const n=W+(T=='light'?'l':'');shot('a'+n+'.png');
+ await a.evaluate((e,S)=>{for(const p of ['/one','/b','/c'])KDT.tabs.open(S+p)},S);await wait(1200);shot('b'+n+'.png');
+ await a.evaluate(()=>{while(KDT.tabs.panes.length<Math.min(3,KDT.room()))KDT.tabs.split()});await wait(900);shot('c'+n+'.png');
+ await bar.click('#menu');await wait(500);shot('d'+n+'.png');await bar.evaluate(()=>UI.send('choose',-1));
+ await a.evaluate(()=>{KDT.tabs.blank(false)});await wait(700);await a.evaluate(()=>KDT.showLibrary());await wait(500);shot('e'+n+'.png');
+ process.exit(typeof bad==='number'&&bad?1:0)})().catch(e=>{console.log('FAIL',e);process.exit(1)});

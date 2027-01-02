@@ -1,0 +1,67 @@
+name: Build Desktop
+# Windows, Linux and Mac. Runs only by hand or from a test branch. Nothing here touches the Releases page yet.
+# The files are kept with the run, as GitHub takes nothing over 100 MB on a branch.
+on:
+  push:
+    branches: ['test-windows', 'test-linux', 'test-mac', 'test-all']
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  which:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Work out what to build and the version
+        id: pick
+        run: |
+          W='{"name":"Windows","os":"windows-latest","flag":"--win"}'; L='{"name":"Linux","os":"ubuntu-22.04","flag":"--linux"}'; M='{"name":"Mac","os":"macos-latest","flag":"--mac"}'
+          case "$GITHUB_REF_NAME" in test-windows) LIST="[$W]";; test-linux) LIST="[$L]";; test-mac) LIST="[$M]";; *) LIST="[$W,$L,$M]";; esac
+          LATEST=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          echo "list=$LIST" >> "$GITHUB_OUTPUT"
+          echo "version=${LATEST:-0.0.0}-test.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+  build:
+    needs: which
+    name: ${{ matrix.on.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        on: ${{ fromJson(needs.which.outputs.list) }}
+    runs-on: ${{ matrix.on.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Google sign-in for Drive sync (left out until the client is there)
+        env:
+          GOOGLE_DESKTOP_CLIENT: ${{ secrets.GOOGLE_DESKTOP_CLIENT }}
+        run: if [ -n "$GOOGLE_DESKTOP_CLIENT" ]; then printf '%s' "$GOOGLE_DESKTOP_CLIENT" > src/drive.json; fi
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}   # only for fetching the packing tools without being held up
+        run: npx electron-builder ${{ matrix.on.flag }} --publish never -c.extraMetadata.version=${{ needs.which.outputs.version }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: KlickDock-${{ matrix.on.name }}
+          path: |
+            desktop/out/*.exe
+            desktop/out/*.AppImage
+            desktop/out/*.deb
+            desktop/out/*.dmg
+          if-no-files-found: error
+          retention-days: 14

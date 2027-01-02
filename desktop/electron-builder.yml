@@ -1,0 +1,36 @@
+# How the app is packed for each kind of computer. The app's own pages come straight from ../web, the same ones the phone uses.
+appId: app.flump.klickdock
+productName: KlickDock
+copyright: Flump
+directories: { output: out, buildResources: build }
+files: ["src/**", "ui/**", "page/**", "build/icon.png", "package.json", "!node_modules/**/*.map", "!node_modules/**/*.d.ts", "!node_modules/@ghostery/adblocker/dist/esm/**"]
+extraResources: [{ from: ../web, to: web }]
+electronLanguages: [en-US, en-GB, en]
+asar: true
+npmRebuild: false
+publish: [{ provider: github, owner: Flumpster, repo: KlickDock }]   # only tells the app where updates are, nothing is ever uploaded from here
+# switches that keep the packed app from being started as something else
+electronFuses: { runAsNode: false, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true, onlyLoadAppFromAsar: true, grantFileProtocolExtraPrivileges: false }
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  artifactName: KlickDock-Setup.${ext}
+nsis: { oneClick: true, perMachine: false, deleteAppDataOnUninstall: false }   # no administrator question, and links stay when the app is removed
+linux:
+  target: [{ target: AppImage, arch: [x64] }, { target: deb, arch: [x64] }]
+  artifactName: KlickDock.${ext}
+  executableName: klickdock
+  category: Network
+  synopsis: Links, notes and passwords, with a browser of their own
+  maintainer: Flump <141950360+Flumpster@users.noreply.github.com>
+mac:
+  target: [{ target: dmg, arch: [universal] }]
+  artifactName: KlickDock.${ext}
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  identity: "-"   # no Apple certificate yet. With one, this line goes and the build signs and notarises by itself
+  extendInfo:
+    NSCameraUsageDescription: For websites you allow, and for scanning codes.
+    NSMicrophoneUsageDescription: For websites you allow, and for recordings in notes.
+    NSLocationWhenInUseUsageDescription: For websites you allow.

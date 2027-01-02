@@ -1,0 +1,15 @@
+/* What the bar, the menus and the new tab page share. The colours are sent by the app, from the theme chosen in the library. */
+:root { --bg: #0f1115; --surface: #171a21; --surface2: #1e222b; --surface3: #272c37; --line: #2a2f3a; --edge: #495061; --ink: #eef1f6; --muted: #98a1b3; --accent: #ffb224; --accent-ink: #1b1204; --bad: #ff6b6b; color-scheme: dark; }
+[data-theme="light"] { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; color: var(--ink); font: 14px/1.3 "Inter Variable", Inter, system-ui, "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; cursor: default; }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: default; }
+svg { width: 18px; height: 18px; display: block; flex: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+input:focus-visible { outline: 0; }   /* the box around it lights up instead */
+[hidden] { display: none !important; }
+.ib { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; color: var(--muted); -webkit-app-region: no-drag; }
+.ib:hover:not(:disabled) { background: var(--surface3); color: var(--ink); }
+.ib:disabled { opacity: .32; }
+.ib.on { color: var(--accent); }

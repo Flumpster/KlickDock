@@ -1,0 +1,11 @@
+window.__DEMO=1;
+if(!localStorage.getItem('kd1')){
+const sites=[['BBC News','https://www.bbc.co.uk/news','news'],['The Verge','https://www.theverge.com','tech'],['Ars Technica','https://arstechnica.com','tech'],['NASA','https://www.nasa.gov','space'],['National Geographic','https://www.nationalgeographic.com','space'],['IGN','https://www.ign.com','gaming'],['Eurogamer','https://www.eurogamer.net','gaming'],['GitHub','https://github.com','code'],['MDN Web Docs','https://developer.mozilla.org','code'],['Wikipedia','https://en.wikipedia.org','ref'],['Good Food','https://www.bbcgoodfood.com','food'],['Serious Eats','https://www.seriouseats.com','food'],['Rightmove','https://www.rightmove.co.uk','home'],['Met Office','https://www.metoffice.gov.uk','ref'],['iFixit','https://www.ifixit.com','ref']];
+const F=['News','Tech','Space and nature','Gaming','Code','Recipes','House'].map((n,i)=>({id:'f'+i,name:n,parent:null,t:Date.now()}));
+const cols=['#5b7ea8','#b0684f','#5f8f6b','#8a6fae','#a98b3e','#4c8a96'];
+const pic=i=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="'+cols[i%6]+'"/><stop offset="1" stop-color="'+cols[(i+2)%6]+'"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><circle cx="'+(100+i*37%440)+'" cy="'+(80+i*53%200)+'" r="'+(40+i*13%70)+'" fill="#fff" opacity=".25"/></svg>');
+const L=[];for(let i=0;i<90;i++){const s=sites[i%15];L.push({id:'l'+i,url:s[1]+(i>14?'/story-'+i:''),title:i>14?s[0]+': story number '+i:s[0],desc:'',tags:[s[2]],folder:'f'+(i%7),t:Date.now()-i*36e5,img:pic(i),pin:i<8,opened:i<20?Date.now()-i*6e5:0,later:i%9==2,read:false,upd:Date.now(),n:i<20?30-i:0})}
+const now=Date.now();
+const notes=[['Weekend jobs','- [x] Fix the gate\n- [ ] Paint the shed\n- [ ] Order compost'],['Router settings','Channel 36\nReboot after changes'],['Holiday ideas','Norway in June, or the Azores'],['Gift list','Mum: book\nDad: torch']].map((n,i)=>({id:'n'+i,t:n[0],x:n[1],c:i,added:now-i*1e6,upd:now-i*1e6,mk:now}));
+localStorage.setItem('kd1',JSON.stringify({v:1,links:L,folders:F,notes:notes,settings:{theme:'__THEME__',introDone:true,splash:'off',/*SET*/}}));
+}

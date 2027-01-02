@@ -36,6 +36,19 @@ jobs:
             const listed = new Set(refs), unused = fs.readdirSync("web/js").filter(f => !listed.has("js/" + f) && !all.includes("\"js/" + f + "\""));
             if (unused.length) { console.error("Not loaded by index.html: " + unused.join(", ")); process.exit(1); }
           '
+  desktop:
+    name: Desktop parts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Check the scripts and run the tests that need no window
+        working-directory: desktop
+        run: |
+          for f in src/*.js ui/*.js page/*.js; do node --check "$f"; done
+          npm test
   android:
     name: Android (Kotlin)
     runs-on: ubuntu-latest

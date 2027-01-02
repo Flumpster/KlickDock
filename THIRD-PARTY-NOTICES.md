@@ -39,3 +39,11 @@ Fredoka, Pacifico, Anton, Rajdhani, Exo 2 and Oswald, copyright their project au
 
 Roboto Slab, copyright its project authors, Apache License 2.0.
 https://github.com/google/fonts
+
+## Windows, Linux and Mac apps
+
+Electron, copyright Electron contributors and GitHub Inc., MIT License. https://github.com/electron/electron
+It includes Chromium, whose licences come with the app in `LICENSES.chromium.html`.
+
+Ghostery's adblocker engine, copyright Ghostery GmbH, Mozilla Public License 2.0.
+The source is at https://github.com/ghostery/adblocker and the licence at https://mozilla.org/MPL/2.0/

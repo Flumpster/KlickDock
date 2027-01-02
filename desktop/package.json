@@ -1,0 +1,24 @@
+{
+  "name": "klickdock",
+  "productName": "KlickDock",
+  "desktopName": "klickdock.desktop",
+  "version": "0.0.0",
+  "description": "Your links, notes and passwords, with a browser of their own.",
+  "author": "Flump <141950360+Flumpster@users.noreply.github.com>",
+  "homepage": "https://github.com/Flumpster/KlickDock",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --publish never"
+  },
+  "dependencies": {
+    "@ghostery/adblocker": "2.20.7"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  }
+}

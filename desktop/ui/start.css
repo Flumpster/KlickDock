@@ -1,0 +1,12 @@
+body { background: var(--bg); overflow: auto; }
+main { min-height: 100%; padding: clamp(28px, 13vh, 150px) 28px 40px; display: flex; flex-direction: column; align-items: center; }
+.big { width: 58px; height: 58px; margin-bottom: 26px; } .big svg { width: 58px; height: 58px; }
+form { width: min(620px, 100%); height: 50px; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-radius: 25px; background: var(--surface); border: 1px solid var(--edge); color: var(--muted); } form:focus-within { border-color: var(--accent); }
+form input { flex: 1; height: 100%; background: none; border: 0; outline: 0; font-size: 16px; color: var(--ink); -webkit-user-select: text; user-select: text; }
+.pins { width: min(980px, 100%); margin-top: 38px; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.pin { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 14px 6px 10px; border-radius: 14px; min-width: 0; } .pin:hover { background: var(--surface2); }
+.pin span { width: 50px; height: 50px; border-radius: 14px; display: grid; place-items: center; overflow: hidden; color: #fff; font-size: 21px; font-weight: 700; } .pin img { width: 100%; height: 100%; object-fit: cover; } .pin span.small { background: var(--surface3) !important; } .pin .small img { width: 28px; height: 28px; object-fit: contain; }
+.pin b { max-width: 100%; font-weight: 500; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+h1 { font-size: 23px; margin: 0 0 10px; } p { color: var(--muted); margin: 0 0 24px; max-width: 480px; text-align: center; line-height: 1.5; font-size: 15px; }
+.go { height: 42px; padding: 0 24px; border-radius: 21px; background: var(--accent); color: var(--accent-ink); font-weight: 650; }
+.priv .big { color: #b79be8; } .priv .big svg { width: 50px; height: 50px; }

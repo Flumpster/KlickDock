@@ -1,0 +1,26 @@
+/* The library on a computer: panels at the right on wide windows, and nothing that only a phone has. Everything here starts with dkp. */
+html.dkp #tabsBtn { display: none !important; }        /* the tabs themselves are right above */
+html.dkp :is(.kset-wide, .sw:has(> :is(#sFull, #sChooser, #sDesktop, #sPhone, #vsQ))) { display: none !important; }
+html.dkp #top .brand { display: flex; }
+.dkp-col { display: none; flex: none; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); overflow-y: auto; padding: 8px 12px 24px; scrollbar-width: none; }
+[data-theme="light"] .dkp-col { background: var(--paper2); }
+#dkpView { width: 340px; } #dkpNotes { width: 372px; }
+html:is(.dkp-1, .dkp-2) #dkpView, html.dkp-2 #dkpNotes { display: flex; }
+#dkpBtn { display: none; } html.dkp-fits #dkpBtn { display: grid; } #dkpBtn.on { color: var(--accent); }
+html.dkp-1 { --dkp-w: 340px; } html.dkp-2 { --dkp-w: 712px; } html.dkp-2.dkp-nn { --dkp-w: 340px; } html.dkp-2.dkp-nn #dkpNotes { display: none; }
+html:is(.dkp-1, .dkp-2) #fab { right: calc(20px + var(--dkp-w)); }
+.dkp-h { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 16px 4px 6px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.dkp-h svg { width: 15px; height: 15px; color: var(--accent); } .dkp-h span { flex: 1; }
+.dkp-h button { height: 26px; padding: 0 9px; border-radius: 8px; color: var(--muted); font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.dkp-r { position: relative; display: flex; align-items: center; border-radius: 11px; } .dkp-r.on { background: var(--accent-soft); }
+.dkp-go { flex: 1; min-width: 0; min-height: 46px; display: flex; align-items: center; gap: 11px; padding: 5px 8px; border-radius: 11px; text-align: left; }
+.dkp-i { position: relative; width: 30px; height: 30px; flex: none; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: var(--surface2); color: var(--muted); font-size: 14px; font-weight: 700; } .dkp-i svg { width: 17px; height: 17px; }
+.dkp-i img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .dkp-i img.sm { inset: 5px; width: 20px; height: 20px; object-fit: contain; } .dkp-i:has(img.sm.ok) { color: transparent; }
+.dkp-t { min-width: 0; flex: 1; } .dkp-t b, .dkp-t i { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .dkp-t b { font-size: 14px; font-weight: 550; } .dkp-t i { font-size: 12px; font-style: normal; color: var(--muted); margin-top: 1px; }
+.dkp-x { width: 28px; height: 28px; margin-right: 6px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); opacity: 0; } .dkp-x svg { width: 15px; height: 15px; }
+.dkp-r:hover .dkp-x, .dkp-x:focus-visible { opacity: 1; }
+@media (hover: hover) { .dkp-go:hover, .dkp-x:hover, .dkp-h button:hover { background: var(--surface2); color: var(--ink); } }
+#dkpNotes .nte-c { margin: 0 0 10px; cursor: pointer; }
+.dkp-none { margin: 2px 4px 6px; font-size: 13px; color: var(--faint); line-height: 1.45; }
+/* a mouse needs something to hold, but thin and quiet */
+html.dkp.dkp.dkp { --sbar: var(--edge); --sbarh: var(--muted); }
