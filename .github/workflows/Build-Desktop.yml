@@ -1,5 +1,6 @@
 name: Build Desktop
-# Windows, Linux and Mac. Runs only by hand or from a test branch. Nothing here touches the Releases page yet.
+# Windows and Linux. Runs only by hand or from a test branch. Nothing here touches the Releases page yet.
+# Mac is parked: it is only built from the test-mac branch, never with the others.
 # The files are kept with the run, as GitHub takes nothing over 100 MB on a branch.
 on:
   push:
@@ -22,7 +23,7 @@ jobs:
         id: pick
         run: |
           W='{"name":"Windows","os":"windows-latest","flag":"--win"}'; L='{"name":"Linux","os":"ubuntu-22.04","flag":"--linux"}'; M='{"name":"Mac","os":"macos-latest","flag":"--mac"}'
-          case "$GITHUB_REF_NAME" in test-windows) LIST="[$W]";; test-linux) LIST="[$L]";; test-mac) LIST="[$M]";; *) LIST="[$W,$L,$M]";; esac
+          case "$GITHUB_REF_NAME" in test-windows) LIST="[$W]";; test-linux) LIST="[$L]";; test-mac) LIST="[$M]";; *) LIST="[$W,$L]";; esac
           LATEST=$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           echo "list=$LIST" >> "$GITHUB_OUTPUT"
           echo "version=${LATEST:-0.0.0}-test.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"

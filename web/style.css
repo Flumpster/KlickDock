@@ -2573,17 +2573,22 @@ html[data-tz~="tButtons"] #side .side-h, html[data-tz~="tHead"] #side .side-h { 
 /* the outline of tags, links, files and previews in notes. See-through, so it suits every note colour. A little quieter than the library's tags */
 :root { --nln: var(--edge); } :root[data-theme="dark"] { --nln: color-mix(in srgb, var(--ink) 30%, transparent); }
 .nte-c, .nte-row { --nc: transparent; }
-[data-c="sand"] { --nc: #b9a04f; } [data-c="clay"] { --nc: #b9805a; } [data-c="rose"] { --nc: #b56a72; } [data-c="sage"] { --nc: #6f9b70; } [data-c="teal"] { --nc: #4f9a98; } [data-c="blue"] { --nc: #5f8cb4; } [data-c="stone"] { --nc: #9a9a9a; }
+/* the colours of notes. On a dark card they need to be fuller, and more of them, to be told apart. --ncm and --ncw are the theme's share in a card and in the window */
+:root { --nh-sand: #b9a04f; --nh-clay: #b9805a; --nh-rose: #b56a72; --nh-sage: #6f9b70; --nh-teal: #4f9a98; --nh-blue: #5f8cb4; --nh-stone: #9a9a9a; --ncm: 78%; --ncw: 86%; }
+:root[data-theme="dark"] { --nh-sand: #c4a02c; --nh-clay: #cc6a30; --nh-rose: #c8446a; --nh-sage: #4c9c4e; --nh-teal: #189a98; --nh-blue: #3c7ad0; --nh-stone: #8a8a8a; --ncm: 72%; --ncw: 76%; }
+[data-c="sand"] { --nc: var(--nh-sand); } [data-c="clay"] { --nc: var(--nh-clay); } [data-c="rose"] { --nc: var(--nh-rose); } [data-c="sage"] { --nc: var(--nh-sage); } [data-c="teal"] { --nc: var(--nh-teal); } [data-c="blue"] { --nc: var(--nh-blue); } [data-c="stone"] { --nc: var(--nh-stone); }
 .nte-wall { display: flex; gap: 12px; align-items: flex-start; }
 .nte-col { flex: 1 1 0; min-width: 0; }
 .nte-c { position: relative; margin: 0 0 12px; padding: 14px 15px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); font-size: 14.5px; line-height: 1.5; color: var(--kdet); overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none; }
-.nte-c[data-c]:not([data-c=""]) { background: color-mix(in srgb, var(--surface) 86%, var(--nc)); border-color: color-mix(in srgb, var(--line) 82%, var(--nc)); }
+.nte-c[data-c]:not([data-c=""]) { background: color-mix(in srgb, var(--surface) var(--ncm), var(--nc)); border-color: color-mix(in srgb, var(--line) var(--ncm), var(--nc)); }
+[data-theme="dark"] :is(.nte-c, .nte-win > .sheet)[data-c]:not([data-c=""]) { --faint: var(--muted); }   /* ticked off lines stay readable on a colour */
+[data-theme="dark"] .nte-c[data-c]:not([data-c=""]) { color: var(--kdsc); }
 [data-theme="light"] .nte-c { color: var(--muted); box-shadow: 0 1px 3px rgba(var(--shr),.18); }
-[data-theme="light"] .nte-c[data-c]:not([data-c=""]) { background: color-mix(in srgb, var(--surface) 78%, var(--nc)); }
 .nte-c h3 { margin: 0 0 5px; font-size: 16px; line-height: 1.3; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .nte-c:has(.nte-pin) h3 { padding-right: 24px; }
-.nte-pin { position: absolute; right: 11px; top: 12px; width: 18px; height: 18px; color: var(--accent); }
+.nte-pin { position: absolute; z-index: 1; right: 11px; top: 15px; width: 18px; height: 18px; color: var(--accent); }
 .nte-pin svg { width: 18px; height: 18px; display: block; }
+.nte-pin + .nte-b::before { content: ""; float: right; width: 24px; height: 22px; } .nte-pin + :is(.nq-cs, .nte-ls) { padding-right: 24px; }   /* no title: the words or rows leave room for the pin */
 .nte-pic { position: relative; margin: -14px -15px 12px; aspect-ratio: 16 / 10; background: var(--surface3); }
 .nte-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .nte-pic > span { position: absolute; right: 9px; bottom: 9px; padding: 1px 8px; border-radius: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; font-weight: 600; }
@@ -2638,8 +2643,8 @@ body.selecting #content .nte-pin { display: none; }
 /* the window a note is written in */
 #layer .modal.nte-win { padding: 0; }
 #layer .modal.nte-win > .sheet.sheet { height: 100%; max-height: none; border-radius: 0; border: 0; --nc: transparent; }
-#layer .modal.nte-win > .sheet.sheet[data-c]:not([data-c=""]) { background: linear-gradient(180deg, color-mix(in srgb, var(--surface2) 86%, var(--nc)), color-mix(in srgb, var(--surface) 86%, var(--nc)) 60%); }
-#layer .modal.nte-win > .sheet[data-c="sand"] { --nc: #b9a04f; } #layer .modal.nte-win > .sheet[data-c="clay"] { --nc: #b9805a; } #layer .modal.nte-win > .sheet[data-c="rose"] { --nc: #b56a72; } #layer .modal.nte-win > .sheet[data-c="sage"] { --nc: #6f9b70; } #layer .modal.nte-win > .sheet[data-c="teal"] { --nc: #4f9a98; } #layer .modal.nte-win > .sheet[data-c="blue"] { --nc: #5f8cb4; } #layer .modal.nte-win > .sheet[data-c="stone"] { --nc: #9a9a9a; }
+#layer .modal.nte-win > .sheet.sheet[data-c]:not([data-c=""]) { background: linear-gradient(180deg, color-mix(in srgb, var(--surface2) var(--ncw), var(--nc)), color-mix(in srgb, var(--surface) var(--ncw), var(--nc)) 60%); }
+#layer .modal.nte-win > .sheet[data-c="sand"] { --nc: var(--nh-sand); } #layer .modal.nte-win > .sheet[data-c="clay"] { --nc: var(--nh-clay); } #layer .modal.nte-win > .sheet[data-c="rose"] { --nc: var(--nh-rose); } #layer .modal.nte-win > .sheet[data-c="sage"] { --nc: var(--nh-sage); } #layer .modal.nte-win > .sheet[data-c="teal"] { --nc: var(--nh-teal); } #layer .modal.nte-win > .sheet[data-c="blue"] { --nc: var(--nh-blue); } #layer .modal.nte-win > .sheet[data-c="stone"] { --nc: var(--nh-stone); }
 #layer .modal.nte-win .sh-head { gap: 2px; padding: 10px 8px 6px 16px; }
 #layer .modal.nte-win .kw-words { margin: 0 auto 0 10px; min-width: 0; }
 #layer .modal.nte-win .kw-words h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
@@ -2668,6 +2673,7 @@ body.selecting #content .nte-pin { display: none; }
 .nte-pics img { width: 100%; height: 100%; object-fit: cover; display: block; } .nte-pics[data-n="1"] img { max-height: 38vh; }
 .nte-view { display: grid; place-items: center; } .nte-view img { max-width: 100%; max-height: 66vh; border-radius: 10px; display: block; }
 .nte-bar { flex: none; display: flex; align-items: center; gap: 2px; padding: 5px 8px calc(5px + var(--nb, 0px)); border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface2) 90%, var(--nc, transparent)); }
+[data-theme="dark"] .nte-bar { background: color-mix(in srgb, var(--surface2) 78%, var(--nc, transparent)); }
 .nte-tools { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; margin-right: 4px; padding-right: 18px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
 .nte-tools::-webkit-scrollbar { display: none; }
 .nte-bar button { flex: none; width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; color: var(--muted); font-size: 18px; }
@@ -2710,6 +2716,7 @@ body.selecting #content .nte-pin { display: none; }
 #layer .ntt :is(.nte-cs, .nb-cs) { --surface: var(--ntt-surface); }   /* the colours to pick from stay true */
 /* in Edit link, and the small windows */
 .nte-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; margin-bottom: 8px; padding: 8px 13px; border-radius: 12px; border: 1px solid var(--edge); text-align: left; background: color-mix(in srgb, var(--bg) 88%, var(--nc)); }
+[data-theme="dark"] .nte-row { background: color-mix(in srgb, var(--bg) var(--ncw), var(--nc)); }
 .nte-row > span { min-width: 0; flex: 1; } .nte-row svg { width: 20px; height: 20px; flex: none; color: var(--accent); }
 .nte-row b, .nte-row i { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .nte-row b { font-weight: 600; } .nte-row i { font-style: normal; font-size: 13px; color: var(--muted); }
 .nte-cs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding-bottom: 6px; }
