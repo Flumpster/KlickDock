@@ -2783,3 +2783,15 @@ body.selecting #content .nte-pin { display: none; }
 #layer .modal.nte-win .nq-find { flex: none; display: flex; align-items: center; gap: 2px; padding: 2px 8px 8px 16px; } .nq-find .field { flex: 1; min-width: 0; height: 42px; min-height: 42px; } .nq-find .icon-btn { flex: none; width: 40px; height: 40px; } .nq-find .icon-btn:disabled { opacity: .35; } .nq-n { flex: none; min-width: 58px; text-align: center; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (min-width: 720px) { #layer .modal.nte-win .nq-find { padding: 2px 14px 10px 26px; } }
 ::highlight(nq-hit) { background-color: color-mix(in srgb, var(--accent) 32%, transparent); } ::highlight(nq-now) { background-color: var(--accent); color: var(--accent-ink); }
+
+/* ---------- notes in Settings (nst-) ---------- */
+.nst-pick { margin-top: 10px; }
+.nst-pick .nte-cs { padding-bottom: 2px; }
+.nst-pick .nte-cs button { padding: 8px 2px; gap: 5px; font-size: 12.5px; }
+.nst-pick .hint { display: block; }
+.nst-rows { margin-top: 12px; }
+.nst-hours { margin-top: 4px; }
+.nst-hours > label > span { font-weight: 400; }
+.nst-say { display: block; }
+.kset-pane[data-pane="notes"] .ksd-h { margin-top: 18px; }
+.kset-pane[data-pane="notes"] .ksd-h:first-child { margin-top: 0; }

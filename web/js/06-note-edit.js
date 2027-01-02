@@ -181,15 +181,20 @@ let ntOn = null;   // the open one
 function ntCommit(){ if (ntOn) ntOn.save(); }
 document.addEventListener("visibilitychange", () => { if (document.hidden) { ntCommit(); flush(); } });
 window.addEventListener("pagehide", () => { ntCommit(); flush(); });
-// A new note starts on a background picked at random, but not one that the last few notes have
-let ntBgLast = "";
-function ntBgPick(){
-  const near = db.notes.slice().sort((a, b) => b.added - a.added).slice(0, 4).map(n => n.bg).concat(ntBgLast), L = Object.keys(NB).filter(b => !near.includes(b));
-  return ntBgLast = L[Math.floor(Math.random() * L.length)];
+// What a new note starts with, as chosen in Settings, Notes: a background (k is "bg") and a colour (k is "c"), each "none", "random" or "pick".
+// With several to choose from it is one that the last few notes don't have
+const NT_LOOKS = { bg: { set: "noteBg", list: "noteBgs", all: () => NB, first: "random" }, c: { set: "noteCol", list: "noteCols", all: () => NT_COLOURS, first: "none" } }, ntLast = {};
+const ntLookMode = k => { const v = db.settings[NT_LOOKS[k].set]; return ["none", "random", "pick"].includes(v) ? v : NT_LOOKS[k].first; };
+const ntLookPicks = k => { const all = NT_LOOKS[k].all(); return String(db.settings[NT_LOOKS[k].list] || "").split(",").filter(x => x && all[x]); };
+function ntLook(k){
+  const mode = ntLookMode(k), every = Object.keys(NT_LOOKS[k].all()).filter(Boolean), picks = mode === "pick" ? ntLookPicks(k) : [], from = picks.length ? picks : every;
+  if (mode === "none") return "";
+  const near = [ntLast[k]].concat(db.notes.slice().sort((a, b) => b.added - a.added).slice(0, 4).map(n => n[k])).slice(0, Math.min(5, from.length - 1)), L = from.filter(x => !near.includes(x));
+  return ntLast[k] = L[Math.floor(Math.random() * L.length)];
 }
 function ntNew(pre, typed){
   const tag = ntTagView(), l = pre && pre.at && byId(pre.at[0]);
-  const n = fixNote(Object.assign({ id: ntId(), tags: tag ? [tag] : [], priv: l ? isPrivLink(l) ? 2 : 0 : ntPrivView() ? 1 : 0, added: now(), mt: now(), bg: ntBgPick() }, pre || {}));
+  const n = fixNote(Object.assign({ id: ntId(), tags: tag ? [tag] : [], priv: l ? isPrivLink(l) ? 2 : 0 : ntPrivView() ? 1 : 0, added: now(), mt: now(), bg: ntLook("bg"), c: ntLook("c") }, pre || {}));
   ntOpen(n, typed);
 }
 const NT_IC = {
@@ -648,10 +653,13 @@ async function ntShrink(f){
 }
 
 // ---- when to be reminded ----
+// the hours that morning and evening stand for, from Settings
+const NT_HOURS = { am: [5, 11, 9, "noteMorn"], pm: [16, 21, 18, "noteEve"] };
+const ntHour = k => { const [lo, hi, usual, set] = NT_HOURS[k], v = db.settings[set]; return Number.isInteger(v) && v >= lo && v <= hi ? v : usual; };
 function ntRemind(n, done){
-  const p2 = v => String(v).padStart(2, "0"), day = (k, h) => { const d = new Date(); d.setDate(d.getDate() + k); d.setHours(h, 0, 0, 0); return d; }, hr = new Date().getHours(), mon = (8 - new Date().getDay()) % 7 || 7;
-  const quick = [hr < 17 ? ["This evening", day(0, 18)] : hr < 20 ? ["Tonight", day(0, 21)] : null, ["Tomorrow morning", day(1, 9)], ["Tomorrow evening", day(1, 18)], mon > 1 ? ["Next Monday", day(mon, 9)] : null].filter(Boolean);
-  const start = n.rem ? new Date(ntNext(n) > now() ? ntNext(n) : day(1, 9)) : day(1, 9);
+  const p2 = v => String(v).padStart(2, "0"), day = (k, h) => { const d = new Date(); d.setDate(d.getDate() + k); d.setHours(h, 0, 0, 0); return d; }, hr = new Date().getHours(), am = ntHour("am"), pm = ntHour("pm"), mon = (8 - new Date().getDay()) % 7 || 7;
+  const quick = [hr < pm - 1 ? ["This evening", day(0, pm)] : hr < 20 ? ["Tonight", day(0, 21)] : null, ["Tomorrow morning", day(1, am)], ["Tomorrow evening", day(1, pm)], mon > 1 ? ["Next Monday", day(mon, am)] : null].filter(Boolean);
+  const start = n.rem ? new Date(ntNext(n) > now() ? ntNext(n) : day(1, am)) : day(1, am);
   const m = modal({ title: "Remind me", icon: NT_BELL, body: '<div class="nte-q">' + quick.map(([t, d], i) => '<button type="button" class="btn sm" data-q="' + i + '"><span>' + t + '</span><i>' + ntClock(d) + '</i></button>').join("") + '</div>' +
     '<div class="nte-when"><div class="fld"><label for="nrD">Day</label><input class="field" id="nrD" type="date"></div><div class="fld"><label for="nrT">Time</label><input class="field" id="nrT" type="time"></div></div>' +
     '<div class="fld"><label for="nrR">Repeat</label><select class="field" id="nrR">' + Object.keys(NT_REPS).map(k => '<option value="' + k + '"' + (k === n.rep ? " selected" : "") + '>' + NT_REPS[k] + '</option>').join("") + '</select></div><p class="muted nte-say"></p>',

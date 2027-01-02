@@ -1993,6 +1993,12 @@ class MainActivity : Activity() {
 
         // the browser's own choices that Settings can change too
         @JavascriptInterface
+        fun webText(): Int = browser.webText
+
+        @JavascriptInterface
+        fun setWebText(n: Int) { runOnUiThread { browser.webText = n } }
+
+        @JavascriptInterface
         fun tabsSide(): Boolean = browser.tabsSide
 
         @JavascriptInterface

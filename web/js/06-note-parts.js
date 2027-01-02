@@ -197,7 +197,7 @@ function nwUrls(n){
   let L = []; if (/https?:\/\//i.test(n.x)) { const t = document.createElement("template"); t.innerHTML = ntHtml(n.x); L = [...new Set([...t.content.querySelectorAll("a[href]")].map(a => a.getAttribute("href")).filter(u => /^https?:\/\/[^\/]+\./i.test(u)))]; }
   nwSeen.set(n, { x: n.x, L }); return L;
 }
-const nwWant = n => n.priv ? [] : nwUrls(n).filter(u => !(n.nw || []).includes(u) && !ntLinks(n).some(l => normKey(l.url) === normKey(u))).slice(0, NW_SHOW);
+const nwWant = n => n.priv || db.settings.notePrev === false ? [] : nwUrls(n).filter(u => !(n.nw || []).includes(u) && !ntLinks(n).some(l => normKey(l.url) === normKey(u))).slice(0, NW_SHOW);
 function nwInfo(u){
   const l = findByUrl(u); if (l && !isPrivLink(l) && l.title) return { t: l.title, i: l.pic || l.img || "", s: l.ico || l.icon || "" };
   const e = nwLoad().get(u); return e && e.t ? e : null;

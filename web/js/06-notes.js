@@ -263,7 +263,8 @@ async function ntAct(a, btn){
   if (a === "menu") {
     const m = menuSheet("Notes", [
       { icon: IC.upload, label: "Import notes", fn: ntImportAsk },
-      { icon: IC.download, label: "Export as markdown", fn: () => ntExport(ntFind(true)) }
+      { icon: IC.download, label: "Export as markdown", fn: () => ntExport(ntFind(true)) },
+      { icon: IC.gear, label: "Notes settings", fn: () => settingsDialog("notes") }
     ], "", btn);
     return m;
   }

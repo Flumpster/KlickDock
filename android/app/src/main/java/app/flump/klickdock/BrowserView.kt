@@ -5340,6 +5340,15 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
     }
 
+    /** The text size on web pages in percent, from the menu and from Settings. */
+    var webText: Int
+        get() = prefs.getInt("textzoom", 100)
+        set(n) {
+            val v = n.coerceIn(50, 300)
+            prefs.edit().putInt("textzoom", v).apply()
+            (normalTabs + privateTabs).forEach { it.web.settings.textZoom = v }
+        }
+
     /** The sizes fly out beside the menu, which stays up. With no room beside it they sit over its left part. */
     private fun showTextSizes(from: View) {
         flyPw?.dismiss()
@@ -5361,8 +5370,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             row.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (n == now) row.addView(android.widget.TextView(context).also { t -> t.text = "\u2713"; t.textSize = 14f; t.setTextColor(accent) })
             row.setOnClickListener {
-                prefs.edit().putInt("textzoom", n).apply()
-                (normalTabs + privateTabs).forEach { it.web.settings.textZoom = n }
+                webText = n
                 // the menu's own figure follows
                 (from as? ViewGroup)?.let { g -> (g.getChildAt(g.childCount - 1) as? android.widget.TextView)?.text = "$n%" }
                 p.dismiss()

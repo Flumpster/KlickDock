@@ -1373,7 +1373,7 @@ async function vaultExportAsk(){
 }
 async function vaultDeleteAsk(){
   if (!vaultExists()) return toast("There are no passwords saved yet");
-  if (!(await confirmBox("Delete the vault?", "Every password in it is erased from this device and can’t be brought back unless you have an export.", "Delete everything", true))) return;
+  if (!(await confirmBox("Delete the vault?", "Every password and authenticator code in it is erased from this device and can’t be brought back unless you have an export.", "Delete everything", true))) return;
   const env = vaultEnvRead();
   const v = await vPwDialog("Type your KlickDock password", "To be sure it’s you.", ["KlickDock password"], "Delete", async v => {
     try { await vDec(await vMaster(v[0], unb64(env.salt), env.iter || V_ITER), env.wrap, true); return ""; } catch (e) { return "That isn’t the KlickDock password."; }
