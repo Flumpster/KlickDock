@@ -437,10 +437,19 @@ function ntOpen(n, typed){
     const L = md ? [] : picked(), k = L.length && L.every(d => d.dataset.k === L[0].dataset.k) ? L[0].dataset.k : "", bold = w => { try { return !md && document.activeElement === box && k !== "code" && document.queryCommandState(w); } catch (e) { return false; } };
     const on = { b: k !== "h" && bold("bold"), i: bold("italic"), s: bold("strikeThrough") };
     bar.querySelectorAll(".nte-tools [data-t]").forEach(b => { const t = b.dataset.t; b.classList.toggle("on", !!(t === k || on[t])); });
+    // a heading is bold as it is and code takes no styles, so those buttons are greyed there. The heading button says which size
+    bar.querySelector('[data-t="b"]').disabled = k === "h" || k === "code"; ["i", "s"].forEach(t => { bar.querySelector('[data-t="' + t + '"]').disabled = k === "code"; });
+    const H = bar.querySelector('[data-t="h"]'), size = k === "h" ? L.every(d => (+d.dataset.l || 1) === 1) ? "H1" : "H2" : "H"; if (H.textContent !== size) H.textContent = size;
     const list = ["ck", "ul", "ol"].includes(k); ["less", "more"].forEach(t => { bar.querySelector('[data-t="' + t + '"]').disabled = md || !list; });
   }
   const selCh = () => { if (!m.closed && document.activeElement === box) lit(); };
   document.addEventListener("selectionchange", selCh);
+  // Enter after bold words starts the next line bold. On an empty line that became a heading it would wait underneath and come back with the text
+  function plain(L, c){
+    if (L.length !== 1 || !empty(L[0])) return;
+    if (L[0].querySelector("b, strong")) { L[0].querySelectorAll("b, strong").forEach(x => x.replaceWith(...x.childNodes)); if (!L[0].firstChild) L[0].innerHTML = "<br>"; setCaret(c); }
+    if (L[0].dataset.k === "p" && document.queryCommandState("bold")) { busy = true; try { document.execCommand("bold"); } finally { busy = false; } }
+  }
   function tool(t){
     if (t === "undo" || t === "redo") return goStep(t === "undo" ? -1 : 1);
     if (t === "add") return addMenu();
@@ -458,6 +467,7 @@ function ntOpen(n, typed){
       if (t === "h") { const l = all ? +L[0].dataset.l || 1 : 0; L.forEach(d => l >= 2 ? kind(d, "p") : kind(d, "h", l + 1)); }
       else L.forEach(d => { if (t === "code" && !all) { const x = d.textContent; d.textContent = x; if (!x) d.innerHTML = "<br>"; } kind(d, all ? "p" : t); });
       setCaret(c);
+      if (t === "h") plain(L, c);
     }
     tidy(); step(); soon(); lit();
   }

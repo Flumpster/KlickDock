@@ -2677,7 +2677,7 @@ body.selecting #content .nte-pin { display: none; }
 .nte-bar button { flex: none; width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; color: var(--muted); font-size: 18px; }
 .nte-bar button b { font-weight: 800; }
 .nte-bar button svg { width: 22px; height: 22px; }
-.nte-bar button:disabled { opacity: .35; }
+.nte-bar button:disabled { opacity: .35; pointer-events: none; }
 .nte-bar button.on { background: var(--accent-soft); color: var(--accent); }
 .nte-bar .nte-tools [data-t="h"] { font-weight: 700; }
 .nte-bar .nte-mdb { font-size: 13.5px; font-weight: 800; letter-spacing: .02em; }
@@ -2738,8 +2738,8 @@ body.selecting #content .nte-pin { display: none; }
 /* a note without a colour stays plain, its background is only drawn in grey */
 [data-c=""] > .nb, .nb-cs[data-c=""] .nb { --nc: var(--nbn); }
 #layer .modal.nte-win > .sheet.sheet[data-b] { isolation: isolate; }
-.nte-win .nb { bottom: calc(53px + var(--nb, 0px)); height: min(56%, 380px); }
-@media (min-width: 720px) { .nte-win .nb { bottom: 55px; } .nte-win.nte-full .nb { bottom: calc(55px + var(--nb, 0px)); } }
+.nte-win .nb { bottom: calc(53px + var(--nb, 0px)); height: min(56%, 380px); -webkit-mask-image: var(--nbi), linear-gradient(transparent, #000 16px); mask-image: var(--nbi), linear-gradient(transparent, #000 16px); -webkit-mask-composite: source-in; mask-composite: intersect; }
+@media (min-width: 720px) { .nte-win .nb { bottom: 55px; height: min(max(56%, min(70%, 264px)), 380px); } .nte-win.nte-full .nb { bottom: calc(55px + var(--nb, 0px)); } }
 .nq-h { margin: 2px 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); } .nte-cs + .nq-h { margin-top: 12px; }
 .nb-cs button { padding: 10px 0; } .nte-cs button span { white-space: nowrap; }
 .nb-cs button i { position: relative; overflow: hidden; isolation: isolate; width: min(52px, 100% - 6px); height: auto; aspect-ratio: 1; }

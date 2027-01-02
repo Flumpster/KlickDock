@@ -230,29 +230,42 @@ function nqCard(n){
 const NB = { hills: "Hills", pines: "Pines", waves: "Waves", night: "Night", dunes: "Dunes", blossom: "Blossom", autumn: "Autumn", snow: "Snow", peaks: "Peaks" };
 function nbStyle(){
   if (document.getElementById("nbCss")) return;
-  const W = 400, H = 300, P = (d, o) => '<path d="' + d + '" opacity="' + o + '"/>', rnd = s => () => (s = s * 16807 % 2147483647) / 2147483647;
+  // W is the width it is drawn at, 300 the height. Cards and the picker use 400 and crop it. A wide window gets a wider drawing with more in it,
+  // as a stretched one would be too tall and lose its top. There the sun and the moon come apart from the rest (far), so they are always whole.
+  const draw = (W, far) => { const H = 300, q = W / 400, P = (d, o) => '<path d="' + d + '" opacity="' + o + '"/>', rnd = s => () => (s = s * 16807 % 2147483647) / 2147483647;
   const hill = (y, a, f, ph, o) => { let d = "M0 " + H; for (let x = 0; x <= W; x += 10) d += "L" + x + " " + (y + a * Math.sin(x * f + ph) + a * .4 * Math.sin(x * f * 2.3 + ph * 2)).toFixed(1); return P(d + "L" + W + " " + H + "Z", o); };
   const pine = (x, y, h, o) => { let d = ""; const r = v => v.toFixed(1); for (let i = 0; i < 4; i++) { const t = y - h + h * .2 * i, w = h * (.13 + .075 * i); d += "M" + r(x) + " " + r(t) + "L" + r(x + w) + " " + r(t + h * .34) + "L" + r(x - w) + " " + r(t + h * .34) + "Z"; } return P(d + "M" + r(x - h * .03) + " " + r(y - h * .1) + "h" + r(h * .06) + "v" + r(h * .14) + "h" + r(-h * .06) + "Z", o); };
   const dots = (n, R, top, a, b, o1, o2) => { let s = ""; for (let i = 0; i < n; i++) s += '<circle cx="' + (R() * W).toFixed(0) + '" cy="' + (R() * top).toFixed(0) + '" r="' + (a + R() * b).toFixed(1) + '" opacity="' + (o1 + R() * o2).toFixed(2) + '"/>'; return s; };
-  const at = (x, y, a, k, o, in_) => '<g transform="translate(' + x + " " + y + ") rotate(" + a.toFixed(0) + ") scale(" + k.toFixed(2) + ')" opacity="' + o + '">' + in_ + "</g>", D = {};
+  const at = (x, y, a, k, o, in_) => '<g transform="translate(' + x + " " + y + ") rotate(" + a.toFixed(0) + ") scale(" + k.toFixed(2) + ')" opacity="' + o + '">' + in_ + "</g>", D = {}, sky = {};
   D.hills = hill(190, 18, .016, 1, .16) + hill(225, 16, .021, 3, .24) + hill(262, 11, .017, 5, .34);
-  { const R = rnd(7); let s = hill(252, 7, .015, 2, .2); for (let i = 0; i < 13; i++) s += pine(i * 33 + R() * 14, 262 + R() * 6, 62 + R() * 50, .2); for (let i = 0; i < 10; i++) s += pine(i * 44 + R() * 20, 300, 70 + R() * 55, .34); D.pines = s; }
+  { const R = rnd(7); let s = hill(252, 7, .015, 2, .2); for (let i = 0; i < 13 * q; i++) s += pine(i * 33 + R() * 14, 262 + R() * 6, 62 + R() * 50, .2); for (let i = 0; i < 10 * q; i++) s += pine(i * 44 + R() * 20, 300, 70 + R() * 55, .34); D.pines = s; }
   D.waves = hill(206, 7, .05, 0, .13) + hill(228, 7, .043, 2, .18) + hill(250, 6, .05, 4, .24) + hill(270, 5, .04, 1, .32);
-  D.night = dots(46, rnd(3), 225, .8, 1.5, .3, .4) + P("M292 60a30 30 0 1 0 26 45a25 25 0 0 1-26-45Z", .4) + hill(262, 10, .014, 2, .2) + hill(282, 7, .02, 0, .32);
-  D.dunes = '<circle cx="292" cy="118" r="34" opacity=".3"/>' + P("M0 232Q90 176 190 214T400 190V300H0Z", .17) + P("M0 262Q120 196 232 250T400 236V300H0Z", .27) + P("M0 288Q150 236 270 276T400 262V300H0Z", .38);
+  const moon = P("M292 60a30 30 0 1 0 26 45a25 25 0 0 1-26-45Z", .4), sun = '<circle cx="292" cy="118" r="34" opacity=".3"/>', x = v => Math.round(v * q);
+  if (far) { sky.night = moon; sky.dunes = sun; }
+  D.night = dots(Math.round(46 * q), rnd(3), 225, .8, 1.5, .3, .4) + (far ? "" : moon) + hill(262, 10, .014, 2, .2) + hill(282, 7, .02, 0, .32);
+  const dune = (a, b, c, d, e, f, o) => P("M0 " + a + "Q" + x(b) + " " + c + " " + x(d) + " " + e + "T" + W + " " + f + "V300H0Z", o);
+  D.dunes = (far ? "" : sun) + dune(232, 90, 176, 190, 214, 190, .17) + dune(262, 120, 196, 232, 250, 236, .27) + dune(288, 150, 236, 270, 276, 262, .38);
   { const R = rnd(5), leaf = [0, 72, 144, 216, 288].map(t => '<path transform="rotate(' + t + ')" d="M0 -2C7 -6 8 -15 2.5 -18L0 -15.5L-2.5 -18C-8 -15 -7 -6 0 -2Z"/>').join("");
     let s = '<g fill="none" stroke="#000" stroke-linecap="round" opacity=".3"><path d="M410 205C350 212 300 232 232 226" stroke-width="5"/><path d="M350 214C330 190 306 180 286 176M308 224C290 246 268 256 250 260" stroke-width="3"/></g>';
     [[232, 226, 1], [254, 214, .8], [286, 176, 1.05], [306, 186, .75], [330, 196, .9], [250, 260, .95], [276, 246, .75], [352, 222, 1], [380, 196, .85], [318, 236, .7], [372, 232, .65]].forEach(([x, y, k]) => { s += at(x, y, R() * 70, k, .42, leaf); });
-    [[150, 250, .4], [190, 196, .35], [96, 278, .45], [212, 284, .35], [40, 262, .35], [126, 212, .3]].forEach(([x, y, k]) => { s += at(x, y, R() * 70, k, .3, leaf); }); D.blossom = s; }
+    s = W > 400 ? '<g transform="translate(' + (W - 400) + ' 0)">' + s + "</g>" : s;   // the branch grows in from the right
+    for (let g = W - 400; g > -110; g -= 220) [[150, 250, .4], [190, 196, .35], [96, 278, .45], [212, 284, .35], [40, 262, .35], [126, 212, .3]].forEach(([x, y, k]) => { if (x + g > 8) s += at(x + g, y, R() * 70, k, .3, leaf); }); D.blossom = s; }
   { const R = rnd(23), leaf = '<path d="M0 24V8C-5 11 -11 11 -13 8L-10 6L-20 -1L-16 -3L-18 -11L-10 -8L-8 -11L-4 -5L-6 -19L-2 -16L0 -23L2 -16L6 -19L4 -5L8 -11L10 -8L18 -11L16 -3L20 -1L10 6L13 8C11 11 5 11 1.5 8V24Z"/>'; let s = "";
-    [[340, 120, .8, .24], [250, 170, .6, .22], [120, 190, .7, .22], [40, 140, .5, .18], [366, 196, 1, .28], [200, 222, .9, .26], [300, 236, .7, .28], [70, 240, 1, .3]].forEach(([x, y, k, o]) => { s += at(x, y, R() * 360, k, o, leaf); });
-    for (let i = 0; i < 15; i++) s += at((i * 29 + R() * 10).toFixed(0), (284 + R() * 12).toFixed(0), R() * 360, .9 + R() * .6, .32, leaf); D.autumn = s; }
-  { let s = dots(60, rnd(17), 250, 1, 2.4, .2, .35) + hill(246, 9, .014, 1, .2); [[58, 262, 58], [88, 266, 40], [322, 258, 70], [356, 264, 48]].forEach(([x, y, h]) => { s += pine(x, y, h, .3); }); D.snow = s + hill(270, 7, .018, 4, .4); }
+    for (let g = 0; g < W; g += 400) [[340, 120, .8, .24], [250, 170, .6, .22], [120, 190, .7, .22], [40, 140, .5, .18], [366, 196, 1, .28], [200, 222, .9, .26], [300, 236, .7, .28], [70, 240, 1, .3]].forEach(([x, y, k, o]) => { if (x + g < W) s += at(x + g, y, R() * 360, k, o, leaf); });
+    for (let i = 0; i < 15 * q; i++) s += at((i * 29 + R() * 10).toFixed(0), (284 + R() * 12).toFixed(0), R() * 360, .9 + R() * .6, .32, leaf); D.autumn = s; }
+  { let s = dots(Math.round(60 * q), rnd(17), 250, 1, 2.4, .2, .35) + hill(246, 9, .014, 1, .2); [[58, 262, 58], [88, 266, 40], [322, 258, 70], [356, 264, 48]].forEach(([x, y, h]) => { s += pine(x < 200 ? x : x + W - 400, y, h, .3); }); D.snow = s + hill(270, 7, .018, 4, .4); }
   { const side = (x, y, w, o) => P("M" + (x - w) + " 300L" + (x - w * .42) + " " + (y + (300 - y) * .46) + "L" + (x - w * .3) + " " + (y + (300 - y) * .38) + "L" + x + " " + y + "L" + (x + w * .26) + " " + (y + (300 - y) * .3) + "L" + (x + w * .36) + " " + (y + (300 - y) * .42) + "L" + (x + w) + " 300Z", o);
     const cap = (x, y, w, o) => { const k = 300 - y, b = y + k * .27; return P("M" + x + " " + y + "L" + (x + w * .234) + " " + b + "L" + (x + w * .1) + " " + (b - k * .07) + "L" + (x + w * .03) + " " + (b + k * .05) + "L" + (x - w * .07) + " " + (b - k * .06) + "L" + (x - w * .213) + " " + b + "Z", o); };
-    D.peaks = side(66, 168, 130, .15) + side(372, 156, 140, .15) + side(214, 122, 150, .2) + cap(214, 122, 150, .34) + side(128, 196, 110, .22) + cap(128, 196, 110, .28) + side(312, 186, 120, .24) + cap(312, 186, 120, .3) + hill(278, 7, .016, 1, .34); }
+    // wider than one range, more of them stand side by side, every other one turned round and a little lower
+    const n = Math.max(1, Math.round(W / 430)), f = W / n / 400, all = (fn, x, y, w, o) => { let z = ""; for (let i = 0; i < n; i++) z += fn((i + (i % 2 ? 1 - x / 400 : x / 400)) * W / n, y + (i % 2 ? 12 : 0), w * f, o); return z; };
+    D.peaks = all(side, 66, 168, 130, .15) + all(side, 372, 156, 140, .15) + all(side, 214, 122, 150, .2) + all(cap, 214, 122, 150, .34) + all(side, 128, 196, 110, .22) + all(cap, 128, 196, 110, .28) + all(side, 312, 186, 120, .24) + all(cap, 312, 186, 120, .3) + hill(278, 7, .016, 1, .34); }
+  return { D, sky }; };
   const css = document.createElement("style"); css.id = "nbCss";
-  css.textContent = Object.keys(D).map(k => { const u = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice">' + D[k] + "</svg>") + '")'; return '.nb-' + k + " { --nbi: " + u + "; }"; }).join("\n");
+  const url = x => 'url("data:image/svg+xml,' + encodeURIComponent(x) + '")', svg = (a, x) => '<svg xmlns="http://www.w3.org/2000/svg"' + a + ">" + x + "</svg>", box = (w, h, fit) => ' viewBox="' + w + " " + h + '" preserveAspectRatio="' + fit + '"';
+  const base = draw(400).D, rules = sel => w => { const { D, sky } = draw(w, true); return Object.keys(D).map(k => sel + " > .sheet > .nb-" + k + " { --nbi: " + url(svg("", svg(' width="100%" height="100%"' + box("0 0", w + " 300", "xMidYMax slice"), D[k]) +
+    (sky[k] ? svg(' width="100%" height="62%"' + box((k === "night" ? 60 : 90) + " " + (k === "night" ? 44 : 68), "310 130", "xMaxYMin meet"), sky[k]) : ""))) + "; }").join("\n"); };
+  css.textContent = Object.keys(base).map(k => ".nb-" + k + " { --nbi: " + url(svg(box("0 0", "400 300", "xMidYMax slice"), base[k])) + "; }").join("\n") + rules(".nte-win")(400) +
+    "@media (min-width: 720px) {" + rules(".nte-win")(560) + "}@media (min-width: 900px) {" + rules(".nte-win.nte-full")(860) + "}@media (min-width: 1500px) {" + rules(".nte-win.nte-full")(1300) + "}";
   document.head.appendChild(css);
 }
 const nbHtml = b => { if (!NB[b]) return ""; nbStyle(); return '<div class="nb nb-' + b + '" aria-hidden="true"></div>'; };
