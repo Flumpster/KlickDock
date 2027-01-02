@@ -51,16 +51,25 @@ object AdProxy {
     }
     fun page(host: String) { val h = host.lowercase(); pages[h] = System.currentTimeMillis() + PAGE_HOLD; marks.remove(h) }
 
-    /** Returns false when the host is being opened as a page, so the caller blocks the request another way. */
-    fun mark(host: String): Boolean { val h = host.lowercase(); if (isPage(h)) return false; marks[h] = System.currentTimeMillis() + HOLD; drop(h); return true }
+    /** Hosts some page was just allowed to use. Dropping those would break that page, as the proxy can't tell one page from another. */
+    private val passes = ConcurrentHashMap<String, Long>()
+    private fun isPass(h: String) = (passes[h] ?: 0L) > System.currentTimeMillis()
+    fun pass(host: String) {
+        val h = host.lowercase(); val now = System.currentTimeMillis()
+        if (passes.size > 1000) passes.entries.removeAll { it.value < now }
+        passes[h] = now + 60000L; marks.remove(h)
+    }
+
+    /** Returns false when the host is being opened as a page or a page may use it, so the caller blocks the request another way. */
+    fun mark(host: String): Boolean { val h = host.lowercase(); if (isPage(h) || isPass(h)) return false; marks[h] = System.currentTimeMillis() + HOLD; drop(h); return true }
     /** For a host the person blocked on purpose. */
-    fun markHard(host: String) { val h = host.lowercase(); marks[h] = System.currentTimeMillis() + HOLD; pages.remove(h); drop(h) }
+    fun markHard(host: String) { val h = host.lowercase(); marks[h] = System.currentTimeMillis() + HOLD; pages.remove(h); passes.remove(h); drop(h) }
     fun unmark(host: String) { marks.remove(host.lowercase()) }
-    fun clearMarks() { marks.clear() }
+    fun clearMarks() { marks.clear(); passes.clear() }
 
     private fun refused(host: String): Boolean {
         val h = host.lowercase()
-        if (isPage(h)) return false
+        if (isPage(h) || isPass(h)) return false
         val t = marks[h] ?: return false
         if (t < System.currentTimeMillis()) { marks.remove(h); return false }
         return true
@@ -80,8 +89,8 @@ object AdProxy {
                         pool.execute { handle(c) }
                     }
                 } catch (e: Throwable) {
-                    // the proxy is gone, so WebView must not keep pointing at it
-                    stopInternal()
+                    // the proxy is gone, so WebView must not keep pointing at it. One that has been replaced by now has no say any more
+                    lost(ss)
                 }
             }
             t.isDaemon = true
@@ -96,6 +105,9 @@ object AdProxy {
     @Synchronized
     fun stop() { stopInternal() }
 
+    @Synchronized
+    private fun lost(ss: ServerSocket) { if (server === ss) stopInternal() }
+
     private fun stopInternal() {
         installed = false
         try { if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) ProxyController.getInstance().clearProxyOverride(Executor { r -> r.run() }, Runnable { }) } catch (e: Throwable) { }
@@ -105,9 +117,22 @@ object AdProxy {
         live.clear()
     }
 
+    /** Why the proxy couldn't reach a site. The page only sees the connection to the proxy close, which looks as if the site hung up. */
+    private val fails = ConcurrentHashMap<String, Pair<Long, String>>()
+    fun failure(host: String): String? = fails[host.lowercase()]?.takeIf { System.currentTimeMillis() - it.first < 30000 }?.second
+    private fun failed(host: String, e: Throwable?) {
+        fails[host.lowercase()] = Pair(System.currentTimeMillis(), when (e) {
+            is java.net.UnknownHostException -> "net::ERR_NAME_NOT_RESOLVED"
+            is java.net.SocketTimeoutException -> "net::ERR_CONNECTION_TIMED_OUT"
+            is java.net.NoRouteToHostException -> "net::ERR_ADDRESS_UNREACHABLE"
+            is java.net.ConnectException -> if (e.message?.contains("ETIMEDOUT") == true) "net::ERR_CONNECTION_TIMED_OUT" else if (e.message?.contains("UNREACH") == true) "net::ERR_ADDRESS_UNREACHABLE" else "net::ERR_CONNECTION_REFUSED"
+            else -> return
+        })
+    }
+
     /** Tries every address a site has, IPv4 first, a few seconds each. A VPN often has no IPv6 route or drops one address of a busy site, and a single try would fail the whole page. */
     private fun openUpstream(host: String, port: Int): Socket {
-        val all = try { InetAddress.getAllByName(host).toList() } catch (e: Throwable) { note(host, "could not look the site up (" + e.javaClass.simpleName + ")"); throw e }
+        val all = try { InetAddress.getAllByName(host).toList() } catch (e: Throwable) { note(host, "could not look the site up (" + e.javaClass.simpleName + ")"); failed(host, e); throw e }
         val list = all.sortedBy { if (it is java.net.Inet4Address) 0 else 1 }
         var last: Throwable? = null
         for ((i, a) in list.withIndex()) {
@@ -115,10 +140,12 @@ object AdProxy {
             try {
                 s.tcpNoDelay = true
                 s.connect(InetSocketAddress(a, port), if (i == list.lastIndex) 12000 else 4000)
+                fails.remove(host.lowercase())
                 return s
             } catch (e: Throwable) { last = e; try { s.close() } catch (x: Throwable) { } }
         }
         note(host, "could not connect (" + (last?.javaClass?.simpleName ?: "unknown") + ")")
+        failed(host, last)
         throw last ?: java.io.IOException("no address")
     }
 
@@ -137,6 +164,7 @@ object AdProxy {
 
     private fun handle(c: Socket) {
         var up: Socket? = null
+        var at = ""
         try {
             c.soTimeout = 0
             c.tcpNoDelay = true
@@ -158,10 +186,15 @@ object AdProxy {
                 host = if (i > 0) target.substring(0, i) else target
                 port = if (i > 0) (target.substring(i + 1).toIntOrNull() ?: 443) else 443
             } else {
-                val u = java.net.URI(target)
-                host = u.host ?: run { c.close(); return }
-                port = if (u.port > 0) u.port else 80
-                path = (u.rawPath ?: "").ifEmpty { "/" } + (if (u.rawQuery != null) "?" + u.rawQuery else "")
+                // taken apart by hand, as Java's own URI turns down addresses every browser sends, such as one with a | in it
+                val from = target.indexOf("://") + 3
+                if (from < 3) { c.close(); return }
+                val end = target.indexOfAny(charArrayOf('/', '?'), from).let { if (it < 0) target.length else it }
+                val name = target.substring(from, end).substringAfterLast('@')
+                val colon = name.lastIndexOf(':').let { if (it > name.lastIndexOf(']')) it else -1 }
+                host = (if (colon >= 0) name.substring(0, colon) else name).ifEmpty { c.close(); return }
+                port = if (colon >= 0) name.substring(colon + 1).toIntOrNull() ?: 80 else 80
+                path = target.substring(end).let { if (it.startsWith("/")) it else "/$it" }
             }
             if (refused(host)) {
                 note(host, "refused the connection (blocked host)")
@@ -170,7 +203,8 @@ object AdProxy {
                 c.close()
                 return
             }
-            live.getOrPut(host.lowercase()) { ConcurrentHashMap.newKeySet() }.add(c)
+            at = host.lowercase()
+            live.getOrPut(at) { ConcurrentHashMap.newKeySet() }.add(c)
             val s = openUpstream(host, port)
             up = s
             val uin = s.getInputStream()
@@ -198,6 +232,7 @@ object AdProxy {
             }
             try { pipe(uin, cout) } catch (e: Throwable) { } finally { try { s.close() } catch (e: Throwable) { }; try { c.close() } catch (e: Throwable) { }; live[host.lowercase()]?.remove(c) }
         } catch (e: Throwable) {
+            live[at]?.remove(c)
             try { up?.close() } catch (x: Throwable) { }
             try { c.close() } catch (x: Throwable) { }
         }

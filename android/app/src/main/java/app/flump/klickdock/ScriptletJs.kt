@@ -76,10 +76,12 @@ S.acs=function(a){
  var oe=window.onerror;window.onerror=function(m){if(typeof m==="string"&&m.indexOf(id)>=0)return true;if(typeof oe==="function")return oe.apply(this,arguments)};
 };
 function timer(name){return function(a){
- var needle=rx(a[0]),dl=a[1]===undefined||a[1]===""?null:+a[1],orig=window[name];
+ // the delay is one number, not that number with a ! in front, or "from-to" with either end left out
+ var needle=rx(a[0]),orig=window[name],dm=/^(!?)(\d*)(-?)(\d*)$/.exec(String(a[1]===undefined?"":a[1]).trim());
+ function late(d){if(!dm||(!dm[2]&&!dm[4]))return true;d=+d||0;var ok=dm[3]?d>=+(dm[2]||0)&&(!dm[4]||d<=+dm[4]):d===+dm[2];return dm[1]?!ok:ok}
  window[name]=function(fn,d){
   try{var s=typeof fn==="function"?Function.prototype.toString.call(fn):String(fn);
-   if((!needle||needle.t(s))&&(dl===null||isNaN(dl)||+d===dl))return 0}catch(e){}
+   if((!needle||needle.t(s))&&late(d))return 0}catch(e){}
   return orig.apply(this,arguments);
  };
 }}

@@ -272,6 +272,9 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
     private fun ground(c: Card, on: Boolean) { c.background = if (on) round(look.card, BEND + ROOM) else null }
 
     /** Two cards across on an upright phone, more when it is turned. Cards that change places glide there. */
+    /** Nothing left of having been held: no ground, and level with the others. */
+    private fun flat(c: Card) { c.translationZ = 0f; ground(c, false) }
+
     private inner class Grid(ctx: Context) : ViewGroup(ctx) {
         private val pad = dp(16 - ROOM)
         private val gap = dp(12 - 2 * ROOM)
@@ -305,7 +308,8 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
                 if (x == c.left.toFloat() && y == c.top.toFloat()) continue
                 c.animate().cancel()
                 c.translationX = x - c.left; c.translationY = y - c.top
-                c.animate().translationX(0f).translationY(0f).setDuration(200).setInterpolator(DecelerateInterpolator(1.5f)).start()
+                // it may have been settling after a drag or a swipe, so this finishes that as well
+                c.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(200).setInterpolator(DecelerateInterpolator(1.5f)).withEndAction { if (c !== lifted) flat(c) }.start()
             }
             lifted?.let { follow(it) }
             post { askPictures() }
@@ -366,7 +370,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         private var swiping = false
         private var off = false   // not a tap any more, and nothing else either
         private var speed: VelocityTracker? = null
-        private val lift = Runnable { if (!busy && lifted == null && cards.size > 1 && c.isAttachedToWindow) pickUp(c) }
+        private val lift = Runnable { if (!busy && lifted == null && cards.size > 1 && c in cards && c.isAttachedToWindow) pickUp(c) }
 
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) { speed?.recycle(); speed = VelocityTracker.obtain() }
@@ -386,7 +390,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
                     else if (swiping) slide(dx)
                     else if (!off && (abs(dx) > slop || abs(dy) > slop)) {
                         c.removeCallbacks(lift); c.isPressed = false
-                        if (abs(dx) > abs(dy) * 1.5f) { swiping = true; c.held = true; c.gap = 0f; c.animate().cancel(); c.translationY = 0f; x0 = e.rawX; c.parent.requestDisallowInterceptTouchEvent(true) } else off = true
+                        if (abs(dx) > abs(dy) * 1.5f) { swiping = true; c.held = true; c.animate().cancel(); c.gap = c.translationX; c.translationY = 0f; c.scaleX = 1f; c.scaleY = 1f; flat(c); x0 = e.rawX; c.parent.requestDisallowInterceptTouchEvent(true) } else off = true
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -469,7 +473,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
     private fun putDown(c: Card) {
         lifted = null
         val to = cards.indexOf(c)
-        c.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(170).setInterpolator(DecelerateInterpolator(1.5f)).withEndAction { c.translationZ = 0f; ground(c, false) }.start()
+        c.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(170).setInterpolator(DecelerateInterpolator(1.5f)).withEndAction { if (c !== lifted) flat(c) }.start()
         val late = waiting
         waiting = null
         // a tab came or went meanwhile, so the places don't match any more and the order stays as it was

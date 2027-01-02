@@ -90,6 +90,8 @@ class AdEngine {
     private var genericCount = 0
     private val specific = HashMap<String, ArrayList<String>>()
     private val specificOff = HashMap<String, HashSet<String>>()
+    private val specificNot = HashMap<String, HashSet<String>>()   // the "~" part of a rule's own sites, which says nothing about other rules
+    private val genericDrop = HashSet<String>()   // exceptions written for every site
     // scriptlets: "example.com##+js(name, arg, arg)" and the exceptions "example.com#@#+js(name, arg)". "" is every site.
     private val scr = HashMap<String, ArrayList<String>>()
     private val scrOff = HashMap<String, HashSet<String>>()
@@ -220,21 +222,27 @@ class AdEngine {
         val all = domains.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val hosts = all.filter { !it.startsWith("~") }
         if (domains.isEmpty()) {
-            if (!exception && genericCount < 30000) { genericCss.append(rule); genericCount++ }
+            if (exception) genericDrop.add(rule) else if (genericCount < 30000) { genericCss.append(rule); genericCount++ }
             return
         }
-        if (hosts.isEmpty()) return   // "everywhere but here" rules are left out
+        if (hosts.isEmpty()) {   // everywhere but on these sites
+            if (exception || genericCount >= 30000) return
+            genericCss.append(rule); genericCount++
+            for (h in all) specificOff.getOrPut(h.substring(1)) { HashSet() }.add(rule)
+            return
+        }
         for (h in hosts) {
             if (exception) specificOff.getOrPut(h) { HashSet() }.add(rule)
             else specific.getOrPut(h) { ArrayList() }.add(rule)
         }
-        if (!exception) for (h in all) if (h.startsWith("~")) specificOff.getOrPut(h.substring(1)) { HashSet() }.add(rule)
+        if (!exception) for (h in all) if (h.startsWith("~")) specificNot.getOrPut(h.substring(1)) { HashSet() }.add(rule)
     }
 
     private fun addProc(domains: String, sel: String, exception: Boolean) {
         if (domains.isEmpty()) return
         for (h in domains.split(',').map { it.trim().lowercase() }) {
-            if (h.isEmpty() || h.startsWith("~") || !domainOk(h)) continue
+            if (h.startsWith("~")) { if (!exception) procOff.getOrPut(h.substring(1)) { HashSet() }.add(sel); continue }
+            if (h.isEmpty() || !domainOk(h)) continue
             if (exception) procOff.getOrPut(h) { HashSet() }.add(sel) else procSpecific.getOrPut(h) { ArrayList() }.add(sel)
         }
     }
@@ -243,8 +251,9 @@ class AdEngine {
         val name = body.substringBefore(',').trim().removeSuffix(".js")
         if (!exception && !trusted && (name.startsWith("trusted-") || name == "rpnt" || name == "replace-node-text")) return
         val hosts = if (domains.isEmpty()) listOf("") else domains.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        if (hosts.any { it.startsWith("~") }) return
+        if (hosts.all { it.startsWith("~") }) return
         for (h in hosts) {
+            if (h.startsWith("~")) { if (!exception && body.isNotEmpty()) scrOff.getOrPut(h.substring(1)) { HashSet() }.add(body); continue }
             if (!domainOk(h)) continue
             if (exception) scrOff.getOrPut(h) { HashSet() }.add(body.ifEmpty { "*" })
             else if (body.isNotEmpty()) scr.getOrPut(h) { ArrayList() }.add(body)
@@ -443,7 +452,7 @@ class AdEngine {
         run {
             var h = host
             while (true) {
-                if (plainHost.contains(h)) hit = true
+                if (type and T_ALL != 0 && plainHost.contains(h)) hit = true   // a plain rule is about files, a pop-up needs one that says so
                 val l = blockHost[h]
                 if (l != null) for (r in l) if (matches(r, u, host, pageHost, third, type)) { hit = true; if (r.flags and F_IMPORTANT != 0) important = true }
                 val dot = h.indexOf('.')
@@ -673,16 +682,29 @@ class AdEngine {
         if (keys.any { it in hideOff }) return ""
         var g = genericBuilt
         if (g == null) {
-            g = genericCss.toString()
+            g = if (genericDrop.isEmpty()) genericCss.toString() else genericCss.lineSequence().filter { it.isNotEmpty() && "$it\n" !in genericDrop }.joinToString("") { "$it\n" }
             genericBuilt = g
         }
-        if (keys.none { it in genericOff }) sb.append(g)
         val off = HashSet<String>()
         for (k in keys) specificOff[k]?.let { off.addAll(it) }
+        if (keys.none { it in genericOff }) appendWithout(sb, g, off)
+        for (k in keys) specificNot[k]?.let { off.addAll(it) }
         val sel = LinkedHashSet<String>()
         for (k in keys) specific[k]?.let { for (s in it) if (s !in off) sel.add(s) }
         for (x in sel) sb.append(x)
         return sb.toString()
+    }
+
+    /** The rules for every site, less the ones this site has an exception for. Each rule is a line of its own. */
+    private fun appendWithout(sb: StringBuilder, g: String, off: Set<String>) {
+        val cuts = ArrayList<IntRange>()
+        for (r in off) {
+            var i = g.indexOf(r)
+            while (i >= 0) { if (i == 0 || g[i - 1] == '\n') cuts.add(i until i + r.length); i = g.indexOf(r, i + r.length) }
+        }
+        var at = 0
+        for (c in cuts.sortedBy { it.first }) { sb.append(g, at, c.first); at = c.last + 1 }
+        sb.append(g, at, g.length)
     }
 
     /** The procedural hiding rules for a page, as a JSON list of strings. */

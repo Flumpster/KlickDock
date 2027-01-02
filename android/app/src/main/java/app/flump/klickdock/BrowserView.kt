@@ -150,6 +150,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
         var pendingTitle: String? = null
         // the address a page load started from, before any redirect. A retry starts again from here, like typing it in again does
         @Volatile var firstUrl = ""
+        @Volatile var ownPage = false   // the page is the app's own, in place of one Shield blocked, so Desktop site leaves its width alone
         @Volatile var httpFail = false   // the page itself answered with an error, such as 404
         @Volatile var httpGone = false   // that error was "not found" or "gone"
         var failedUrl = ""   // the address the site answered with an error, so it isn't counted as a page that works
@@ -2053,7 +2054,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             @JavascriptInterface
             fun js(host: String): String = if (adsOn && !humanCheckHost(host) && !off(t, host)) AdBlock.js(host) else "[]"
             @JavascriptInterface
-            fun desk(): Boolean = t.desktop
+            fun desk(): Boolean = t.desktop && !t.ownPage
             @JavascriptInterface
             fun fit(): Double {
                 // a tab that is not on screen yet has no width of its own
@@ -2135,7 +2136,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             pageWorks(t, u)   // a link that hands over a file works too
             settleIcon(t)     // no page is coming, so there is no icon to wait for
             if (u.startsWith("blob:")) { wanted = java.util.UUID.randomUUID().toString(); w.evaluateJavascript(PageExtras.blobJs(u, wanted), null) }
-            else act.handleDownload(u, ua, cd, mime, jarFor(t), pageOf(t), keep = !t.priv)
+            else {
+                act.handleDownload(u, ua, cd, mime, jarFor(t), pageOf(t), keep = !t.priv)
+                post { closeEmpty(t) }   // after a pop-up that was just let through has been shown
+            }
         }
         w.setOnLongClickListener { view -> longPress(view as WebView) }
         (w as? PullWeb)?.let { p ->
@@ -2153,6 +2157,16 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** The cookie jar a tab's downloads use. Private tabs have their own. */
     private fun jarFor(t: Tab): CookieManager? =
         if (!t.priv) null else try { ProfileStore.getInstance().getOrCreateProfile(PRIVATE_PROFILE).cookieManager } catch (e: Exception) { null }
+
+    /** A tab a link opened only to hand over a file has nothing to show, so it goes again and the page with the link comes back. */
+    private fun closeEmpty(t: Tab) {
+        val from = openerOf(t) ?: return
+        if (t !in tabs || t.closing || t.errGen != null) return
+        val had = try { val l = t.web.copyBackForwardList(); (0 until l.size).any { i -> l.getItemAtIndex(i)?.url.orEmpty().let { it.isNotEmpty() && !it.startsWith("about:") } } } catch (e: Exception) { true }
+        if (had) return
+        if (t === current) select(from)
+        closeTabNow(t, true)
+    }
 
     /** The page a download was started from. A tab opened only for the download has none, so the one it came from counts. */
     private fun pageOf(t: Tab): String? = listOf(t.web.url, t.opener?.web?.url).firstOrNull { it != null && it.startsWith("http") }
@@ -2304,6 +2318,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         pinned?.let { removeView(it) }; pinned = null; shell.invalidate(); pinTurn++; pinAsked = 0L
         (t.web as? PullWeb)?.below = barsExtra() + barsOdd
         if (barsExtra() > 0) barsPut(barsAt(), true)
+        pinDone()   // bars on their way back were waiting for a picture of the page that was left
         barsFitSoon(120L)
         chipShown = null
         tabs.forEach { it.web.visibility = if (it === t || it === cover) View.VISIBLE else View.INVISIBLE }   // invisible rather than gone, so a hidden page is already the right width when it is picked
@@ -2314,7 +2329,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         shell.setBackgroundColor(t.pageBg)
         if (t.painted) t.web.postDelayed({ if (t === current) readPageColour(t) }, 300)   // it may have changed colour while it was out of sight
         refreshStar()
-        progress.visibility = View.INVISIBLE
+        // a page still loading goes on showing how far it is, and its button goes on being Stop
+        val far = t.web.progress
+        progress.progress = far
+        progress.visibility = if (t.loaded && t.url.isNotEmpty() && far in 1..99) View.VISIBLE else View.INVISIBLE
         showAddress()
         updateNav()
         redrawChips()
@@ -2421,6 +2439,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         if (t === bgWait) post(bgTimeout)
         content.removeView(t.web)
         t.web.stopLoading()
+        if (t.priv && tabs.isEmpty()) try { t.web.clearCache(true) } catch (e: Exception) { }   // the last private tab, and leavePrivate has none left to do it with
         t.web.destroy()
         t.chip?.let { row.removeView(it) }
         if (tabs.isEmpty()) {
@@ -2433,7 +2452,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             return
         }
         if (wasCurrent) {
-            select(tabs[minOf(i, tabs.size - 1)])
+            val seen = shownTabs()   // not a pop-up that is still being checked
+            select(((i until tabs.size) + (i - 1 downTo 0)).map { tabs[it] }.firstOrNull { it in seen } ?: tabs[minOf(i, tabs.size - 1)])
             // the page behind dips and comes back, so the change is seen
             content.animate().cancel()
             content.alpha = 0.6f
@@ -2606,6 +2626,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         var downRaw = 0f; var downRawOther = 0f; var curRaw = 0f
         var dragging = false
         var scrollAtLift = 0
+        var startAtLift = 0   // its own place in the row then, which moves when a tab before it gets wider or closes
         var from = 0; var to = 0
         var still = false; var stood = 0f   // an open tab held where it had stopped at an end keeps its place in the order until the finger moves
         // pulling a tab out of the strip towards the page turns it into a preview card, dropped on the page it opens that site here
@@ -2657,17 +2678,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         fun start(x: View) = if (sideMode()) x.top else x.left
         fun size(x: View) = if (sideMode()) x.height else x.width
         fun scrollNow() = if (sideMode()) rail.scrollY else strip.scrollX
-        fun chips(): List<View?> = tabs.map { it.chip }
-        // how far the dragged tab is from where it was picked up: the finger's travel plus what the row scrolled under it
-        fun travel() = (curRaw - downRaw) + (scrollNow() - scrollAtLift)
+        fun chips(): List<View?> = tabs.map { x -> x.chip?.takeIf { it.visibility == View.VISIBLE } }   // a pop-up still being checked has no place in the row
+        // how far the dragged tab is from its place: the finger's travel plus what the row scrolled under it and how far that place has moved
+        fun travel() = (curRaw - downRaw) + (scrollNow() - scrollAtLift) + (startAtLift - start(chip))
         // the space between neighbouring tabs
         fun gap(): Int {
-            val c = chips()
+            val c = chips().filterNotNull()
             val x = c.getOrNull(0); val y = c.getOrNull(1)
             return if (x != null && y != null) start(y) - (start(x) + size(x)) else 0
         }
         // the others move out of the way, nothing is added to or taken out of the row while the finger is down, so the touch is never lost
         fun update(animate: Boolean) {
+            from = tabs.indexOf(t).also { if (it < 0) return }   // a tab before it may have closed
             val c = chips()
             val g = gap()
             // like Chrome: a neighbour slides across once the dragged tab's front edge reaches the middle of it
@@ -2679,10 +2701,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             val trail = lead + size(chip)
             var target = from
             var j = from + 1
-            while (j < c.size) { val v = c[j]; if (v != null && trail > start(v) + size(v) / 2f) { target = j; j++ } else break }
+            while (j < c.size) { val v = c[j]; if (v == null) j++ else if (trail > start(v) + size(v) / 2f) { target = j; j++ } else break }
             if (target == from) {
                 j = from - 1
-                while (j >= 0) { val v = c[j]; if (v != null && lead < start(v) + size(v) / 2f) { target = j; j-- } else break }
+                while (j >= 0) { val v = c[j]; if (v == null) j-- else if (lead < start(v) + size(v) / 2f) { target = j; j-- } else break }
             }
             to = target
             axisProp().set(chip, tr)
@@ -2699,25 +2721,25 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
         // scrolls the strip or rail while the finger sits near its start or end, faster the closer to the edge
         val scroller = object : Runnable {
+            private var seen = 0
             override fun run() {
                 if (!dragging) return
-                if (still) { chip.postOnAnimation(this); return }
+                if (still || card != null) { chip.postOnAnimation(this); return }
                 val sd = sideMode()
                 val vp: View = if (sd) rail else strip
                 val loc = IntArray(2); vp.getLocationOnScreen(loc)
                 val vpStart = (if (sd) loc[1] else loc[0]).toFloat()
-                val hidden = dp(UNDER_END)   // both ends of the tabs are under the round buttons
-                val vpSize = (if (sd) vp.height else vp.width - 2 * hidden).toFloat()
+                val hidden = dp(UNDER_END)   // both ends of the tabs are under the round buttons, on top and down the side
+                val vpSize = ((if (sd) vp.height else vp.width) - 2 * hidden).toFloat()
                 val rel = curRaw - vpStart - hidden
                 val zone = dp(64).toFloat()
                 var dx = 0
                 if (rel < zone) dx = -(dp(14) * ((zone - rel) / zone).coerceIn(0.1f, 1f)).toInt()
                 else if (rel > vpSize - zone) dx = (dp(14) * ((rel - (vpSize - zone)) / zone).coerceIn(0.1f, 1f)).toInt()
-                if (dx != 0) {
-                    val before = scrollNow()
-                    if (sd) rail.scrollBy(0, dx) else strip.scrollBy(dx, 0)
-                    if (scrollNow() != before) update(true)
-                }
+                if (dx != 0) { if (sd) rail.scrollBy(0, dx) else strip.scrollBy(dx, 0) }
+                // also when a name arriving moved the tabs, or the one in the hand would slip from under the finger
+                val now = scrollNow() * 31 + start(chip)
+                if (now != seen) { seen = now; update(true) }
                 chip.postOnAnimation(this)
             }
         }
@@ -2727,7 +2749,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             to = from
             wanted.clear()
             dragging = true
-            scrollAtLift = scrollNow()
+            scrollAtLift = scrollNow(); startAtLift = start(chip)
             chip.isPressed = false
             var p: android.view.ViewParent? = chip.parent
             while (p != null) { p.requestDisallowInterceptTouchEvent(true); p = p.parent }
@@ -2819,9 +2841,10 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         v.animate().scaleX(1f).scaleY(1f).setDuration(140).let { an -> if (sd) an.translationY(land) else an.translationX(land) }.withEndAction {
                             c.forEach { x -> x?.animate()?.cancel(); x?.translationX = 0f; x?.translationY = 0f; x?.scaleX = 1f; x?.scaleY = 1f; x?.translationZ = 0f }
                             val was = lifted; lifted = null
-                            if (moveTo != moveFrom && moveFrom in tabs.indices) {
-                                val tab = tabs.removeAt(moveFrom)
-                                tabs.add(moveTo.coerceIn(0, tabs.size), tab)
+                            val now = tabs.indexOf(t)   // another tab may have closed since
+                            if (moveTo != moveFrom && now >= 0) {
+                                tabs.removeAt(now)
+                                tabs.add((moveTo + now - moveFrom).coerceIn(0, tabs.size), t)
                                 saveTabs()
                                 holdChip = null   // the order changed on purpose
                                 tabs.forEach { x -> x.chip?.let { cv -> row.removeView(cv); row.addView(cv, chipParams(sideMode())) } }
@@ -6020,11 +6043,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }
             if (scheme == "kd") {
                 // only the app's own error pages know the key, so a website or an advert can't press their buttons
-                if (u.getQueryParameter("k") != docKey) return true
+                if (u.isOpaque || u.getQueryParameter("k") != docKey) return true   // "kd:x" has no parts to ask for, and asking would close the app
                 if (u.host == "retry") { if (u.getQueryParameter("m") != null) t.retries = 0; t.errorShown = false; view.post { t.web.loadUrl(cleanUrl(t, retryAddr(t)), privacyHeaders()) } }
                 else if (u.host == "probe") { if (!t.priv && t.probe.isNotEmpty()) { val p = t.probe; t.probe = ""; probeSite(view, p) } }
                 else if (u.host == "external") { act.openExternal(t.url, false) }
-                else if (u.host == "log") { act.saveTextFile("KlickDock-error-log.txt", "KlickDock error log, " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.UK).format(java.util.Date()) + "\n\n" + t.errLog + (if (lastProbe.isNotEmpty() && !t.priv) "\n\n" + lastProbe else "")) }
+                else if (u.host == "log") { act.saveTextFile("KlickDock-error-log.txt", "KlickDock error log, " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.UK).format(java.util.Date()) + "\n\n" + t.errLog + (if (lastProbe.isNotEmpty() && !t.priv && lastProbeFor == hostOf(t.url)) "\n\n" + lastProbe else "")) }
                 else if (u.host == "docok") { if (u.getQueryParameter("k") == docKey) { docOk.add(AdEngine.hostOf(t.url)); view.post { t.web.loadUrl(t.url) } } }
                 else if ((u.host == "sslok" || u.host == "http") && isBank(hostOf(t.url), t.priv)) { }
                 else if (u.host == "sslok") { hostOf(t.url).let { if (it.isNotEmpty()) (if (t.priv) privSslOk else sslOk).add(it) }; view.post { t.web.loadUrl(t.url) } }
@@ -6044,6 +6067,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 if (!request.isRedirect && request.url.scheme.let { it == "http" || it == "https" }) { t.firstUrl = request.url.toString(); t.trace = ""; t.httpFail = false; t.httpGone = false }
                 synchronized(t.stopped) { t.stopped.clear() }; synchronized(t.errors) { t.errors.clear() }
                 if (request.url.scheme == "http" || request.url.scheme == "https") { if (devMode && !isBank(request.url.host ?: "", t.priv)) noteLoad(t, request) }
+                t.ownPage = false
                 t.blocked = 0   // a new page starts here, ahead of every request it makes, so the page count can't be wiped late by the page-started callback
                 request.url.host?.let { AdProxy.page(it); if (adsOn && !t.priv && !isBank(it, false)) QueryLog.add(it.lowercase(), "", false, request.url.toString()) }   // opening a site as a page always works
                 if (t.popupFrom != null && popupCheck(t, request.url.toString())) return blockedResponse(request, true)
@@ -6054,11 +6078,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                     AdBlock.awaitReady()
                 }
                 if (adsOn && !siteOff(ph, t.priv) && ph.lowercase() !in docOk && AdBlock.docBlocked(request.url.toString())) {
-                    val page = "<!doctype html><meta name=viewport content='width=device-width'><title>Blocked by Shields</title><body style='font-family:sans-serif;background:#111;color:#eee;padding:32px'><h2>Blocked by Shields</h2><p>A filter list says this page is unsafe or only there for ads.</p><p style='word-break:break-all;opacity:.7'>" + android.text.TextUtils.htmlEncode(ph) + "</p><p><a style='color:#8ab4f8' href='kd://docok?k=" + docKey + "'>Open it anyway</a></p>"
+                    val page = errorPage(t.priv, request.url.toString(), "A filter list says this page is unsafe or only there for ads.", "Blocked by Shield", "<a href=\"kd://docok?k=$docKey\">Open it anyway</a>", blocked = true)
+                    t.ownPage = true
                     return WebResourceResponse("text/html", "utf-8", page.byteInputStream())
                 }
                 if (adsOn && !siteOff(ph, t.priv) && AdBlock.pagePathBlocked(act, ph, request.url.path ?: "")) {
-                    val page = "<!doctype html><meta name=viewport content='width=device-width'><title>Blocked by Shields</title><body style='font-family:sans-serif;background:#111;color:#eee;padding:32px'><h2>Blocked by Shields</h2><p>The KlickDock list blocks this address.</p>"
+                    val page = errorPage(t.priv, request.url.toString(), "The KlickDock filter list blocks this address.", "Blocked by Shield", blocked = true)
+                    t.ownPage = true
                     return WebResourceResponse("text/html", "utf-8", page.byteInputStream())
                 }
                 return null
@@ -6068,12 +6094,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             AdBlock.awaitReady()   // right after start-up the saved lists are still being read in, so the page waits for them and nothing slips through
             val u = request.url.toString()
             if (!u.startsWith("http")) return null
-            if (humanCheckUrl(request.url)) return null
+            // the proxy goes by the host alone, so one that another page had blocked is let through for a page that may use it
+            fun pass(): WebResourceResponse? { request.url.host?.let { AdProxy.pass(it) }; return null }
+            if (humanCheckUrl(request.url)) return pass()
             val page = AdEngine.hostOf(t.url)
-            if (page.isNotEmpty() && siteOff(page, t.priv)) return null
+            if (page.isNotEmpty() && siteOff(page, t.priv)) return pass()
             val isBlocked = AdBlock.shouldBlock(u, page, reqType(request))
             if (!t.priv) QueryLog.add((request.url.host ?: "").lowercase(), page, isBlocked, u)
-            if (!isBlocked) return null
+            if (!isBlocked) return pass()
             t.blocked++
             Shield.count(Shield.ADS)
             // a rule may name a harmless file to hand over, so the page carries on as if the real one had loaded
@@ -6135,10 +6163,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             snapSoon(t, 600L)
             if (t === current) { barsFitSoon(150L); view.postDelayed({ if (t === current) barsFitSoon() }, 2500L) }
             t.asking = ""
-            if (url.startsWith("http") && !t.errorShown && !t.httpFail) t.failed.remove(url)
+            val bad = t.errorShown || t.errGen != null   // the engine says this for a page that failed too, after the error
+            if (url.startsWith("http") && !bad && !t.httpFail) t.failed.remove(url)
             settleIcon(t)
             if (t === current) postDelayed({ startView?.let { if (it.visibility != View.VISIBLE) startCount(it) } }, 1500)   // the number is right before the next new tab shows it
-            if (url.startsWith("http") && !t.errorShown) view.postDelayed({ findOwnIcon(t, url) }, 900)   // after the engine has had its turn
+            if (url.startsWith("http") && !bad) view.postDelayed({ findOwnIcon(t, url) }, 900)   // after the engine has had its turn
             if (view.settings.cacheMode == android.webkit.WebSettings.LOAD_NO_CACHE) view.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
             if (t.popupShown) t.popupFrom = null
             if (t.resetZoom) { t.resetZoom = false; view.postDelayed({ view.zoomBy(0.1f) }, 300) }   // all the way out, which is how a fresh page sits
@@ -6146,17 +6175,17 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (t.trLang != null && url.startsWith("http") && hostOf(url) == t.trHost) translateStep(t, ++t.trRun)
             if (url.startsWith("http")) readPageLang(t, view, url)
             if (url.startsWith("http")) view.postDelayed({ if (t.pageLang == null && t.url.isNotEmpty()) readPageLang(t, view, url) }, 2500)   // pages that fill in their text late
-            if (!url.startsWith("data:") && !url.startsWith("about:")) { t.url = url; t.retries = 0 }
-            if (!t.errorShown && !t.httpFail && url != t.failedUrl && url.startsWith("http")) view.postDelayed({
+            if (!url.startsWith("data:") && !url.startsWith("about:")) { t.url = url; if (!bad) t.retries = 0 }
+            if (!bad && !t.httpFail && url != t.failedUrl && url.startsWith("http")) view.postDelayed({
                 // a holding or "not found" page can answer as if all is well, so the page is read before a Dead mark comes off
                 if (view.url == url && !t.httpFail) view.evaluateJavascript(LinkProbe.JUNK_JS) { junk -> if (junk != "true") pageWorks(t, url) }
             }, 1500)
             // a page can answer "not found" and still be all there, so its headings are checked against the saved name
-            if (!t.errorShown && t.httpGone && url.startsWith("http")) view.postDelayed({
+            if (!bad && t.httpGone && url.startsWith("http")) view.postDelayed({
                 if (view.url == url && t.httpGone) view.evaluateJavascript(LinkProbe.HEADS_JS) { heads -> pageWorks(t, url, heads) }
             }, 1500)
             t.failedUrl = ""
-            if (!t.priv && (url.startsWith("http://") || url.startsWith("https://"))) { suggest.visit(url, view.title ?: ""); saveVisitedSoon() }
+            if (!t.priv && !bad && !t.httpGone && (url.startsWith("http://") || url.startsWith("https://"))) { suggest.visit(url, view.title ?: ""); saveVisitedSoon() }
             bgDone(t)
             if (t === current) { showAddress(); updateNav(); refreshStar() }   // the star is checked again once the page has loaded
             saveTabs()
@@ -6172,14 +6201,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
-            var orig = t.httpOriginal
-            if (orig == null) {
+            val raw = error.description?.toString() ?: ""
+            val real = realError(AdEngine.hostOf(request.url.toString()), raw)
+            val said = real ?: raw
+            val code = if (real == null) error.errorCode else if (real.contains("NAME_NOT") || real.contains("DISCONNECTED")) WebViewClient.ERROR_HOST_LOOKUP else if (real.contains("TIMED_OUT")) WebViewClient.ERROR_TIMEOUT else WebViewClient.ERROR_CONNECT
+            // no site at all, or no connection, has nothing to do with the secure address
+            val nowhere = listOf("NAME_NOT_RESOLVED", "INTERNET_DISCONNECTED", "ADDRESS_UNREACHABLE", "NETWORK_CHANGED").any { said.contains(it) }
+            var orig = t.httpOriginal.takeIf { !nowhere }
+            if (orig == null && !nowhere) {
                 val ru = request.url.toString()
                 val typed = t.bareHttp != null && ru == t.bareHttps
-                val d = error.description?.toString() ?: ""
+                val d = said
                 // a site with no working https answers nothing or hangs up. That is the same whether the name was typed, picked from the dropdown or opened from a saved link
-                val httpsOnly = error.errorCode == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || d.contains("EMPTY_RESPONSE") || d.contains("CONNECTION_CLOSED") || d.contains("CONNECTION_RESET")
-                if (ru.startsWith("https://") && hostOf(ru) != t.httpTried && (httpsOnly || (typed && (error.errorCode == WebViewClient.ERROR_CONNECT || d.contains("CONNECTION_REFUSED"))))) {
+                val httpsOnly = code == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || (d.contains("CONNECTION_REFUSED") && request.url.port == -1) || d.contains("EMPTY_RESPONSE") || d.contains("CONNECTION_CLOSED") || d.contains("CONNECTION_RESET")
+                if (ru.startsWith("https://") && hostOf(ru) != t.httpTried && (httpsOnly || (typed && code == WebViewClient.ERROR_CONNECT))) {
                     orig = if (typed) t.bareHttp else "http://" + ru.removePrefix("https://")
                     t.httpOriginal = orig; t.upgraded = ru
                 }
@@ -6187,19 +6222,19 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (orig != null && request.url.toString() == t.upgraded) {
                 t.url = orig
                 // this page gets the same details and log as every other error page, it had neither so its check never finished
-                val det0 = "Secure connection to " + hostOf(request.url.toString()) + " failed.\nError: " + (error.description?.toString() ?: "") + " (code " + error.errorCode + ")"
-                t.errLog = errReport(t, request, error, det0)
+                val det0 = "Secure connection to " + hostOf(request.url.toString()) + " failed.\nError: " + said + " (code " + code + ")"
+                t.errLog = errReport(t, request.url.toString(), how(request), said + " (code " + code + ")", det0)
                 devNote(t, "error", t.errLog)
                 showError(view, t) { errorPage(t.priv, orig, "KlickDock tries a secure connection first, and this site wouldn’t make one.", "No secure connection", if (isBank(hostOf(orig), t.priv)) "" else "<a href=\"kd://http?k=$docKey\">Continue over http</a>", details = det0) }
                 t.probe = orig
                 return
             }
             t.url = request.url.toString()
-            val whyText = if (request.url.scheme == "https" && hostOf(t.url) == t.httpTried) "This site pushes you to its secure address, but that address isn’t working, so it can’t be opened." else why(error.errorCode, error.description?.toString() ?: "")
+            val whyText = if (request.url.scheme == "https" && hostOf(t.url) == t.httpTried) "This site pushes you to its secure address, but that address isn’t working, so it can’t be opened." else why(code, said)
             // a dropped connection while opening a page is often a one-off, so the error page tries again by itself a few times, with a visible countdown
-            val transient = error.errorCode == WebViewClient.ERROR_UNKNOWN || error.errorCode == WebViewClient.ERROR_IO || error.errorCode == WebViewClient.ERROR_CONNECT
-            val det = AdProxy.noteFor(hostOf(t.url)) + (if (t.trace.contains("->")) "\nRedirects: " + t.trace else "") + "\nError: " + (error.description?.toString() ?: "") + " (code " + error.errorCode + ")" + (if (t.blocked > 0) "\n" + t.blocked + " blocked on this page" else "")
-            t.errLog = errReport(t, request, error, det)
+            val transient = code == WebViewClient.ERROR_UNKNOWN || code == WebViewClient.ERROR_IO || code == WebViewClient.ERROR_CONNECT
+            val det = AdProxy.noteFor(AdEngine.hostOf(t.url)) + (if (t.trace.contains("->")) "\nRedirects: " + t.trace else "") + "\nError: " + said + " (code " + code + ")" + (if (t.blocked > 0) "\n" + t.blocked + " blocked on this page" else "")
+            t.errLog = errReport(t, t.url, how(request), said + " (code " + code + ")", det)
             devNote(t, "error", t.errLog)
             if (transient && request.method == "GET" && t.retries < 3 && hostOf(t.url) != t.httpTried) {
                 val secs = intArrayOf(5, 6, 8)[t.retries]
@@ -6231,7 +6266,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             if (!bank && bad.isNotEmpty() && (sslOk.contains(bad) || (t.priv && privSslOk.contains(bad)))) { handler.proceed(); return }
             handler.cancel()
             t.url = error.url ?: t.url
-            showError(view, t) { errorPage(t.priv, t.url, "This site’s security certificate doesn’t check out, so the page wasn’t opened. Someone could be listening in.", "Connection not secure", if (bank) "" else "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>") }
+            val cert = certReport(error)
+            t.errLog = errReport(t, t.url, "", "The certificate was turned down", cert)
+            devNote(t, "error", t.errLog)
+            t.probe = t.url
+            showError(view, t) { errorPage(t.priv, t.url, "This site’s security certificate doesn’t check out, so the page wasn’t opened. Someone could be listening in.", "Connection not secure", if (bank) "" else "<a href=\"kd://sslok?k=$docKey\">Continue anyway<small>NOT SAFE</small></a>", details = cert) }
         }
 
         override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
@@ -6276,6 +6315,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         t.ident = "?"; t.loaded = false; t.painted = false; t.errGen = null; t.errorShown = false; t.failed.clear(); t.asking = ""
         t.waiting.clear(); t.signIns.clear()
         wire(t)
+        if (shown) (t.web as? PullWeb)?.below = barsExtra() + barsOdd
         t.web.visibility = seen
         if (t === bgWait) post(bgTimeout)
         if (shown && isOpen) {
@@ -6286,6 +6326,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 // loading it by itself once more could go round for ever
                 t.loaded = true; t.errorShown = true; t.firstUrl = t.url
                 showError(t.web, t) { errorPage(t.priv, t.url, "This page stopped working twice in a row. It may be too heavy for this device.", "Page crashed") }
+                t.errLog = errReport(t, t.url, "", "The page's process died twice within a minute", ""); t.probe = t.url
             } else { loadIfNeeded(t); act.toast("The page stopped working, so it was loaded again") }
         }
         if (shown) updateNav()
@@ -6313,7 +6354,31 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         }
     }
 
+    /** With Shield on the page only sees its connection to the app's proxy close, whatever was wrong. This is what the proxy ran into, or null when it had no trouble. */
+    private fun realError(host: String, raw: String): String? {
+        if (listOf("EMPTY_RESPONSE", "CONNECTION_CLOSED", "CONNECTION_RESET", "TUNNEL_CONNECTION_FAILED").none { raw.contains(it) }) return null
+        val r = AdProxy.failure(host) ?: return null
+        val offline = try { (act.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).activeNetwork == null } catch (e: Exception) { false }
+        return if (offline) "net::ERR_INTERNET_DISCONNECTED" else r
+    }
+
+    private fun certReport(e: SslError): String {
+        val what = when (e.primaryError) {
+            SslError.SSL_EXPIRED -> "it has expired"
+            SslError.SSL_IDMISMATCH -> "it is for another address"
+            SslError.SSL_NOTYETVALID -> "it isn\u2019t valid yet"
+            SslError.SSL_UNTRUSTED -> "nobody this device trusts has signed it"
+            SslError.SSL_DATE_INVALID -> "its dates are wrong"
+            else -> "it is faulty"
+        }
+        val c = e.certificate ?: return "Certificate: $what"
+        val day = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK)
+        return "Certificate: " + what + "\nIssued to: " + (c.issuedTo?.cName ?: "?") + "\nIssued by: " + (c.issuedBy?.let { it.oName?.takeIf { n -> n.isNotEmpty() } ?: it.cName } ?: "?") +
+            (if (c.validNotBeforeDate != null && c.validNotAfterDate != null) "\nValid: " + day.format(c.validNotBeforeDate) + " to " + day.format(c.validNotAfterDate) else "")
+    }
+
     private var lastProbe = ""
+    private var lastProbeFor = ""   // the site it was for
 
     // what a private tab did is never written down
     private fun devNote(t: Tab, kind: String, text: String) { if (devMode && !t.priv) DevTools.note(act, kind, text) }
@@ -6325,7 +6390,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         show()
         val url = "https://example.com/preview"
         val t = addTab(url, false)
-        t.loaded = true
+        t.loaded = true; t.probe = url
         showError(t.web, t) {
             when (kind) {
                 "offline" -> errorPage(false, url, why(0, "INTERNET_DISCONNECTED"))
@@ -6344,16 +6409,18 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     /** Draws the new tab page again after a testing switch changes. */
     fun refreshStart() { for (v in startViews) v?.tag = null; if (isOpen) buildStart() }
 
+    private fun how(r: WebResourceRequest) = "Method: " + r.method + "  redirect: " + r.isRedirect + "  tapped by you: " + r.hasGesture() + "\n"
+
     /** Everything about the failed page that helps to find the cause. Goes at the top of the error log. */
-    private fun errReport(t: Tab, request: WebResourceRequest, error: WebResourceError, det: String): String {
+    private fun errReport(t: Tab, address: String, how: String, error: String, det: String): String {
         val sb = StringBuilder()
         sb.append("PAGE\n")
-        sb.append("Failed address: ").append(request.url).append('\n')
-        sb.append("Method: ").append(request.method).append("  redirect: ").append(request.isRedirect).append("  tapped by you: ").append(request.hasGesture()).append('\n')
+        sb.append("Failed address: ").append(address).append('\n').append(how)
         sb.append("Opened from: ").append(t.firstUrl).append('\n')
         sb.append("Tab address: ").append(t.url).append("  private tab: ").append(t.priv).append("  desktop site: ").append(t.desktop).append('\n')
         sb.append("Moved to https by HTTPS-only: ").append(t.upgraded ?: "no").append("  retries so far: ").append(t.retries).append('\n')
-        sb.append("Error: ").append(error.description).append(" (code ").append(error.errorCode).append(")\n")
+        sb.append("Error: ").append(error).append('\n')
+        if (det.startsWith("Certificate")) sb.append(det).append('\n')
         sb.append("Extra headers KlickDock adds: ").append(privacyHeaders().entries.joinToString(", ") { it.key + ": " + it.value }.ifEmpty { "none" }).append('\n')
         sb.append("Blocked on this page so far: ").append(t.blocked).append('\n')
         sb.append("\nSETTINGS\n")
@@ -6476,7 +6543,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             jobs.forEach { try { it.join(16000) } catch (e: Throwable) { } }
             for (n in 1..7) sb.append(out[n] ?: "(no answer in time)").append('\n')
             val text = sb.toString().trim()
-            lastProbe = text
+            lastProbe = text; lastProbeFor = host
             try { Thread.sleep(300) } catch (e: Throwable) { }
             view.post { try { view.evaluateJavascript("var e=document.getElementById('kdx');if(e)e.textContent=" + org.json.JSONObject.quote(text), null) } catch (e: Throwable) { } }
         }.start()
@@ -6509,7 +6576,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         return if (wide > 0) "width=$wide" else "width=device-width,initial-scale=1"
     }
 
-    private fun errorPage(secret: Boolean, url: String, why: String, title: String = "Can\u2019t open this page", extra: String = "", auto: Int = 0, details: String = ""): String {
+    private fun errorPage(secret: Boolean, url: String, why: String, title: String = "Can\u2019t open this page", extra: String = "", auto: Int = 0, details: String = "", blocked: Boolean = false): String {
         val pal = errPal()
         val vars = pal.entries.joinToString(";") { "--" + it.key + ":" + it.value }
         val host = hostOf(url).removePrefix("www.").ifEmpty { url.take(40) }
@@ -6518,10 +6585,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val primary = if (auto > 0) "Try now" else "Try again"
         val retry = if (auto > 0) "kd://retry?k=$docKey" else "kd://retry?m=1&k=$docKey"
         val moreInfo = TextUtils.htmlEncode(url + (if (details.isNotEmpty()) "\n" + details else ""))
-        val probeInfo = TextUtils.htmlEncode(if (secret) "Not looked into any further, as this is a private tab." else if (lastProbe.isEmpty()) "Checking the site from the app…" else "Previous check:\n" + lastProbe)
+        val probeInfo = TextUtils.htmlEncode(if (secret) "Not looked into any further, as this is a private tab." else if (lastProbe.isEmpty() || lastProbeFor != hostOf(url)) "Checking the site from the app…" else "Previous check:\n" + lastProbe)
         val script = if (auto > 0) "<script>var tm=setTimeout(function(){location.href='kd://retry?k=$docKey'}," + (auto * 1000) + ");document.querySelector('details').addEventListener('toggle',function(){if(this.open){clearTimeout(tm);var b=document.querySelector('.bar');if(b)b.style.display='none';var k=document.querySelector('.k');if(k)k.textContent='Paused'}})</script>" else ""
         val bar = if (auto > 0) "<div class=\"bar\"><i style=\"animation-duration:" + auto + "s\"></i></div>" else ""
-        return """<html><head><meta name="viewport" content="${ownViewport()}"><style>
+        val ways = if (blocked) "" else "<div class=\"r\"><a class=\"p\" href=\"$retry\">$primary</a><a href=\"kd://external?k=$docKey\">Other browser</a></div>"
+        // a page Shield blocked didn't fail, so there is nothing to try again or to look into
+        val more = if (blocked) "" else """<details ontoggle="this.firstChild.textContent=this.open?'Hide details ‹':'Show details ›';if(this.open&&!window.kdAsked){window.kdAsked=1;location.href='kd://probe?k=$docKey'}"><summary>Show details ›</summary><pre>$moreInfo</pre><pre id="kdx">$probeInfo</pre><a class="lg" href="kd://log?k=$docKey">Download log</a></details>"""
+        return """${if (blocked) "<!doctype html><title>" + TextUtils.htmlEncode(host) + "</title>" else ""}<html><head><meta name="viewport" content="${ownViewport()}"><style>
 :root{$vars}
 body,.c,a,pre,p,.k,.bar,.o,details,summary{transition:color .35s,background-color .35s,border-color .35s,opacity .35s}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -6545,8 +6615,8 @@ a.p{background:rgba(255,178,36,.16);color:var(--acc);border-color:var(--acc)}
 a.lg{display:inline-block;margin-top:12px;padding:9px 16px;border:1px solid var(--acc);border-radius:999px;color:var(--acc);font-size:.85rem;text-decoration:none}details{margin-top:14px;color:var(--muted);font-size:.85rem}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;border-radius:10px;border:1px solid var(--line);font:12px/1.5 monospace}
 </style></head><body><i class="o"></i><i class="o b"></i><script>(function(){var o=document.querySelectorAll(".o"),t=Date.now()/1000;o[0].style.animationDelay=-(t%18)+"s";o[1].style.animationDelay=-(t%26)+"s"})();window.kdTheme=function(v){var s=document.documentElement.style;for(var k in v)s.setProperty("--"+k,v[k])}</script><div class="c"><div class="t">$letter</div><div class="k">${TextUtils.htmlEncode(kicker)}</div><h1>${TextUtils.htmlEncode(host)}</h1><p>${TextUtils.htmlEncode(why)}</p>$bar
-<div class="r"><a class="p" href="$retry">$primary</a><a href="kd://external?k=$docKey">Other browser</a></div><div class="x">$extra</div>
-<details ontoggle="this.firstChild.textContent=this.open?'Hide details ‹':'Show details ›';if(this.open&&!window.kdAsked){window.kdAsked=1;location.href='kd://probe?k=$docKey'}"><summary>Show details ›</summary><pre>$moreInfo</pre><pre id="kdx">$probeInfo</pre><a class="lg" href="kd://log?k=$docKey">Download log</a></details></div>$script</body></html>"""
+$ways<div class="x"${if (blocked) " style=\"margin-top:18px\"" else ""}>$extra</div>
+$more</div>$script</body></html>"""
     }
 
     private fun openOtherApp(url: String) {

@@ -25,7 +25,7 @@ if(!o.e.isConnected){list.splice(i,1);continue}
 if(!n&&rest&&!(cov&&o.pin)){if(o.on){o.on=0;back(o)}continue}
 if(!o.on){o.on=1;if(o.k==1)calm(o.e,o);else if(o.k==2){var q=getComputedStyle(o.e).transition;o.was=[keep(o.e,'bottom'),keep(o.e,'opacity'),keep(o.e,'transition')];if(!/^(none|all) 0s/.test(q)&&q!='all')s.setProperty('transition',q+', bottom 0s, opacity 0s','important')}else o.was=[keep(o.e,'max-height')]}
 if(o.k<3){var w=o.was[o.k==1?2:1];if(cov&&o.pin)s.setProperty('opacity','0','important');else if(w[1])s.setProperty('opacity',w[1],w[2]);else s.removeProperty('opacity')}
-if(o.k==1){s.setProperty('translate',o.x+' calc('+o.y+' - '+n+'px)'+o.z,'important');
+if(o.k==1){s.setProperty('translate',o.x+' calc('+o.y+' - '+n+'px)'+o.z,'important');o.n=n;
 if(o.sh)s.setProperty('box-shadow',o.sh,'important')}
 else if(o.k==2)s.setProperty('bottom',(o.b+n)+'px','important');
 else if(!n)s.removeProperty('max-height');else if(rest)s.setProperty('max-height',Math.max(0,innerHeight-n-o.t-o.p)+'px','important')}}
@@ -44,9 +44,15 @@ if(e.shadowRoot&&deep<4&&e.shadowRoot!==root)look(e.shadowRoot,x,y,deep+1);
 for(var a=e;a&&a.nodeType==1;a=a.assignedSlot||a.parentElement||(a.getRootNode().host)){var p=getComputedStyle(a).position;if(p=='fixed'||(p=='sticky'&&!f))f=a}
 if(f)take(f)}}
 function scan(){due=0;if(!ratio||!document.body){put();return}
+if(!cov)again();
 var ys=[3,24,60,110,180,260],xs=[.04,.25,.5,.75,.96,.12,.88];
 for(var i=0;i<ys.length;i++){if(ys[i]>innerHeight*.5)break;for(var j=0;j<(ys[i]==60?7:5);j++)look(document,innerWidth*xs[j],innerHeight-ys[i],0)}
 put()}
+// what was stuck to the bottom may have grown to the whole page since, moved elsewhere or come loose. Then it is let go and looked at afresh
+function fits(o){var e=o.e,r=e.getBoundingClientRect(),h=innerHeight,p=getComputedStyle(e).position;if(!r.width||!r.height)return 1;
+if(o.k==2)return p=='sticky';if(p!='fixed')return 0;
+var m=o.k==1&&o.on?o.n||0:0,u=h-r.bottom-m,big=r.height>h*.6||r.top+m<=u;return o.k==1?!big&&u<=h*.35:big}
+function again(){for(var i=list.length-1;i>=0;i--){var o=list[i];if(!o.e.isConnected||fits(o))continue;if(o.on)back(o);list.splice(i,1)}}
 function soon(){if(!due)due=setTimeout(scan,120)}
 function parts(e,d,l){var r=e.getBoundingClientRect(),c=getComputedStyle(e),h=innerHeight-lift();
 if(l.length>11||r.width<2||r.height<2||r.top>=h||r.bottom<=0||c.visibility=='hidden'||(d&&c.opacity==0))return;
