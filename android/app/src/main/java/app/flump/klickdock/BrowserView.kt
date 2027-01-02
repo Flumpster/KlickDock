@@ -52,7 +52,6 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.Switch
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.webkit.ProfileStore
@@ -4057,7 +4056,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             "</style></head><body><div class=\"br\">" + logo + "<em>Klick<b>Dock</b></em></div><div class=\"g\">" + tiles + "</div>" +
             "<button class=\"sa\" id=\"sa\" hidden><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 9l6 6 6-6\"/></svg><span id=\"sat\">Show all</span></button>" +
             "<div class=\"sp\"></div>" +
-            "<div class=\"sh\" id=\"sh\" onclick=\"KDStart.shield()\">\uD83D\uDEE1\uFE0F <span id=\"shc\" style=\"display:inline\"></span></div>" +
+            "<div class=\"sh\" id=\"sh\" onclick=\"KDStart.shield()\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"" + hex(accent) + "\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M12 2.2l8.8 3.3v5.6c0 5.4-3.7 9.3-8.8 10.9c-5.1-1.6-8.8-5.5-8.8-10.9V5.5zM8.7 11l-1.6 1.6L10.9 16.4L17 10.1L15.4 8.5L10.9 13.2z\"/></svg><span id=\"shc\" style=\"display:inline\"></span></div>" +
             "<script>var g=document.querySelector('.g'),sa=document.getElementById('sa'),held=false,tm=0;" +
             "function fit(){var a=g.querySelectorAll('a'),tops=[];g.classList.remove('all');g.style.maxHeight='none';for(var i=0;i<a.length;i++){var t=a[i].offsetTop;if(tops.indexOf(t)<0)tops.push(t)}" +
             "tops.sort(function(x,y){return x-y});if(tops.length>2){g.style.maxHeight=(tops[2]-g.offsetTop-22)+'px';sa.hidden=false}else{sa.hidden=true}document.getElementById('sat').textContent='Show all'}" +
@@ -7099,11 +7098,24 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return Triple(row, bar, col)
     }
-    /** The on/off toggle of the Shield lists: a pill track and a round knob, drawn by hand so it always shows whole. */
+    /** The shield beside "Shield is on", the same one as in the address bar. */
+    private fun shieldPic(ctx: Context): ImageView = ImageView(ctx).also { it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; paintShield(it) }
+    private fun paintShield(v: ImageView) { v.setImageResource(if (adsOn) R.drawable.ic_shield_on else R.drawable.ic_shield_off); v.setColorFilter(if (adsOn) accent else mutedC) }
+
+    /** The on/off toggle of every window here: a pill track and a round knob, drawn by hand. Android's own Switch draws its track see-through, so the accent came out dull. */
     private inner class PillToggle(ctx: Context) : View(ctx) {
         var checked = false
-            set(v) { field = v; invalidate() }
+            set(v) {
+                if (field == v) return
+                field = v
+                slide?.cancel(); slide = null
+                if (!isAttachedToWindow || !isShown) { at = if (v) 1f else 0f; invalidate(); return }
+                slide = android.animation.ValueAnimator.ofFloat(at, if (v) 1f else 0f).apply { duration = 150; addUpdateListener { at = it.animatedValue as Float; invalidate() }; start() }
+            }
         var onChange: ((Boolean) -> Unit)? = null
+        private var at = 0f   // where the knob is, 0 off and 1 on
+        private var slide: android.animation.ValueAnimator? = null
+        private val mix = android.animation.ArgbEvaluator()
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val box = RectF()
         init { setOnClickListener { checked = !checked; onChange?.invoke(checked) } }
@@ -7111,12 +7123,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         override fun onAttachedToWindow() { super.onAttachedToWindow(); (parent as? ViewGroup)?.clipChildren = false }
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
-            paint.color = if (checked) accent else tint(mutedC, 0x55)
+            paint.color = mix.evaluate(at, tint(mutedC, 0x55), accent) as Int
             box.set(0f, 0f, w, h)
             c.drawRoundRect(box, h / 2, h / 2, paint)
             val r = h / 2 - dp(4)
-            paint.color = if (checked) knobC else Color.WHITE
-            c.drawCircle(if (checked) w - h / 2 else h / 2, h / 2, r, paint)
+            paint.color = mix.evaluate(at, Color.WHITE, knobC) as Int
+            c.drawCircle(h / 2 + (w - h) * at, h / 2, r, paint)
+        }
+        override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            info.className = "android.widget.Switch"; info.isCheckable = true; info.isChecked = checked
         }
     }
     /** A row for a card in one of the small windows: an optional picture, the words, and whatever sits at the end. */
@@ -7182,11 +7198,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
 
     /** A switch's knob when it is on, as in the library: white, but dark on the themes with a pale colour. */
     private val knobC: Int get() = if (light) Color.WHITE else skin?.onAccent ?: Color.WHITE
-    private fun styleSwitch(sw: Switch) {
-        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(knobC, Color.WHITE))
-        sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(accent, ctlC))
-    }
 
     private var shieldDlg: AlertDialog? = null
     private var flashFn: ((String) -> Unit)? = null
@@ -7229,8 +7240,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         fx(back, 20)
         back.setOnClickListener { dlg.dismiss() }
         head.addView(back, LinearLayout.LayoutParams(dp(40), dp(40)).also { it.rightMargin = dp(4) })
-        val shield = txt(ctx, "\uD83D\uDEE1\uFE0F", 26f, inkC)
-        head.addView(shield)
+        val shield = shieldPic(ctx)
+        head.addView(shield, LinearLayout.LayoutParams(dp(30), dp(30)))
         val phone = resources.displayMetrics.widthPixels / resources.displayMetrics.density < 600
         val title = txt(ctx, "", 19f, inkC, true)
         title.setPadding(dp(12), 0, dp(8), 0)
@@ -7257,19 +7268,19 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         swState.gravity = Gravity.END
         swLbl.addView(swCap); swLbl.addView(swState)
         under.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
-        val sw = Switch(ctx)
-        styleSwitch(sw)
-        sw.isChecked = adsOn
+        val sw = PillToggle(ctx)
+        sw.checked = adsOn
         under.addView(sw)
         root.addView(under)
         fun refreshHead() {
             swState.text = if (adsOn) "On" else "Off"
             swState.setTextColor(if (adsOn) accentInk else mutedC)
             title.text = if (adsOn) "Shield is on" else "Shield is off"
+            paintShield(shield)
             sub.text = if (adsOn) AdBlock.status(phone) else "Ads and trackers are not blocked right now"
         }
         refreshHead()
-        sw.setOnCheckedChangeListener { _, v -> setAdblock(v); refreshHead(); flash(if (v) "Shield is on" else "Shield is off") }
+        sw.onChange = { v -> setAdblock(v); refreshHead(); flash(if (v) "Shield is on" else "Shield is off") }
         val tabScroll = android.widget.HorizontalScrollView(ctx)
         tabScroll.isHorizontalScrollBarEnabled = false
         val tabs = LinearLayout(ctx); tabs.orientation = LinearLayout.HORIZONTAL
@@ -8219,8 +8230,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val head = LinearLayout(ctx)
         head.orientation = LinearLayout.HORIZONTAL
         head.gravity = Gravity.CENTER_VERTICAL
-        val ic = text("\uD83D\uDEE1\uFE0F", 26f, inkC)
-        head.addView(ic)
+        val ic = shieldPic(ctx)
+        head.addView(ic, LinearLayout.LayoutParams(dp(30), dp(30)))
         val ht = text(if (on) "Shield is on" else "Shield is off", 19f, inkC, true)
         ht.setPadding(dp(12), 0, 0, 0)
         head.addView(ht, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -8228,9 +8239,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         head.clipChildren = false; box.clipChildren = false
         box.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // the switch that turns ad blocking on and off. Only the title and the status line change, so the panel is not drawn again.
-        val mainSw = Switch(ctx)
-        styleSwitch(mainSw)
-        mainSw.isChecked = on
+        val mainSw = PillToggle(ctx)
+        mainSw.checked = on
         // "AD BLOCKING" over a bold On or Off beside the switch, same as in the filters window
         val swLbl = LinearLayout(ctx); swLbl.orientation = LinearLayout.VERTICAL; swLbl.gravity = Gravity.END
         val swCap = text("AD BLOCKING", 10.5f, mutedC, true); swCap.letterSpacing = 0.08f
@@ -8256,14 +8266,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         swRow.addView(swLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(10) })
         swRow.addView(mainSw)
         box.addView(swRow)
-        var syncing = false
         fun applyOn(v: Boolean) {
             ht.text = if (v) "Shield is on" else "Shield is off"
+            paintShield(ic)
             showState(v)
             st.text = AdBlock.status(phone)
             st.visibility = if (v) View.VISIBLE else View.INVISIBLE
         }
-        mainSw.setOnCheckedChangeListener { _, v -> if (!syncing) { setAdblock(v); applyOn(v) } }
+        mainSw.onChange = { v -> setAdblock(v); applyOn(v) }
         val ml = text("Filters, rules and logs  \u203A", 13.5f, accent, true)
         ml.setPadding(0, dp(8), 0, dp(4))
         fx(ml, 8)
@@ -8272,7 +8282,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val pv = shieldDlg?.window?.decorView
             pv?.animate()?.translationY(resources.displayMetrics.heightPixels * 0.9f)?.setDuration(230)?.setInterpolator(android.view.animation.AccelerateInterpolator(1.6f))?.start()
             showShieldPage(0) {
-                if (adsOn != mainSw.isChecked) { syncing = true; mainSw.isChecked = adsOn; syncing = false; applyOn(adsOn) }
+                if (adsOn != mainSw.checked) { mainSw.checked = adsOn; applyOn(adsOn) }
                 pv?.animate()?.translationY(0f)?.setDuration(300)?.setInterpolator(android.view.animation.DecelerateInterpolator(2f))?.start()
             }
         }
@@ -8416,7 +8426,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         row("On this page", t.blocked.toString(), mutedC)
         cats.forEach { row(it.first, it.second.toString(), it.third) }
         box.addView(sec)
-        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         // columns for the protection settings: read the real window size, and treat any sideways screen as wide
         val dm = act.resources.displayMetrics
         val winDp = (maxOf(dm.widthPixels, 1) / dm.density).toInt()
@@ -8447,14 +8456,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             col.addView(text(label, 15f, inkC))
             col.addView(text(caption, 12f, mutedC))
             r.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val sw = Switch(ctx)
-            sw.isChecked = isOn
-            sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(knobC, Color.WHITE))
-            sw.trackTintList = android.content.res.ColorStateList(states, intArrayOf(accent, ctlC))
-            sw.setOnCheckedChangeListener { _, v -> change(v) }
+            val sw = PillToggle(ctx)
+            sw.checked = isOn
+            sw.onChange = { v -> change(v) }
             r.addView(sw)
             fx(r, 12)
-            r.setOnClickListener { sw.toggle() }
+            r.setOnClickListener { sw.performClick() }
             items.add(r)
         }
         toggle("HTTPS-only mode", "Opens sites securely", Shield.httpsOn) { Shield.httpsOn = it }
@@ -8468,26 +8475,32 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             col.setPadding(0, dp(air), 0, dp(air))
             col.addView(text(label, 15f, inkC))
             col.addView(text(caption, 12f, mutedC))
+            // the choices joined in one outlined box, as in Settings. The box sits in a holder that has the room above it
             val seg = LinearLayout(ctx); seg.orientation = LinearLayout.HORIZONTAL
             seg.setPadding(0, dp(12), 0, 0)
             segs.add(seg)
+            val track = LinearLayout(ctx); track.orientation = LinearLayout.HORIZONTAL
+            track.background = roundBg(Color.TRANSPARENT, 12, ctlC)
+            track.setPadding(dp(3), dp(3), dp(3), dp(3))
+            seg.addView(track, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val opts = listOf("ask" to "Ask", "always" to "Always", "off" to "Off")
             val views = ArrayList<TextView>()
             fun paint(sel: String) {
                 views.forEachIndexed { i, v ->
                     val on = opts[i].first == sel
-                    v.setTextColor(if (on) (skin?.onAccent ?: if (light) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()) else inkC)
-                    v.background = rounded(if (on) accent else ctlC, 14)
+                    v.setTextColor(if (on) accentInk else mutedC)
+                    v.background = if (on) roundBg(tint(accent, 0x28), 9, accent) else null
+                    v.isSelected = on
                 }
             }
             opts.forEach { (k, n) ->
-                val v = text(n, 14f, inkC, true)
+                val v = text(n, 13.5f, mutedC, true)
                 v.gravity = Gravity.CENTER
-                v.setPadding(dp(18), dp(7), dp(18), dp(7))
+                v.setPadding(0, dp(6), 0, dp(6))
                 v.setOnClickListener { change(k); paint(k) }
-                fx(v, 14)
+                fx(v, 9)
                 views.add(v)
-                seg.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(8) })
+                track.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { if (k != "ask") it.leftMargin = dp(2) })
             }
             paint(cur)
             col.addView(seg)

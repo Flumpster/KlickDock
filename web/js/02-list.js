@@ -562,11 +562,13 @@ function trashRow(x){
 function renderTrash(){
   const T = trashFound(), NB = ntBinFound(), nb = db.nbin.length, all = (db.trash || []).length, away = selecting ? awayN(T.map(x => x.l)) : 0;
   if (query) visibleLinks();   // for the number beside Everywhere
-  let h = '<div class="head thead"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length + NB.length, "result") + ' for “' + esc(query.trim()) + '”' : !all && !nb ? "Nothing deleted" : [all && plural(all, "link"), nb && plural(nb, "note")].filter(Boolean).join(" and ") + (all >= 1000 ? " · full, the oldest drop off" : " · the last 1,000 are kept")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
+  let h = '<div class="head' + (query ? "" : " thead") + '"><div><h1>' + (query ? "Search" : "Trash") + '</h1><div class="sub">' + (query ? plural(T.length + NB.length, "result") + ' for “' + esc(query.trim()) + '”' : !all && !nb ? "Nothing deleted" : [all && plural(all, "link"), nb && plural(nb, "note")].filter(Boolean).join(" and ") + (all >= 1000 ? " · full, the oldest drop off" : " · the last 1,000 are kept")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
   if (T.length) h += '<button class="btn openall" data-act="select">' + IC.select + 'Select</button>';
+  else if (query && found.all) h += ghostSelect();
+  if (query) h += ghostHead();
   if ((T.length || nb) && !query) h += '<button class="btn openall" data-tact="restoreAll">' + IC.undo + 'Restore all</button><button class="btn openall danger" data-tact="emptyAll">' + IC.trash + 'Empty</button>';
   h += '</div>' + (query ? searchBar() : "") + '<div id="clipHost"></div>';
-  if (!T.length && !NB.length && query) h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing matches</h2><p>No deleted link fits this search.</p>' + noneActs() + '</div>';
+  if (!T.length && !NB.length && query) h += '<div class="empty">' + EMPTY_ART + '<h2>Nothing matches</h2><p>Nothing in Trash fits this search.</p>' + noneActs() + '</div>';
   else if (!T.length && !NB.length) h += '<div class="empty">' + EMPTY_ART + '<h2>Trash is empty</h2><p>Links and notes you delete wait here until you restore them or delete them for good.</p></div>';
   else h += ntBinHtml(NB, T.length > 0) + (T.length ? '<div id="items" class="rows">' + T.map(trashRow).join("") + '</div>' : "");
   // like the other lists: the same place on screen after one has gone from it
@@ -712,6 +714,11 @@ function backToSpot(spot){
     return;
   }
 }
+const layoutSeg = (mode, off) => '<div class="seg' + (off ? " nsr-off" : "") + '" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"], ["grid", IC.grid, "Launcher"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + (mode === k ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '"' + (off ? " disabled" : "") + '>' + ic + '</button>').join("") + '</div>';
+// A search keeps the buttons that Everywhere has, greyed where they have nothing to do, so nothing moves when going from one to the other
+const ghostSelect = () => '<button class="btn openall nsr-off" data-act="select" disabled>' + IC.select + 'Select</button>';
+const ghostSort = t => '<select class="sortsel nsr-off" aria-label="Sort" disabled><option>' + t + '</option></select>';
+const ghostHead = () => (found.all - ntFind(false).length > 1 ? ghostSort(SORTS[sortNow()]) : "") + layoutSeg(layoutMode(), true);
 function renderMain(){
   if (held()) return;
   kzApply();   // each section has its own pinched size
@@ -733,14 +740,15 @@ function renderMain(){
   let h = '<div class="head"><div' + (own || inPriv() && !query ? ' class="fdx-own' + (own ? "" : " pvf-own") + '"' : "") + '><h1>' + (own ? '<span>' + esc(viewTitle()) + '</span><button class="icon-btn fdx-more" data-act="viewMenu" aria-label="' + (view.t === "tag" ? "Tag" : "Folder") + ' menu">' + IC.dots + '</button>' : inPriv() && !query ? '<span>' + esc(viewTitle()) + '</span><button class="pvf-lock" data-act="lockPrivate" aria-label="Lock the private folder">Lock</button>' : esc(viewTitle())) + '</h1><div class="sub">' + (query ? plural(list.length + (hereOnly() || inPriv() ? 0 : ntFind(false).length), "result") + ' for “' + esc(query.trim()) + '”' : plural(many, "link") + (view.t === "tag" ? (n => n ? ", " + plural(n, "note") : "")(db.notes.filter(n => !n.priv && hasTag(n, view.id)).length) : "") + (up ? " · in " + esc(up.name) : "")) + (away ? " · " + away + " selected out of view" : "") + '</div></div><div class="grow"></div>';
   if (query || view.t === "recent" || list.length < 2) reordering = false;
   if (many > 1 && !query && view.t !== "recent") h += '<button class="btn openall reorderbtn' + (reordering ? ' on' : '') + '" data-act="reorder"' + (list.length < 2 ? ' disabled' : '') + '>' + GRIP + '<span class="rlbl">' + (reordering ? 'Done' : 'Reorder') + '</span></button>';
-  if (many) h += '<button class="btn openall" data-act="select"' + off(1) + '>' + IC.select + 'Select</button>';
+  const beside = ntBeside(list.length);   // notes a search or a tag found too
+  if (many || query && beside) h += '<button class="btn openall' + (many ? "" : " nsr-off") + '" data-act="select"' + off(1) + '>' + IC.select + 'Select</button>';
   if (view.t === "recent" && list.length && !query) h += '<button class="btn openall" data-act="clearRecent">' + IC.x + 'Clear</button>';
   if (view.t === "moved" && list.length && !query) h += '<button class="btn openall" data-act="updateAll"' + (reordering ? ' disabled' : '') + '>' + IC.refresh + 'Update all</button>';
   if (view.t === "folder" && list.length) h += '<button class="btn openall" data-act="openAll"' + (reordering ? ' disabled' : '') + '>' + IC.tabs + 'Open all</button>';
   if (many > 1) { const cur = sortNow(); h += '<select class="sortsel" id="sortSel" aria-label="Sort"' + off(2) + '>' + sortChoices().map(k => '<option value="' + k + '"' + (cur === k ? " selected" : "") + '>' + SORTS[k] + '</option>').join("") + '</select>'; }
-  h += '<div class="seg" role="group" aria-label="Layout">' + [["cards", IC.cards, "Cards"], ["list", IC.list, "List"], ["grid", IC.grid, "Launcher"]].map(([k, ic, nm]) => '<button data-layout="' + k + '" class="' + (mode === k ? "on" : "") + '" aria-label="' + nm + '" title="' + nm + '">' + ic + '</button>').join("") + '</div></div>';
+  h += layoutSeg(mode) + '</div>';
   h += (query ? searchBar() : later && many ? laterBar(later) : "") + '<div id="clipHost"></div>';
-  const beside = ntBeside(list.length); h += beside;   // notes a search or a tag found too
+  h += beside;
   if (!list.length && beside) {} else if (!total && !query && !list.length) {
     h += '<div class="empty">' + EMPTY_ART + '<h2>Your library is empty</h2><p>Save links, sort them into folders and open them in the built-in browser or any browser on your device.</p><div class="acts"><button class="btn pri" data-act="add">' + IC.plus + 'Add a link</button><button class="btn" data-act="import">' + IC.upload + 'Import bookmarks</button>' + (SHOW_NAT && window.syncDialog && !syOn() ? '<button class="btn" data-act="gsRestore">' + IC.refresh + 'Restore from Google Drive</button>' : '') + '</div></div>';
   } else if (!list.length && inPriv() && !query) {
@@ -775,6 +783,7 @@ function renderMain(){
   const along = oldStrip && spotKey === layoutKey() ? oldStrip.scrollLeft : 0; spotKey = layoutKey();   // how far along the Pinned row was
   const keepStrip = oldStrip && pinSig && pinSig === lastPinSig ? oldStrip : null;
   $("content").innerHTML = h;
+  if (beside) ntBesideLay();   // in the same go, or the links show without them for a moment
   if (keepStrip) { const ns = $("pinStrip"); if (ns) ns.replaceWith(keepStrip); }
   if (along) { const ns = $("pinStrip"); if (ns) ns.scrollTo({ left: along, behavior: "instant" }); }
   lastPinSig = pinSig;
@@ -1177,7 +1186,7 @@ function bindList(){
     if (!text) { if (query) endSearch(); return; }
     if (!query) searchBegins();
     query = text; shown = 120; $("qClear").hidden = false;
-    typed = requestAnimationFrame(() => { if (drawnSearch !== searchKey()) renderSide(); toTop(); renderMain(); if (selecting) renderSel(); });
+    typed = requestAnimationFrame(() => { if (drawnSearch !== searchKey()) renderSide(); toTop(); renderMain(); fitHead(); if (selecting) renderSel(); });   // the heading is fitted in the same frame, or it moves in the next one
   });
   // the search key puts the keyboard away, so the results can be seen
   $("q").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); if (query) $("q").blur(); } });

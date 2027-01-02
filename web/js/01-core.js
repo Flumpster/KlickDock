@@ -902,7 +902,9 @@ function kdsGrip(list){
   strip.addEventListener("pointercancel", () => grab = null);
   place();
 }
+// Newer phones do all of it in the styles (--sfe), this is for a WebView that can't
 function sfFade(body){
+  if (window.CSS && CSS.supports("timeline-scope", "--a")) return;
   const look = () => body.classList.toggle("sf-more", body.scrollHeight - body.scrollTop - body.clientHeight > 4);
   body.addEventListener("scroll", look, { passive: true });
   if (window.ResizeObserver) { const ro = new ResizeObserver(look); ro.observe(body); [...body.children].forEach(c => ro.observe(c)); }

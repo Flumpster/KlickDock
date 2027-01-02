@@ -1485,7 +1485,7 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 .vvb .vsec { margin-right: 6px; }
 .vvs { position: absolute; right: 0; top: 0; font-size: 12.5px; font-weight: 700; } .vvs.bad { color: var(--bad); } .vvs.warn { color: var(--warn); } .vvs.ok { color: var(--ok); }
 .vvfoot { margin: 18px 6px 90px; font-size: 13.5px; line-height: 1.7; color: var(--muted); }
-.vedit .vvedit { position: absolute; right: 20px; bottom: 24px; }
+#layer .vedit .vvedit { position: absolute; right: 20px; bottom: 24px; }
 /* on wide screens the item page is a centred panel over the app, full screen only on a phone */
 @media (min-width: 720px) {
   .vedit { inset: 4vh 0; margin: 0 auto; width: min(680px, calc(100vw - 40px)); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.55), var(--shadow); overflow: hidden; }
@@ -1595,11 +1595,20 @@ button.vsyncb { background: var(--accent-soft); box-shadow: none; min-height: 0;
 #layer .modal.sf-gone:not(.km-wrap):not(.iex-wrap) { pointer-events: none; animation: sfUndim .2s ease-in forwards; }
 @keyframes sfDim { from { background-color: transparent; } }
 @keyframes sfUndim { to { background-color: transparent; } }
-#layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more { -webkit-mask-image: linear-gradient(#000 calc(100% - 80px), transparent); mask-image: linear-gradient(#000 calc(100% - 80px), transparent); }
-/* no buttons underneath, so only the very end fades */
-#layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more:has(+ .sh-foot:empty) { -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
-/* a window on the bottom edge of the screen with no buttons runs straight off it */
-@media (max-width: 719px) { #layer .modal:not(.km-wrap):not(.iex-wrap) .sh-body.sf-more:has(+ .sh-foot:empty) { -webkit-mask-image: none; mask-image: none; } }
+/* The end of a long window fades while there is more below. It is a strip over the list whose strength follows the scrolling in the phone's own drawing
+   thread (--sfe). As a mask switched on and off from a scroll event it came a few frames late on a fast swipe, and that flickered. */
+#layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet { timeline-scope: --sfe; }
+#layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet > .sh-body { scroll-timeline: --sfe block; }
+#layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet > .sh-foot { position: relative; }
+#layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet > .sh-foot::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 80px; pointer-events: none; opacity: 0; background: linear-gradient(transparent, var(--surface)); }
+/* no buttons underneath, so only the very end fades. On the bottom edge of a phone the list runs straight off it */
+@media (min-width: 720px) { #layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet:has(> .sh-foot:empty)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; pointer-events: none; opacity: 0; background: linear-gradient(transparent, var(--surface)); } }
+@supports (timeline-scope: --a) { #layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet > .sh-foot::before, #layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet:has(> .sh-foot:empty)::after { animation: sfEnd linear both; animation-timeline: --sfe; animation-range: calc(100% - 28px) 100%; } }
+@keyframes sfEnd { from { opacity: 1; } to { opacity: 0; } }
+@supports not (timeline-scope: --a) {
+  #layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet > .sh-foot::before, #layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet:has(> .sh-foot:empty)::after { transition: opacity .15s; }
+  #layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet > .sh-body.sf-more + .sh-foot::before, #layer .modal:not(.km-wrap):not(.iex-wrap):not(.nte-win) > .sheet:has(> .sh-body.sf-more + .sh-foot:empty)::after { opacity: 1; }
+}
 #layer .modal.ep-win > .sheet { animation: epUp .3s cubic-bezier(.2,.8,.2,1); will-change: transform; }
 #layer .modal.ep-win.ep-out > .sheet { animation: epDown .2s ease-in forwards, epGone .2s forwards; pointer-events: none; }
 #layer .modal.ep-win.ep-out { background: transparent; transition: background .2s; }
@@ -2795,3 +2804,8 @@ body.selecting #content .nte-pin { display: none; }
 .nst-say { display: block; }
 .kset-pane[data-pane="notes"] .ksd-h { margin-top: 18px; }
 .kset-pane[data-pane="notes"] .ksd-h:first-child { margin-top: 0; }
+
+/* buttons that only keep their place while a search is on one section (nsr-) */
+#content .head .nsr-off { opacity: .4; pointer-events: none; }
+@media (max-width: 760px) { .nte-head .pvf-own .pvf-lock { margin: -2px 0 -3px; } }   /* no taller than the other notes' heading, so the filters stay put */
+html[data-tz] .picrow .picbtns.v .btn { font-size: min(calc(14px + var(--z-tButtons, 0px)), 14.5px); padding: 0 8px; }   /* with the biggest text the words ran out of the button */

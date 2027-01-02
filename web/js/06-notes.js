@@ -218,15 +218,20 @@ function renderNotes(){
   if (query) visibleLinks();   // for the number beside Everywhere
   const L = query ? ntFind(true) : ntSorted(ntFind(true)), all = !view.id, priv = ntPrivView(), sort = NT_SORTS[db.settings.noteSort] ? db.settings.noteSort : "edited";
   const pinned = query || view.id === "rem" ? [] : L.filter(n => n.pin), rest = pinned.length ? L.filter(n => !n.pin) : L;
-  let h = '<div class="head nte-head"><div' + (priv && !query ? ' class="fdx-own pvf-own"' : "") + '><h1>' + (query ? "Search" : priv ? '<span>Private notes</span><button class="pvf-lock" data-act="lockPrivate" aria-label="Lock the private notes">Lock</button>' : "Notes") + '</h1><div class="sub">' + (query ? plural(L.length, "result") + ' for “' + esc(query.trim()) + '”' : plural(L.length, view.id === "rem" ? "reminder" : "note")) + '</div></div><div class="grow"></div>';
+  let h = '<div class="head' + (query && !priv ? "" : " nte-head") + '"><div' + (priv && !query ? ' class="fdx-own pvf-own"' : "") + '><h1>' + (query ? "Search" : priv ? '<span>Private notes</span><button class="pvf-lock" data-act="lockPrivate" aria-label="Lock the private notes">Lock</button>' : "Notes") + '</h1><div class="sub">' + (query ? plural(L.length, "result") + ' for “' + esc(query.trim()) + '”' : plural(L.length, view.id === "rem" ? "reminder" : "note")) + '</div></div><div class="grow"></div>';
+  // the filters under the heading keep their place too, so a short list has the same buttons, greyed
+  const open = query ? 0 : db.notes.filter(n => !n.priv).length;
   if (L.length) h += '<button class="btn openall" data-act="select">' + IC.select + 'Select</button>';
-  if (L.length > 1 && !query && view.id !== "rem") h += '<select class="sortsel" id="ntSort" aria-label="Sort">' + Object.keys(NT_SORTS).map(k => '<option value="' + k + '"' + (k === sort ? " selected" : "") + '>' + NT_SORTS[k] + '</option>').join("") + '</select>';
+  else if (open || query && !priv && found.all) h += ghostSelect();
+  if (open > 1 && (L.length < 2 || view.id === "rem")) h += ghostSort(view.id === "rem" ? "By date" : NT_SORTS[sort]);
+  else if (L.length > 1 && !query) h += '<select class="sortsel" id="ntSort" aria-label="Sort">' + Object.keys(NT_SORTS).map(k => '<option value="' + k + '"' + (k === sort ? " selected" : "") + '>' + NT_SORTS[k] + '</option>').join("") + '</select>';
+  if (query && !priv) h += ghostHead();
   if (!query) h += '<button class="btn openall nte-dots" data-nta="menu" aria-label="More">' + IC.dots + '</button>';
   h += '</div>' + (query ? searchBar() : ntBar0()) + '<div id="clipHost"></div>';
   if (!L.length) h += '<div class="empty">' + EMPTY_ART + '<h2>' + (query ? "Nothing matches" : priv ? "No private notes" : view.id === "rem" ? "No reminders" : "No notes yet") + '</h2><p>' +
     (query ? "No note fits this search." : priv ? "Notes in here are encrypted and stay out of search. Notes on private links are kept here too." : view.id === "rem" ? "Open a note and tap the bell to be reminded of it." : "Write anything down, tick off a list, or put a note on a link from the link’s ⋯ menu.") + '</p>' +
     (query ? noneActs() : '<div class="acts"><button class="btn pri" data-nta="new">' + IC.plus + 'New note</button>' + (all ? '<button class="btn" data-nta="import">' + IC.upload + 'Import notes</button>' : "") + '</div>') + '</div>';
-  else h += (pinned.length ? '<div class="sec-t">' + IC.pin + 'Pinned</div><div class="nte-wall" data-w="p"></div>' + (rest.length ? '<div class="sec-t">' + IC.note + 'Everything else</div>' : "") : "") + (rest.length ? '<div class="nte-wall" data-w="r"></div>' : "");
+  else h += (pinned.length ? '<div class="sec-t">' + IC.pin + 'Pinned</div><div class="nte-wall" data-w="p"></div>' + (rest.length ? '<div class="sec-t">' + IC.note + 'Everything else</div>' : "") : "") + (rest.length ? (query && !priv ? '<div class="sec-t">' + IC.note + 'Notes</div>' : "") + '<div class="nte-wall" data-w="r"></div>' : "");
   const key = "notes|" + view.id + "|" + query, top = drawnAs === key && !atTop ? $("content").scrollTop : 0, walls = $("content").querySelectorAll(".nte-wall"), many = top ? [...walls].reduce((n, b) => Math.max(n, b._i || 0), 0) : 0;
   drawnAs = key; lastPinSig = "";
   $("content").innerHTML = h;
@@ -240,7 +245,7 @@ function renderNotes(){
 function ntBeside(links){
   const L = query ? hereOnly() || inPriv() ? [] : ntFind(false) : view.t === "tag" ? ntSorted(db.notes.filter(n => !n.priv && hasTag(n, view.id))) : [];
   if (!L.length) return "";
-  setTimeout(ntBesideLay); ntFew = L;
+  ntFew = L;
   return '<div class="sec-t">' + IC.note + 'Notes</div><div class="nte-wall" data-w="b"></div>' + (L.length > NT_FEW ? '<button type="button" class="btn more-note" data-nta="all">Show all ' + L.length + ' notes</button>' : "") + (links ? '<div class="sec-t">' + IC.layers + 'Links</div>' : "");
 }
 const NT_FEW = 6; let ntFew = [];
