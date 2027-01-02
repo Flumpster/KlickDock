@@ -616,8 +616,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
     private val bgC: Int get() = skin?.bg ?: (if (priv) (if (light) 0xFFE4DCF3.toInt() else 0xFF1D1630.toInt()) else if (light) 0xFFE8E4DA.toInt() else 0xFF0F1115.toInt())
     private val barC: Int get() = skin?.bar ?: (if (priv) (if (light) 0xFFDDD3F2.toInt() else 0xFF2A2140.toInt()) else if (light) 0xFFDCD6C8.toInt() else 0xFF171A21.toInt())
     private val chipC: Int get() = skin?.chip ?: (if (priv) (if (light) 0xFFEAE4F7.toInt() else 0xFF3A2F57.toInt()) else if (light) 0xFFF7F5F0.toInt() else 0xFF1E222B.toInt())
-    /** Cards and chips in the Shield windows: light beige in the light theme, like the cards in the app's pages. */
-    private val cardC: Int get() = if (priv) chipC else if (light) 0xFFF7F5F0.toInt() else chipC
+    /** Cards and chips in the windows: the chosen theme's own, like the cards in the app's pages. */
+    private val cardC: Int get() = chipC
     /** The Shield windows themselves: the same beige as the dialogs in the app's pages. */
     private val sheetC: Int get() = skin?.sheet ?: (if (priv) (if (light) 0xFFF0ECFA.toInt() else barC) else if (light) 0xFFF2EFE8.toInt() else barC)
     private val chipOnC: Int get() = skin?.chipOn ?: (if (priv) (if (light) 0xFFDDD3F2.toInt() else 0xFF4A3D6E.toInt()) else if (light) 0xFFEDE8DC.toInt() else 0xFF2B303C.toInt())
@@ -843,6 +843,7 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             if (focused) {
                 noMenuUntil = android.os.SystemClock.uptimeMillis() + 150   // no copy/paste menu over the keyboard on the first tap (short, so a double tap shows its menu at once)
                 address.setText(current?.url ?: "")
+                address.selectAll()   // at once, or the cross shows for a frame where the mic belongs
                 address.post { address.selectAll(); showKeyboard(); address.postDelayed({ if (address.hasFocus()) showKeyboard() }, 150) }
             } else { hideSuggest(); showAddress(); postDelayed({ dropIdleKeys() }, 350L) }
             updateNav()   // while typing, back, forward and reload give way to the search engine button, like on a new tab
@@ -949,6 +950,8 @@ class BrowserView(private val act: MainActivity) : FrameLayout(act) {
             b.background = android.graphics.drawable.InsetDrawable(RippleDrawable(android.content.res.ColorStateList.valueOf(if (light) 0x22000000 else 0x33FFFFFF), ring, press), dp(2))
             b.setPadding(0, 0, 0, 0)
         }
+        fx(engBtn, 100); fx(shieldBtn, 18)   // their press wash is dark in the light look and light in the dark one
+        if (android.os.Build.VERSION.SDK_INT >= 29) address.textCursorDrawable = cursorPic()
         tabsBtn.background = ripple(0)
         tabsNum.setTextColor(inkC)
         tabsNum.background = GradientDrawable().also { it.cornerRadius = dp(7).toFloat(); it.setColor(0); it.setStroke(dp(2), inkC) }
@@ -4037,10 +4040,11 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         } catch (ex: Exception) { }
         val wide = if (devMode) DevTools.webWidth(act) else 0
         if (wide > 0) { sv.settings.useWideViewPort = true; sv.settings.loadWithOverviewMode = true }
+        val count = startWords()
         val html = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"" + (if (wide > 0) "width=$wide" else "width=device-width,initial-scale=1") + "\"><style>" +
             "html,body{margin:0;background:" + hex(bgC) + ";color:" + hex(inkC) + ";font-family:sans-serif;-webkit-tap-highlight-color:transparent}" +
-            "body{padding:6vh 16px 28px;text-align:center;display:flex;flex-direction:column;align-items:center;min-height:100vh;box-sizing:border-box}" +
-            ".br{display:flex;align-items:center;justify-content:center;gap:14px;font-weight:800;font-size:34px;letter-spacing:-.02em;margin:2vh 0 5vh}" +
+            "body{padding:calc(var(--h,100vh)*.06) 16px 28px;text-align:center;display:flex;flex-direction:column;align-items:center;min-height:var(--h,100vh);box-sizing:border-box}" +
+            ".br{display:flex;align-items:center;justify-content:center;gap:14px;font-weight:800;font-size:34px;letter-spacing:-.02em;margin:calc(var(--h,100vh)*.02) 0 calc(var(--h,100vh)*.05)}" +
             ".br svg{width:56px;height:56px}.br em{font-style:normal}.br em b{color:" + hex(accent) + "}" +
             ".g{display:flex;flex-wrap:wrap;justify-content:center;gap:22px 10px;width:100%;max-width:760px;margin:-3px auto;padding:3px 0;overflow:hidden}.g.all{max-height:none!important}" +
             ".sa[hidden]{display:none}.sa{display:inline-flex;align-items:center;gap:8px;margin:26px auto 0;padding:10px 18px;border:0;border-radius:20px;background:transparent;color:" + hex(inkC) + ";font-size:16px}.sa:active{background:" + hex(chipC) + "}.sa svg{width:16px;height:16px;transition:transform .2s}.g.all+.sa svg{transform:rotate(180deg)}" +
@@ -4056,11 +4060,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             "</style></head><body><div class=\"br\">" + logo + "<em>Klick<b>Dock</b></em></div><div class=\"g\">" + tiles + "</div>" +
             "<button class=\"sa\" id=\"sa\" hidden><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 9l6 6 6-6\"/></svg><span id=\"sat\">Show all</span></button>" +
             "<div class=\"sp\"></div>" +
-            "<div class=\"sh\" id=\"sh\" onclick=\"KDStart.shield()\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"" + hex(accent) + "\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M12 2.2l8.8 3.3v5.6c0 5.4-3.7 9.3-8.8 10.9c-5.1-1.6-8.8-5.5-8.8-10.9V5.5zM8.7 11l-1.6 1.6L10.9 16.4L17 10.1L15.4 8.5L10.9 13.2z\"/></svg><span id=\"shc\" style=\"display:inline\"></span></div>" +
+            "<div class=\"sh\" id=\"sh\" onclick=\"KDStart.shield()\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"" + hex(accent) + "\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M12 2.2l8.8 3.3v5.6c0 5.4-3.7 9.3-8.8 10.9c-5.1-1.6-8.8-5.5-8.8-10.9V5.5zM8.7 11l-1.6 1.6L10.9 16.4L17 10.1L15.4 8.5L10.9 13.2z\"/></svg><span id=\"shc\" style=\"display:inline\">" + count + "</span></div>" +
             "<script>var g=document.querySelector('.g'),sa=document.getElementById('sa'),held=false,tm=0;" +
-            "function fit(){var a=g.querySelectorAll('a'),tops=[];g.classList.remove('all');g.style.maxHeight='none';for(var i=0;i<a.length;i++){var t=a[i].offsetTop;if(tops.indexOf(t)<0)tops.push(t)}" +
-            "tops.sort(function(x,y){return x-y});if(tops.length>2){g.style.maxHeight=(tops[2]-g.offsetTop-22)+'px';sa.hidden=false}else{sa.hidden=true}document.getElementById('sat').textContent='Show all'}" +
-            "fit();window.addEventListener('resize',fit);" +
+            "function fit(){var a=g.querySelectorAll('a'),tops=[],all=g.classList.contains('all');g.classList.remove('all');g.style.maxHeight='none';for(var i=0;i<a.length;i++){var t=a[i].offsetTop;if(tops.indexOf(t)<0)tops.push(t)}" +
+            "tops.sort(function(x,y){return x-y});if(tops.length>2){g.style.maxHeight=(tops[2]-g.offsetTop-22)+'px';sa.hidden=false}else{sa.hidden=true;all=false}g.classList.toggle('all',all);document.getElementById('sat').textContent=all?'Show less':'Show all'}" +
+            // the keyboard takes a big piece off the height and nothing off the width. The page keeps its shape then, or everything on it would move
+            "var W=0,H=0;function size(){var w=innerWidth,h=innerHeight;if(w===W&&h<H-120)return;H=h;document.documentElement.style.setProperty('--h',h+'px');if(w!==W){W=w;fit()}}" +
+            "size();window.addEventListener('resize',size);" +
             "sa.onclick=function(){g.classList.toggle('all');document.getElementById('sat').textContent=g.classList.contains('all')?'Show less':'Show all'};" +
             // a finger is never quite still, so a hold only gives up once it has really moved
             "var at=null,sx=0,sy=0;function hold(){if(!at||held)return;held=true;clearTimeout(tm);var r=at.getBoundingClientRect();KDStart.hold(at.dataset.d,at.dataset.u,at.dataset.t,r.left,r.top,r.right,r.bottom)}" +
@@ -4072,7 +4078,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             (if (dim) DARK_JS else "") +
             (if (devMode && DevTools.slow(act)) DevTools.slowJs(true) else "") +
             "</script></body></html>"
-        val same = html.replace(" $SEEN_DARK\"", "\"")   // a tile found since then is on the page already
+        val same = html.replace(" $SEEN_DARK\"", "\"").replace(">$count</span></div>", "></span></div>")   // a tile found since then is on the page already
         if (sv.tag != same) {   // loading the same page again would blink its icons
             sv.tag = same
             sv.setBackgroundColor(bgC)
@@ -4428,6 +4434,14 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // menus stand at a fixed spot on the screen, which is somewhere else once it has been turned
+        val across = newConfig.screenWidthDp
+        if (across != acrossWas) {
+            acrossWas = across
+            listOf(flyPw, menuPw, transPw, editPw).forEach { try { it?.dismiss() } catch (e: Exception) { } }
+            hideSuggest()
+            if (listShown) hideAf()
+        }
         switchDone()
         barsAway(false, false)
         railTall = 0
@@ -4435,11 +4449,13 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         for (r in ArrayList(resizers)) r()
     }
 
+    private var acrossWas = resources.configuration.screenWidthDp
+
     /** Open windows that size themselves to the screen, so they can follow a rotation. */
     private val resizers = ArrayList<() -> Unit>()
     private fun followScreen(d: android.app.Dialog, size: () -> Unit) {
         resizers.add(size); size()
-        d.setOnDismissListener { resizers.remove(size) }
+        whenGone(d) { resizers.remove(size) }
     }
 
     private fun hostOf(u: String): String = try { Uri.parse(u).host?.removePrefix("www.") ?: u } catch (e: Exception) { u }
@@ -4457,6 +4473,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
 
     /** Asks the library whether this page is saved, and shows the star filled or not. */
     fun starAgain() = refreshStar()
+    private var starState = "none"   // what the library said: none, saved or later
+    private val starLate = Runnable { paintStar() }
 
     private fun refreshStar(tries: Int = 0) {
         val url = starFor
@@ -4466,7 +4484,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             // the library page wasn't ready to answer (just started or busy), so ask again shortly instead of leaving the star unlit
             if (st == "err") { if (tries < 4) starBtn.postDelayed({ refreshStar(tries + 1) }, 700L * (tries + 1)); return@saveInfo }
             val on = st != "none"
-            if (on != starSaved || id != starId) { starSaved = on; starId = id; paintStar() }
+            removeCallbacks(starLate)
+            starSaved = on; starId = id; starState = st
+            paintStar()
         }
     }
 
@@ -4513,6 +4533,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                         if (t.trFrom.isEmpty()) t.trFrom = res.from
                         t.web.evaluateJavascript("window.__kdT&&__kdT.apply(" + org.json.JSONArray(res.texts).toString() + ")") { translateStep(t, run) }
                     } else if (++t.trFails < 3) again(3000L)
+                    else if (t.trFrom.isNotEmpty()) { t.trFails = 0; again(15000L) }   // part of it is translated, so Undo stays and the rest is tried later
                     else { t.trLang = null; act.toast("Couldn’t translate this page"); updateNav() }
                 }
             }.start()
@@ -4595,6 +4616,8 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         frame.background = GradientDrawable().also { it.cornerRadius = dp(18).toFloat(); it.setColor(sheetC); it.setStroke(dp(1), ctlC) }
         frame.clipToOutline = true; frame.elevation = dp(10).toFloat()
         frame.addView(col)
+        val clear = accent and 0x00FFFFFF   // the gold line every menu has
+        frame.addView(View(context).also { it.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(clear, accent, accent, clear)) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).also { lp -> lp.gravity = Gravity.TOP })
         val sw = rightEdge()
         val w = minOf(dp(320), sw - dp(24))
         frame.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
@@ -4794,7 +4817,12 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         starBtn.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
         translateBtn.visibility = if (!typing && pageUrl.isNotEmpty() && !hostOf(pageUrl).startsWith("translate.google") && !isBank(hostOf(pageUrl), current?.priv == true) && (current?.trLang != null || hostOf(pageUrl).endsWith(".translate.goog") || pageNeedsTranslate(current, pageUrl))) View.VISIBLE else View.GONE
         translateBtn.setColorFilter(if (current?.trLang != null) accent else inkC)
-        if (pageUrl != starFor) { starFor = pageUrl; starSaved = false; starId = ""; paintStar(); refreshStar() }
+        if (pageUrl != starFor) {
+            starFor = pageUrl; starSaved = false; starId = ""; starState = "none"
+            // between two saved pages the star would go hollow and fill again, so it is left as it looks until the library has answered
+            removeCallbacks(starLate)
+            if (pageUrl.isEmpty() || priv) paintStar() else { postDelayed(starLate, 150L); refreshStar() }
+        }
         siteIcon.visibility = if (!typing && pageUrl.isNotEmpty()) View.VISIBLE else View.GONE
         shieldBtn.visibility = siteIcon.visibility
         shieldLine.visibility = siteIcon.visibility
@@ -4845,10 +4873,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     }
 
     private fun startCount(sv: WebView) {
-        Shield.flush()
-        val n = Shield.week()
-        sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + (if (n == 0L) "Shield is on" else "$n blocked this week") + "'", null)
+        sv.evaluateJavascript("var e=document.getElementById('shc');if(e)e.textContent='" + startWords() + "'", null)
     }
+    private fun startWords(): String { Shield.flush(); val n = Shield.week(); return if (n == 0L) "Shield is on" else "$n blocked this week" }
 
     private var startHeld: Tab? = null   // the tab the start page is making way for
     /** A page that has been out of sight takes a few frames to draw again, so the start page stays over it until then. */
@@ -5046,6 +5073,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private fun styleFind() {
         findBar.setBackgroundColor(addrRowC)
         findBox.setTextColor(inkC); findBox.setHintTextColor(mutedC)
+        typeColours(findBox)
         findBox.background = GradientDrawable().also { it.cornerRadius = dp(20).toFloat(); it.setColor(addrBoxC); it.setStroke(dp(3) / 2, edgeC) }
         findCount.setTextColor(mutedC)
         findBtns.forEach { it.setColorFilter(inkC); it.background = ripple(0) }
@@ -5128,8 +5156,24 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             return r
         }
 
+        var gone: Pair<String, String>? = null   // what Clear history took, until the window closes
         fun fill() {
             list.removeAllViews()
+            if (onHistory && gone != null && history.all().isEmpty()) {
+                val (pages, seen) = gone!!
+                val row = LinearLayout(ctx)
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(dp(4), dp(14), dp(4), dp(14))
+                row.addView(txt(ctx, "History cleared", 15f, inkC), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(pill(ctx, "Undo", true, true) {
+                    gone = null
+                    history.load(pages); suggest.loadVisited(seen)
+                    saveHistoryNow(); past.edit().putString("visited", seen).apply()
+                    fill()
+                })
+                list.addView(row)
+                return
+            }
             val words = find.text.toString().lowercase().trim().split(' ').filter { it.isNotEmpty() }
             fun hit(url: String, title: String): Boolean { val h = (url + " " + title).lowercase(); return words.all { h.contains(it) } }
             var n = 0
@@ -5174,20 +5218,20 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
             }
             if (n == 0) list.addView(txt(ctx, if (words.isNotEmpty()) "Nothing matches." else if (onHistory) "No history yet." else "No saved links yet. Tap the star in the address bar to save a page.", 14f, mutedC).also { it.setPadding(dp(4), dp(14), dp(4), dp(14)) })
             if (more) list.addView(pill(ctx, "Show more", false, true) { shown += 100; fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
-            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { forgotten++; history.clear(); suggest.clearVisited(); past.edit().remove("visited").remove("history").apply(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
+            if (onHistory && history.all().isNotEmpty() && words.isEmpty()) list.addView(pill(ctx, "Clear history", false, true) { gone = history.json() to suggest.visitedJson(); forgotten++; history.clear(); suggest.clearVisited(); past.edit().remove("visited").remove("history").apply(); fill(); toTop(list) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = dp(10) })
         }
 
         fun drawTabs() {
             tabsRow.removeAllViews()
             listOf("Bookmarks" to false, "History" to true).forEach { (label, h) ->
-                tabsRow.addView(chip(ctx, label, onHistory == h) { onHistory = h; shown = 100; drawTabs(); fill() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { if (h) it.leftMargin = dp(8) })
+                tabsRow.addView(chip(ctx, label, onHistory == h) { onHistory = h; shown = 100; drawTabs(); fill(); toTop(list) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { if (h) it.leftMargin = dp(8) })
             }
         }
 
         find.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) { }
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) { }
-            override fun afterTextChanged(s: android.text.Editable?) { shown = 100; fill() }
+            override fun afterTextChanged(s: android.text.Editable?) { shown = 100; fill(); toTop(list) }
         })
         val head = LinearLayout(ctx); head.orientation = LinearLayout.VERTICAL
         head.isFocusableInTouchMode = true   // so the keyboard waits for a tap on the search box
@@ -5417,7 +5461,7 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
         val url = t.web.url ?: t.url
         if (url.isEmpty() || priv) { openMenu(t, "none"); return }
         // the menu opens at once on what the star already knows, and is drawn again only if the library says otherwise
-        val guess = if (starFor == url && starSaved) "saved" else "none"
+        val guess = if (starFor == url && starSaved) starState else "none"
         openMenu(t, guess)
         val shown = menuPw
         act.saveState(url) { st ->
@@ -5764,61 +5808,40 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
     private var menuGlideFrom: IntArray? = null
 
     private var saveToast: View? = null
-    /** A pill toast in the app's colours: a green tick, the message, and an Edit button inside a thin ring that counts down over 8 seconds. */
-    fun editToast(msg: String, id: String) = ringToast(msg, "Edit", true) { act.editLinkFromBrowser(id) }
+    /** The message after saving a page, with the same look and time as the library's messages (.toast in style.css). */
+    fun editToast(msg: String, id: String) = actToast(msg, "Edit") { act.editLinkFromBrowser(id) }
 
-    fun ringToast(msg: String, label: String, ticked: Boolean, tap: () -> Unit) {
+    fun actToast(msg: String, label: String, tap: () -> Unit) {
         saveToast?.let { removeView(it) }
         val box = LinearLayout(context)
         box.orientation = LinearLayout.HORIZONTAL
         box.gravity = Gravity.CENTER_VERTICAL
-        box.setPadding(dp(14), dp(8), dp(10), dp(8))
-        val bg = GradientDrawable(); bg.cornerRadius = dp(32).toFloat(); bg.setColor(chipC); bg.setStroke(dp(1), ctlC)
-        box.background = bg
+        box.setPadding(dp(16), dp(10), dp(10), dp(10))
+        val fill = android.animation.ArgbEvaluator().evaluate(if (light && skin == null) 0.24f else 0.15f, bgC, accent) as Int
+        box.background = roundBg(fill, 16, accent)
         box.elevation = dp(8).toFloat()
-        val tick = android.widget.TextView(context)
-        tick.text = "\u2713"; tick.textSize = 13f; tick.typeface = Typeface.DEFAULT_BOLD; tick.gravity = Gravity.CENTER
-        tick.setTextColor(0xFF06210F.toInt())
-        tick.background = GradientDrawable().also { it.shape = GradientDrawable.OVAL; it.setColor(okC) }
-        if (ticked) box.addView(tick, LinearLayout.LayoutParams(dp(22), dp(22)).also { it.rightMargin = dp(10) })
-        val tv = android.widget.TextView(context)
-        tv.text = msg; tv.setTextColor(inkC); tv.textSize = 14.5f
-        box.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val div = View(context); div.setBackgroundColor(ctlC)
-        box.addView(div, LinearLayout.LayoutParams(dp(1), dp(22)).also { it.setMargins(dp(12), 0, dp(6), 0) })
-        var progress = 1f
-        val ringView = object : View(context) {
-            private val pt = Paint(Paint.ANTI_ALIAS_FLAG).also { it.style = Paint.Style.STROKE; it.strokeWidth = dp(2).toFloat() + dp(1) / 2f; it.strokeCap = Paint.Cap.ROUND }
-            override fun onDraw(c: Canvas) {
-                val inset = pt.strokeWidth / 2f
-                val r = RectF(inset, inset, width - inset, height - inset)
-                pt.color = lineC; c.drawArc(r, 0f, 360f, false, pt)
-                pt.color = accent; c.drawArc(r, -90f, 360f * progress, false, pt)
-            }
-        }
-        val edit = FrameLayout(context)
-        edit.addView(ringView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val b = android.widget.TextView(context)
-        b.text = label; b.setTextColor(accentInk); b.textSize = if (label.length > 4) 12f else 13.5f; b.typeface = Typeface.DEFAULT_BOLD; b.gravity = Gravity.CENTER
-        edit.addView(b, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        fx(edit, 23)
-        box.addView(edit, LinearLayout.LayoutParams(dp(46), dp(46)))
-        val lp = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        lp.setMargins(dp(14), 0, dp(14), dp(22))
-        addView(box, lp)
+        val big = resources.configuration.screenWidthDp >= 900
+        if (big) box.minimumHeight = dp(60)
+        val face = if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, 600, false) else Typeface.DEFAULT_BOLD
+        val b = txt(context, label, if (big) 15.5f else 15f, onAccent, true)
+        b.gravity = Gravity.CENTER
+        b.setPadding(dp(16), 0, dp(16), 0)
+        b.background = roundBg(accent, 11)
+        fx(b, 11)
+        b.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val tv = txt(context, msg, if (big) 15.5f else 15f, inkC)
+        tv.typeface = face
+        // long words wrap, and never push the button out
+        tv.maxWidth = (minOf(dp(520), width - dp(28)) - b.measuredWidth - dp(38)).coerceAtLeast(dp(80))
+        box.addView(tv)
+        box.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).also { it.leftMargin = dp(12) })
+        addView(box, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.setMargins(dp(14), 0, dp(14), dp(24)) })
         saveToast = box
-        val anim = android.animation.ValueAnimator.ofFloat(1f, 0f)
-        anim.duration = 8000
-        anim.interpolator = android.view.animation.LinearInterpolator()
-        anim.addUpdateListener { progress = it.animatedValue as Float; ringView.invalidate() }
-        val end = Runnable { if (saveToast === box) { saveToast = null; removeView(box) } }
-        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
-            private var cancelled = false
-            override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
-            override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) end.run() }
-        })
-        anim.start()
-        edit.setOnClickListener { anim.cancel(); end.run(); tap() }
+        box.alpha = 0f; box.translationY = dp(12).toFloat()
+        box.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        val end = Runnable { if (saveToast === box) { saveToast = null; b.isClickable = false; box.animate().alpha(0f).setDuration(140).withEndAction { removeView(box) }.start() } }
+        postDelayed(end, 7000L)
+        b.setOnClickListener { removeCallbacks(end); end.run(); tap() }
     }
 
     private var lastMenuState = "none"
@@ -6220,7 +6243,9 @@ return o.join(String.fromCharCode(10))}catch(err){return 'The page could not be 
                 val user = EditText(ctx); user.hint = "User name"; user.setSingleLine(true)
                 val pass = EditText(ctx); pass.hint = "Password"; pass.setSingleLine(true)
                 pass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                box.addView(user); box.addView(pass)
+                listOf(user, pass).forEach { winField(it); it.textSize = 15f }
+                box.addView(user)
+                box.addView(pass, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(10) })
                 AlertDialog.Builder(ctx).setTitle("Sign in to $host").setMessage(realm).setView(box)
                     .setPositiveButton("Sign in") { _, _ -> handler.proceed(user.text.toString(), pass.text.toString()) }
                     .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
@@ -6811,9 +6836,45 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         v.post { v.animate().translationY(0f).setDuration(300).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start() }
     }
 
-    fun themeDialog(d: AlertDialog) {
-        placeLow(d.window, barC)
+    /** How dark it gets behind a window, the same as behind the library's. */
+    private fun shade(w: android.view.Window?) { w?.setDimAmount(if (light) 0.45f else 0.55f) }
+
+    /** Runs when the window is gone, without taking its dismiss listener, which can have another job. */
+    private fun whenGone(d: android.app.Dialog, run: () -> Unit) {
+        d.window?.decorView?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { }
+            override fun onViewDetachedFromWindow(v: View) { run() }
+        })
+    }
+
+    /** The keyboard's own key goes from box to box, and from the last one it does what the main button does. */
+    private fun keysGo(inside: View, run: () -> Unit) {
+        val boxes = ArrayList<EditText>()
+        fun look(v: View) { if (v is EditText) { if (v.maxLines == 1) boxes.add(v) } else if (v is ViewGroup) for (k in 0 until v.childCount) look(v.getChildAt(k)) }
+        look(inside)
+        boxes.forEachIndexed { i, e ->
+            val last = i == boxes.size - 1
+            e.imeOptions = (if (last) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT) or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            if (last) e.setOnEditorActionListener { _, a, ev -> if (a == EditorInfo.IME_ACTION_DONE || ev?.action == KeyEvent.ACTION_DOWN) { run(); true } else false }
+        }
+    }
+
+    /** The cursor, the handles and the marked words of a box in the app's colour instead of Android's. */
+    private fun typeColours(e: EditText) {
+        e.highlightColor = tint(accent, if (light) 0x55 else 0x4D)
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        e.textCursorDrawable = cursorPic()
+        e.setTextSelectHandleLeft(DropHandle(0.75f)); e.setTextSelectHandleRight(DropHandle(0.25f)); e.setTextSelectHandle(DropHandle(0.5f))
+    }
+    private fun cursorPic() = GradientDrawable().also { it.setColor(accent); it.setSize(dp(2), 0) }
+
+    /** [follow] fits the window again when the screen is turned. The Shield panel is made again instead. */
+    fun themeDialog(d: AlertDialog, follow: Boolean = true) {
+        placeLow(d.window, sheetC)
+        shade(d.window)
         slideIn(d.window)
+        if (follow) { val fit = { placeLow(d.window, sheetC) }; resizers.add(fit); whenGone(d) { resizers.remove(fit) } }
+        d.window?.decorView?.let { v -> keysGo(v) { d.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick() } }
         // the same buttons as the app's own windows
         listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach { which ->
             val b = d.getButton(which) ?: return@forEach
@@ -6821,6 +6882,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             b.isAllCaps = false
             b.setTextColor(if (main) onAccent else inkC)
             b.background = if (main) roundBg(accent, 12, accent) else roundBg(cardC, 12, lineCtl())
+            fx(b, 12)
             b.setPadding(dp(18), 0, dp(18), 0)
             (b.layoutParams as? ViewGroup.MarginLayoutParams)?.let { it.leftMargin = dp(8); b.layoutParams = it }
         }
@@ -6862,6 +6924,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val v = TextView(ctx); v.text = t; v.textSize = size; v.setTextColor(color)
         if (bold) v.setTypeface(null, android.graphics.Typeface.BOLD)
         return v
+    }
+
+    /** Another list has come in place of this one, so it starts at its top. */
+    private fun toTop(v: View) {
+        var p = v.parent
+        while (p is View) { if (p is android.widget.ScrollView) { p.scrollTo(0, 0); return }; p = (p as View).parent }
     }
 
     private fun section(ctx: Context, t: String): TextView {
@@ -7014,6 +7082,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val e = EditText(ctx)
         e.hint = hint; e.setText(text); e.setSingleLine(true)
         e.setTextColor(inkC); e.setHintTextColor(mutedC); e.textSize = 15f
+        typeColours(e)
         e.background = roundBg(fieldC, 14, lineCtl())
         e.setPadding(dp(14), dp(11), dp(14), dp(11))
         e.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -7183,7 +7252,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     fun winField(e: EditText) {
         e.background = roundBg(fieldC, 12, lineCtl())
         e.setPadding(dp(14), dp(12), dp(14), dp(12))
-        e.setTextColor(inkC)
+        e.setTextColor(inkC); e.setHintTextColor(mutedC)
+        typeColours(e)
     }
 
     private fun toggleBox(ctx: Context, sw: View, lbl: TextView): LinearLayout {
@@ -7348,6 +7418,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         val keepOnDismiss = resizers.last()
         dlg.setOnDismissListener { resizers.remove(keepOnDismiss); flashFn = null; onClosed() }
         dockWindow(dlg.window, sheetC, if ((maxOf(resources.displayMetrics.widthPixels, 1) / resources.displayMetrics.density) >= 600) dp(minOf((resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 32, 600)) else resources.displayMetrics.widthPixels, filtersHeight())
+        shade(dlg.window)
         slideIn(dlg.window)
     }
 
@@ -7358,7 +7429,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
     /** The cross at the top right of every window. */
     private fun cross(ctx: Context, onClick: () -> Unit): View {
         val x = ImageButton(ctx)
-        x.setImageResource(R.drawable.ic_close); x.setColorFilter(inkC); x.background = softRipple()
+        x.setImageResource(R.drawable.ic_close); x.setColorFilter(inkC); x.background = ripple(0)
         x.setPadding(dp(10), dp(10), dp(10), dp(10)); x.scaleType = ImageView.ScaleType.FIT_CENTER
         x.contentDescription = "Close"
         x.setOnClickListener { onClick() }
@@ -7376,15 +7447,19 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         sheet.isClickable = true
         sheet.isFocusableInTouchMode = true   // so the name box doesn't take the focus and raise the keyboard by itself
         val r = dp(22).toFloat()
-        sheet.background = goldTop(barC, r, if (wide) r else 0f)
+        sheet.background = goldTop(sheetC, r, if (wide) r else 0f)
         sheet.setPadding(dp(20), dp(20), dp(20), dp(18))
         fun full(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(top) }
 
+        // the page darkens and clears as the window moves, not in one frame
+        val dark = ColorDrawable(if (light) 0x73000000 else 0x8C000000.toInt())
+        fun dusk(from: Int, to: Int, ms: Long) { android.animation.ValueAnimator.ofInt(from, to).apply { duration = ms; addUpdateListener { dark.alpha = it.animatedValue as Int }; start() } }
         var shut = false
         fun leave(then: () -> Unit) {
             if (shut) return
             shut = true
             (act.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(sheet.windowToken, 0)
+            dusk(255, 0, 220L)
             sheet.animate().translationY(resources.displayMetrics.heightPixels.toFloat()).setDuration(220)
                 .setInterpolator(android.view.animation.AccelerateInterpolator())
                 .withEndAction { try { dlg.dismiss() } catch (e: Exception) { }; then() }.start()
@@ -7439,11 +7514,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             foot.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).also { it.leftMargin = dp(10) })
         }
         button("Cancel", false) { leave(onCancel) }
-        button(if (onSave != null) "Save" else "Choose folder", true) { val n = chosen(); leave { if (onSave != null) onSave(n) else onFolder(n) } }
+        val save = { val n = chosen(); leave { if (onSave != null) onSave(n) else onFolder(n) } }
+        keysGo(input) { save() }
+        button(if (onSave != null) "Save" else "Choose folder", true) { save() }
         sheet.addView(foot, full(16))
 
         val frame = FrameLayout(ctx)
-        frame.setBackgroundColor(0x8C000000.toInt())
+        dark.alpha = 0; frame.background = dark
         if (wide) frame.setPadding(dp(20), dp(20), dp(20), dp(20))
         frame.setOnClickListener { leave(onCancel) }
         val width = if (wide) dp(520) else ViewGroup.LayoutParams.MATCH_PARENT
@@ -7461,7 +7538,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         sheet.translationY = resources.displayMetrics.heightPixels.toFloat()
         dlg.show()
         dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        sheet.post { sheet.animate().translationY(0f).setDuration(300).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start() }
+        sheet.post { dusk(0, 255, 200L); sheet.animate().translationY(0f).setDuration(300).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start() }
     }
 
     private fun sheet(ctx: Context, title: String, sub: String, body: View, primary: String?, tall: Boolean = false, narrow: Boolean = false, head: View? = null, dock: Boolean = false, onPrimary: (android.app.Dialog) -> Unit = {}): android.app.Dialog {
@@ -7534,6 +7611,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (long) scBox.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).also { it.rightMargin = dp(side) })
             else root.addView(row)
         }
+        if (primary != null) keysGo(body) { onPrimary(dlg) }
         dlg.setContentView(root)
         dlg.show()
         if (docked || low) {
@@ -7555,7 +7633,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                     ins
                 }
             }
-            dlg.window?.setDimAmount(0.35f)
+            shade(dlg.window)
             slideIn(dlg.window)
             return dlg
         }
@@ -7566,7 +7644,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             placeLow(dlg.window, sheetC, w)
         }
         slideIn(dlg.window)
-        dlg.window?.setDimAmount(0.35f)
+        shade(dlg.window)
         return dlg
     }
 
@@ -7744,11 +7822,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         addCard.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.bottomMargin = dp(10) })
         val addRow = LinearLayout(ctx); addRow.orientation = LinearLayout.HORIZONTAL; addRow.gravity = Gravity.CENTER_VERTICAL
         addRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addRow.addView(pill(ctx, "Add", true, true) {
+        val addPill = pill(ctx, "Add", true, true) {
             val h = input.text.toString().trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').substringBefore(':')
             if (h.isEmpty() || !h.contains('.')) { flash("Type a host name, like ads.example.com") }
             else AdBlock.userHost(act, h, addMode == 0) { act.runOnUiThread { input.setText(""); drawCards(); flash(if (addMode == 0) h + " is blocked now" else h + " is allowed now") } }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
+        }
+        keysGo(input) { addPill.performClick() }
+        addRow.addView(addPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
         addCard.addView(addRow)
         cardsBox.addView(addCard, cardLp())
         cardsBox.addView(listBox)
@@ -7814,6 +7894,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         ed.typeface = android.graphics.Typeface.MONOSPACE
         ed.textSize = 13.5f
         ed.setTextColor(inkC)
+        typeColours(ed)
         ed.minLines = 8
         ed.gravity = Gravity.TOP or Gravity.START
         ed.background = roundBg(fieldC, 12, lineCtl())
@@ -7912,11 +7993,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             } else rc.addView(txt(ctx, answer, 15f, inkC))
             resBox.addView(rc, cardLp())
         }
+        var asked = 0
         fun run() {
             val h = ed.text.toString().trim()
-            resBox.removeAllViews()
-            resBox.addView(txt(ctx, "Checking\u2026", 14f, mutedC).also { it.setPadding(dp(4), dp(12), 0, 0) })
-            AdBlock.check(act, h) { answer -> act.runOnUiThread { show(answer, h.lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/')) } }
+            val turn = ++asked
+            // the answer is usually there at once, so the one before stays until then instead of the card closing and opening
+            val slow = Runnable { if (turn == asked) { resBox.removeAllViews(); resBox.addView(txt(ctx, "Checking\u2026", 14f, mutedC).also { it.setPadding(dp(4), dp(12), 0, 0) }) } }
+            postDelayed(slow, 300L)
+            AdBlock.check(act, h) { answer -> act.runOnUiThread { removeCallbacks(slow); if (turn == asked) show(answer, h.lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/')) } }
         }
         run2 = { run() }
         row.addView(pill(ctx, "Check", true, true) { run() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
@@ -7924,9 +8008,16 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
         outer.addView(c, cardLp())
         if (!adsOn) outer.addView(txt(ctx, "Ad blocking is switched off, so nothing is blocked right now. This shows what the lists would do.", 12.5f, mutedC).also { it.setPadding(dp(4), 0, dp(4), dp(10)) })
         outer.addView(resBox)
+        keysGo(ed) { run() }
         if (start.isNotEmpty()) run()
         return outer
     }
+
+    /** Which lists block a host, as last found. Shown at once the next time, so rows don't grow as the answer comes in. */
+    private val srcKnown = HashMap<String, String>()
+    private fun knowSources(m: Map<String, String>) { if (srcKnown.size > 2000) srcKnown.clear(); srcKnown.putAll(m) }
+    /** Holds the room for tags that are still being looked up. */
+    private fun tagRoom(ctx: Context, box: LinearLayout) { tagRow(ctx, box, listOf(Pair("-", mutedC))); box.visibility = View.INVISIBLE }
 
     /** The requests pages made, blocked or processed, with a button to block or unblock a host. Like the query log in AdGuard Home. */
     private fun logView(ctx: Context, pin: LinearLayout?, openCheck: (String) -> Unit): View {
@@ -7993,7 +8084,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 val swBox = toggleBox(ctx, sw, swLbl)
                 // Repaints this row from the entry, in place, so a tap shows at once and the list never jumps.
                 val paint = {
-                    val sn = if (en.blocked) srcMap[en.host] else null
+                    val sn = if (en.blocked) srcMap[en.host] ?: srcKnown[en.host] else null
                     val parts = if (sn != null) splitSrc(sn) else null
                     val tone = if (parts != null && parts.first.isNotEmpty()) listTone(parts.first[0]) else mutedC
                     paintBar(bar, tone)
@@ -8010,7 +8101,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                         val more = (parts.first.size - 2).coerceAtLeast(0)
                         if (parts.second.isNotEmpty()) tl.add(Pair(parts.second, mutedC)) else if (more > 0) tl.add(Pair("+$more", mutedC))
                     }
-                    tagRow(ctx, tags, tl)
+                    if (en.blocked && sn == null) tagRoom(ctx, tags) else tagRow(ctx, tags, tl)
                     sw.checked = en.blocked
                     swLbl.text = if (en.blocked) "Blocked" else "Allowed"
                     sw.onChange = { on ->
@@ -8037,7 +8128,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             addRows(0, 20)
             if (shown.isNotEmpty()) listBox.addView(logCard, cardLp())
             val ask = shown.filter { it.blocked }.map { it.host }.distinct().filter { !srcMap.containsKey(it) }
-            if (ask.isNotEmpty()) AdBlock.sourcesFor(act, ask) { m -> act.runOnUiThread { srcMap.putAll(m); painters.values.forEach { l -> l.forEach { it() } } } }
+            if (ask.isNotEmpty()) AdBlock.sourcesFor(act, ask) { m -> act.runOnUiThread { knowSources(m); ask.forEach { srcMap[it] = m[it] ?: "" }; painters.values.forEach { l -> l.forEach { it() } } } }
         }
         refill = { fill() }
         fun drawChips() {
@@ -8045,7 +8136,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             val every = QueryLog.list()
             val counts = intArrayOf(every.size, every.count { it.blocked }, every.count { !it.blocked })
             arrayOf("All", "Blocked", "Processed").forEachIndexed { i, name ->
-                chips.addView(chip(ctx, name + " " + String.format("%,d", counts[i]), i == mode) { mode = i; drawChips(); fill() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(6) })
+                chips.addView(chip(ctx, name + " " + String.format("%,d", counts[i]), i == mode) { mode = i; drawChips(); fill(); toTop(listBox) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = dp(6) })
             }
             // a phone has no room for the buttons beside the chips, so they get a row of their own under them
             actions.removeAllViews()
@@ -8170,6 +8261,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             }
             val top = (rows.firstOrNull()?.second ?: 1).coerceAtLeast(1)
             val subs = HashMap<String, Pair<View, LinearLayout>>()
+            fun dress(bar: View, tags: LinearLayout, src: String) {
+                val parts = splitSrc(src)
+                if (parts.first.isNotEmpty()) paintBar(bar, listTone(parts.first[0]))
+                val tl = ArrayList<Pair<String, Int>>()
+                parts.first.take(2).forEach { n -> tl.add(Pair(if (n == "Your custom rules") "Your rules" else if (n == "a general filter rule") "General rule" else n, listTone(n))) }
+                val more = (parts.first.size - 2).coerceAtLeast(0)
+                if (parts.second.isNotEmpty()) tl.add(Pair(parts.second, mutedC)) else if (more > 0) tl.add(Pair("+$more", mutedC))
+                tagRow(ctx, tags, tl)
+            }
             val topCard = listCard(ctx)
             rows.forEachIndexed { idx, r ->
                 val fr = FrameLayout(ctx)
@@ -8180,13 +8280,18 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
                 tags.visibility = View.GONE
                 col.addView(h)
                 col.addView(txt(ctx, if (listMode == 0) "blocked" else "requests", 12f, mutedC), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(2) })
-                val track = FrameLayout(ctx); track.background = roundBg(lineC, 2)
+                // shared out by weight, so the meter has its length from the first frame
+                val track = LinearLayout(ctx); track.background = roundBg(lineC, 2)
                 val meter = View(ctx); meter.background = roundBg(if (listMode == 0) accent else mutedC, 2)
-                track.addView(meter, FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
+                val part = (r.second.toFloat() / top).coerceIn(0.02f, 1f)
+                track.addView(meter, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, part))
+                track.addView(View(ctx), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - part))
                 col.addView(track, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)).also { it.topMargin = dp(8); it.rightMargin = dp(12) })
-                track.post { val lpm = meter.layoutParams; lpm.width = (track.width * r.second.toFloat() / top).toInt().coerceAtLeast(dp(4)); meter.layoutParams = lpm }
                 col.addView(tags, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = dp(6) })
-                if (listMode == 0) subs[r.first] = Pair(bar, tags)
+                if (listMode == 0) {
+                    subs[r.first] = Pair(bar, tags)
+                    srcKnown[r.first]?.let { dress(bar, tags, it) } ?: tagRoom(ctx, tags)
+                }
                 row.addView(txt(ctx, num(r.second.toLong()), 15f, if (listMode == 0) accentInk else inkC, true))
                 fr.addView(row)
                 topCard.addView(fr)
@@ -8195,16 +8300,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             if (rows.isNotEmpty()) body.addView(topCard, cardLp())
             if (listMode == 0 && rows.isNotEmpty()) AdBlock.sourcesFor(act, rows.map { it.first }) { m ->
                 act.runOnUiThread {
-                    m.forEach { (host, src) ->
-                        val t = subs[host] ?: return@forEach
-                        val parts = splitSrc(src)
-                        if (parts.first.isNotEmpty()) paintBar(t.first, listTone(parts.first[0]))
-                        val tl = ArrayList<Pair<String, Int>>()
-                        parts.first.take(2).forEach { n -> tl.add(Pair(if (n == "Your custom rules") "Your rules" else if (n == "a general filter rule") "General rule" else n, listTone(n))) }
-                        val more = (parts.first.size - 2).coerceAtLeast(0)
-                        if (parts.second.isNotEmpty()) tl.add(Pair(parts.second, mutedC)) else if (more > 0) tl.add(Pair("+$more", mutedC))
-                        tagRow(ctx, t.second, tl)
-                    }
+                    knowSources(m)
+                    subs.forEach { (host, t) -> dress(t.first, t.second, m[host] ?: "") }
                 }
             }
         }
@@ -8281,7 +8378,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             // the panel drops away while the filters window rises, and when the filters window closes they swap back
             val pv = shieldDlg?.window?.decorView
             pv?.animate()?.translationY(resources.displayMetrics.heightPixels * 0.9f)?.setDuration(230)?.setInterpolator(android.view.animation.AccelerateInterpolator(1.6f))?.start()
+            val builtFor = resources.configuration.screenWidthDp
             showShieldPage(0) {
+                // turned meanwhile: the panel behind was made for the other shape
+                val old = shieldDlg
+                if (old?.isShowing == true && builtFor != resources.configuration.screenWidthDp) { old.window?.setWindowAnimations(0); old.dismiss(); showShield(t); return@showShieldPage }
                 if (adsOn != mainSw.checked) { mainSw.checked = adsOn; applyOn(adsOn) }
                 pv?.animate()?.translationY(0f)?.setDuration(300)?.setInterpolator(android.view.animation.DecelerateInterpolator(2f))?.start()
             }
@@ -8604,9 +8705,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;padding:10px;bord
             .create().also {
                 dl = it
                 shieldDlg = it
-                it.show(); themeDialog(it)
+                it.show(); themeDialog(it, false)
                 it.window?.decorView?.setPadding(0, 0, 0, 0)
-                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, barC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window) }
+                run { val dm0 = act.resources.displayMetrics; val wd = (maxOf(dm0.widthPixels, 1) / dm0.density).toInt(); dockWindow(it.window, sheetC, if (wd >= 600) dp(minOf(wd - 32, 600)) else dm0.widthPixels, ViewGroup.LayoutParams.WRAP_CONTENT); slideIn(it.window) }
                 // the columns depend on the screen shape, so a rotation builds the panel again
                 val sz = { if (flashFn == null) { resizers.clear(); it.window?.setWindowAnimations(0); it.dismiss(); showShield(t) } }
                 resizers.add(sz)
@@ -8750,6 +8851,7 @@ else setv(ae,c);
     }
 
     private fun showAfChip(label: String, ms: Long = 25000L, onTap: (View) -> Unit) {
+        val fresh = afChip == null
         hideAf()
         val v = pill(context, label, true, true) { }
         v.setOnClickListener { onTap(v) }
@@ -8760,6 +8862,7 @@ else setv(ae,c);
         v.setCompoundDrawables(ic, null, null, null); v.compoundDrawablePadding = dp(8)
         content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(14) })
         afChip = v
+        if (fresh) { v.alpha = 0f; v.animate().alpha(1f).setDuration(150).start() }
         v.translationY = barsAt() - barsExtra()
         val r = Runnable { hideAf() }
         afHideRun = r
@@ -8806,6 +8909,7 @@ else setv(ae,c);
         v.elevation = dp(6).toFloat()
         content.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.bottomMargin = dp(14) })
         saveChip = v
+        v.alpha = 0f; v.animate().alpha(1f).setDuration(150).start()
         v.translationY = barsAt() - barsExtra()
         saveHideRun = r
         postDelayed(r, 10000L)
@@ -9154,6 +9258,7 @@ else setv(ae,c);
         if (on[2]) { QueryLog.clear(); QueryLog.forgetSites() }
         if (on[3]) { Shield.resetStats(); QueryLog.resetStats() }
         if (on[4]) QueryLog.clear()
+        if (on[2] || on[4]) srcKnown.clear()
         act.toast(if (part == 2) "Shield data cleared" else "Browsing data cleared")
     }
 
@@ -9183,7 +9288,8 @@ else setv(ae,c);
         if (stop != null) b.setNeutralButton("Stop these messages") { _, _ -> stop() }
         if (input != null) {
             val box = FrameLayout(ctx)
-            box.setPadding(dp(22), 0, dp(22), 0)
+            box.setPadding(dp(22), dp(10), dp(22), dp(4))
+            winField(input); input.textSize = 15f
             box.addView(input)
             b.setView(box)
         }

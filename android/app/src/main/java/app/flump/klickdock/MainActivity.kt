@@ -1685,7 +1685,7 @@ class MainActivity : Activity() {
                 endOver()
                 if (msg.isEmpty()) return@runOnUiThread
                 if (action.isEmpty()) toast(msg)
-                else browser.ringToast(msg, action, false) { web.evaluateJavascript("try{KD.overTap()}catch(e){}") { browser.starAgain() } }
+                else browser.actToast(msg, action) { web.evaluateJavascript("try{KD.overTap()}catch(e){}") { browser.starAgain() } }
             }
         }
 
