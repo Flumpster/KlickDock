@@ -961,7 +961,8 @@ class MainActivity : Activity() {
         web.onResume()
         browser.onResume()
         // the private areas lock again when the app was away for a while
-        val limit = when (lockPolicy) { "always" -> 5_000L; "custom" -> lockCustomMs; else -> 180_000L }
+        val limit = when (lockPolicy) { "always" -> 5_000L; "custom" -> lockCustomMs; else -> 180_000L }.let { if (picked) maxOf(it, 180_000L) else it }
+        picked = false
         val away = leftAt != 0L && System.currentTimeMillis() - leftAt > limit
         if (!unlocking && lockPolicy != "restart" && away) {
             unlockedAt = 0L
@@ -975,6 +976,7 @@ class MainActivity : Activity() {
     }
 
     private var voice: NoteVoice? = null
+    private var voiceAsked = ""   // the recording the page is waiting for, empty once it has given up on it
 
     private fun stopVoice(keep: Boolean) {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1034,6 +1036,7 @@ class MainActivity : Activity() {
     private var lockCustomMs = 600_000L
     private var unlockedAt = 0L
     private var leftAt = 0L
+    private var picked = false   // coming back from a photo, file or folder picked for KlickDock itself, or what was picked for a private note would be lost to the lock
     private var unlocking = false
     private val reqLock = 4303
     private var lockOk: (() -> Unit)? = null
@@ -1292,6 +1295,7 @@ class MainActivity : Activity() {
             if (resultCode == RESULT_OK) { unlockedAt = System.currentTimeMillis(); ok?.invoke() } else no?.invoke()
             return
         }
+        picked = requestCode == reqPhoto || requestCode == reqFile || requestCode == reqSave
         if (requestCode == DriveAuth.REQUEST) {
             drive.result(resultCode, data)
             return
@@ -1517,8 +1521,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun recStart(id: String, secret: Boolean) {
             runOnUiThread {
+                voiceAsked = id
                 askAndroidPerms(arrayOf(android.Manifest.permission.RECORD_AUDIO)) { ok ->
                     if (!ok) { reply(id, "{\"err\":\"perm\"}"); return@askAndroidPerms }
+                    if (voiceAsked != id) { reply(id, "{\"err\":\"mic\"}"); return@askAndroidPerms }   // its window was closed while Android asked
                     voice?.stop(false)
                     val v = NoteVoice(this@MainActivity, secret) { j -> js("window.__rec&&window.__rec($j)") }
                     if (!v.start()) { reply(id, "{\"err\":\"mic\"}"); return@askAndroidPerms }
@@ -1530,7 +1536,7 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun recStop(keep: Boolean) { runOnUiThread { stopVoice(keep) } }
+        fun recStop(keep: Boolean) { runOnUiThread { voiceAsked = ""; stopVoice(keep) } }
 
         /** Opens a note's file in another app, or hands it to Android's share list. Answers {"ok":true} or {"err":..}. */
         @JavascriptInterface

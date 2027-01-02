@@ -187,6 +187,8 @@ function ntNew(pre, typed){
   ntOpen(n, typed);
 }
 const NT_IC = {
+  big: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>',
+  small: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11h-6V5M13 11l7-7M5 13h6v6M11 13l-7 7"/></svg>',
   ck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="7" height="7" rx="1.6"/><path d="M4.8 8l1.5 1.5 2.4-3M14 8h7M14 17h7"/><rect x="3" y="13.5" width="7" height="7" rx="1.6"/></svg>',
   ul: IC.list,
   ol: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h11M10 12h11M10 18h11M4 4.5l1.5-.8V9M3.6 15.2c.3-1.6 3-1.5 2.7.2-.2 1-1.6 1.9-2.7 3.1h3"/></svg>',
@@ -210,7 +212,10 @@ function ntOpen(n, typed){
   const q = s => m.body.querySelector(s), box = q(".nte-e"), title = q(".nte-t"), raw = q(".nte-md"), sc = q(".nte-s"), bar = q(".nte-bar");
   const sheet = m.el.querySelector(".sheet"), xBtn = m.el.querySelector(".sh-head [data-x]");
   const top = (k, ic, nm) => { const b = document.createElement("button"); b.className = "icon-btn nte-top"; b.type = "button"; b.dataset.h = k; b.innerHTML = ic; b.setAttribute("aria-label", nm); b.title = nm; xBtn.before(b); return b; };
-  const bPin = top("pin", IC.pin, "Pin"), bBell = top("bell", NT_BELL, "Remind me"), bLink = top("link", IC.link, "Put on a link"), bTag = top("tag", IC.tag, "Tags"), bMenu = top("menu", IC.dots, "More");
+  const bPin = top("pin", IC.pin, "Pin"), bBell = top("bell", NT_BELL, "Remind me"), bLink = top("link", IC.link, "Put on a link"), bTag = top("tag", IC.tag, "Tags"), bMenu = top("menu", IC.dots, "More"), bFull = top("full", "", "");
+  // the whole screen for the note, kept for the next one. Narrow screens give it all of it anyway
+  const fullOn = () => { const on = !!db.settings.noteFull; m.el.classList.toggle("nte-full", on); bFull.innerHTML = on ? NT_IC.small : NT_IC.big; bFull.title = on ? "Smaller window" : "Full screen"; bFull.setAttribute("aria-label", bFull.title); };
+  fullOn();
 
   // ---- saving ----
   const here = () => db.notes.includes(n);
@@ -462,7 +467,7 @@ function ntOpen(n, typed){
     fitRaw(); step(); soon();
   }
   function flip(){
-    save(); const y = sc.scrollTop, typing = [box, raw].includes(document.activeElement);
+    findEnd(); save(); const y = sc.scrollTop, typing = [box, raw].includes(document.activeElement);
     if (md) { md = false; box.innerHTML = ntHtml(raw.value.replace(/\s+$/, "")) || lineHtml(""); count(); } else { raw.value = ntRead(box); md = true; }
     box.hidden = md; raw.hidden = !md; if (md) fitRaw(); was = text(); if (here()) n.x = was;
     const b = bar.querySelector('[data-t="md"]'); b.classList.toggle("on", md); b.setAttribute("aria-pressed", String(md)); b.setAttribute("aria-label", md ? "Show formatted" : "Show as markdown");
@@ -498,6 +503,8 @@ function ntOpen(n, typed){
   }
   // false when the note went away while something was being fetched for it
   const ntStays = () => !done || here();
+  // for Undo: the note, also when it went on closing because that was the last thing in it
+  const again = () => { const o = ntById(n.id); if (o || !done || !ntEmpty(n) || n.priv && !privOpen) return o; db.notes.push(n); return n; };
   anyIn.onchange = () => { const f = [...anyIn.files]; anyIn.value = ""; if (f.length) addFiles(f); };
   async function record(){
     save(); nqStop(); if (flOf(n).length >= FL_NUM) { toast("A note holds up to " + FL_NUM + " recordings and files"); return; }
@@ -526,7 +533,7 @@ function ntOpen(n, typed){
     const mm = nqMenu(f.n, [
       f.k === "f" ? { icon: IC.ext, label: "Open", fn: () => nqOut(f, "open") } : null, { icon: IC.edit, label: "Rename", fn: () => rename(f) }, { icon: IC.share, label: "Share", fn: () => nqOut(f, "share") }, { icon: IC.download, label: "Save to device", fn: () => nqOut(f, "save") }, "-",
       { icon: IC.trash, label: "Remove", danger: true, fn: () => { const k = flOf(n).indexOf(f); changed(() => { n.files = flOf(n).filter(x => x.r !== f.r); if (!n.files.length) delete n.files; });
-        toast((f.k === "a" ? "Recording" : "File") + " removed", { action: "Undo", secret: !!n.priv, fn: () => { const o = ntById(n.id); if (!o || flOf(o).some(x => x.r === f.r)) return; const F = flOf(o).slice(); F.splice(k, 0, f); o.files = F; o.mt = now(); persist(); if (!done) draw(); else render(); } }); } }], "", el.querySelector(".nq-m"));
+        toast((f.k === "a" ? "Recording" : "File") + " removed", { action: "Undo", secret: !!n.priv, fn: () => { const o = again(); if (!o || flOf(o).some(x => x.r === f.r)) return; const F = flOf(o).slice(); F.splice(k, 0, f); o.files = F; o.mt = now(); persist(); if (!done) draw(); else render(); } }); } }], "", el.querySelector(".nq-m"));
     if (n.priv) mm.shows = () => true;
   }
   function rename(f){
@@ -549,12 +556,13 @@ function ntOpen(n, typed){
   function findEnd(){ if (!find) return; find.end(); find = null; m.back = null; }
   function showPic(i){
     save();
-    const v = modal({ title: "Picture", icon: NT_IC.pic, wide: true, body: '<div class="nte-view"><img src="' + esc(n.pics[i]) + '" alt=""></div>', actions: [{ label: "Draw on it", icon: NQ_IC.draw, fn: () => { v.close(); drawing(i); return false; } }, { label: "Remove", cls: "danger", icon: IC.trash, fn: () => { const p = n.pics[i]; changed(() => { n.pics = n.pics.filter(x => x !== p); }); toast("Picture removed", { action: "Undo", secret: !!n.priv, fn: () => { const o = ntById(n.id); if (!o || o.pics.includes(p)) return; o.pics.splice(i, 0, p); o.mt = now(); persist(); if (!done) draw(); else render(); } }); } }] });
+    const v = modal({ title: "Picture", icon: NT_IC.pic, wide: true, body: '<div class="nte-view"><img src="' + esc(n.pics[i]) + '" alt=""></div>', actions: [{ label: "Draw on it", icon: NQ_IC.draw, fn: () => { v.close(); drawing(i); return false; } }, { label: "Remove", cls: "danger", icon: IC.trash, fn: () => { const p = n.pics[i]; changed(() => { n.pics = n.pics.filter(x => x !== p); }); toast("Picture removed", { action: "Undo", secret: !!n.priv, fn: () => { const o = again(); if (!o || o.pics.includes(p)) return; o.pics.splice(i, 0, p); o.mt = now(); persist(); if (!done) draw(); else render(); } }); } }] });
     if (n.priv) v.shows = () => true;
   }
 
   // ---- the top buttons ----
   const act = {
+    full: () => { db.settings.noteFull = !db.settings.noteFull; fullOn(); persist(); sheet.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }); fitTitle(); if (md) fitRaw(); see(); },
     pin: () => changed(() => { n.pin = !n.pin; }),
     bell: () => ntRemind(n, (rem, rep) => changed(() => { n.rem = rem; n.rep = rep; })),
     link: () => ntPickLinks(n, ids => changed(() => { n.at = ids; if (!n.priv && ntLinks(n).some(isPrivLink)) { n.priv = 2; toast("The note is private now, like its link"); } })),
@@ -645,12 +653,13 @@ function ntRemind(n, done){
   async function ok(){
     const t = get(); if (!t) return false;
     const r = NATIVE && typeof Android.noteAsk === "function" ? await ask("noteAsk", [], { ok: true }, 120000) : { ok: true };
-    done(t, R.value);
+    // left as it was shown, a repeating one keeps its first day, or one on the 31st would stay on the 28th after February
+    done(n.rem && n.rep && R.value === n.rep && t === first ? n.rem : t, R.value);
     if (r && !r.ok) alertBox("Notifications are off", "Android doesn’t let KlickDock show notifications, so this reminder only shows in the app. You can turn them on in Android’s settings for KlickDock.");
   }
   m.body.addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (b) put(quick[+b.dataset.q][1]); });
   [D, T, R].forEach(x => { x.addEventListener("input", show); x.addEventListener("change", show); });
-  put(start);
+  put(start); const first = n.rem && ntNext(n) > now() ? get() : 0;
 }
 
 // ---- which links it is on ----
@@ -658,7 +667,7 @@ function ntPickLinks(n, done){
   const on = new Set(ntLinks(n).map(l => l.id)), first = [...on], was = first.join();
   const all = db.links.filter(l => !isPrivLink(l) || n.priv || privOpen && on.has(l.id)).sort((a, b) => on.has(b.id) - on.has(a.id) || b.added - a.added);
   const m = modal({ title: "Put on a link", icon: IC.link, body: '<div class="fdx-bar"><input class="field" id="nlQ" placeholder="Find a link" aria-label="Find a link" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div><div class="fchecks fdx-list nte-pick"></div>',
-    actions: [{ label: "Cancel" }, { label: "Save", cls: "pri", fn: () => { const ids = first.filter(i => on.has(i)).concat([...on].filter(i => !first.includes(i))); if (ids.join() !== was) done(ids); } }] });
+    actions: [{ label: "Cancel" }, { label: "Save", cls: "pri", fn: () => { const ids = first.filter(i => on.has(i)).concat([...on].filter(i => !first.includes(i))); if (ids.join() !== was) done(ids.concat(n.at.filter(i => !byId(i)))); } }] });
   if (n.priv) m.shows = () => true;
   const Q = m.body.querySelector("#nlQ"), rows = m.body.querySelector(".nte-pick");
   const draw = () => {

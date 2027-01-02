@@ -289,7 +289,7 @@ function picTidy(){
   const keep = new Set(picUsed);
   flNew.forEach(n => keep.add(n));
   [KEY, BAK, "kd1x", KEPT, FL_PEND].forEach(k => (lsGet(k, "").match(/kp:c[0-9a-z]+/g) || []).forEach(x => keep.add(x.slice(3))));
-  if (privPics) privPics.forEach(n => keep.add(n)); else keep.add("*");
+  if (privPics) { privPics.forEach(n => keep.add(n)); flPriv.forEach((v, n) => { if (!privPics.has(v[0])) flPriv.delete(n); }); } else keep.add("*");   // a locked copy about to go mustn't count as there
   picHave = new Set([...picHave].filter(n => keep.has(n)));
   if (NATIVE) { nat("picTidy", [...keep].join("\n")); return; }
   try { Object.keys(localStorage).filter(k => k.startsWith("kdp.")).forEach(k => { const n = k.slice(4); if (!keep.has(n) && !(n[0] === "p" && !privPics)) localStorage.removeItem(k); }); } catch (e) {}
@@ -852,6 +852,10 @@ function fullFade(m, under, settled){
 }
 const fullGoing = () => !!document.querySelector("#layer .fpf-gone");
 function sfLeave(wrap){
+  if (wrap.classList.contains("nti") && wrap.isConnected) {   // a panel in a note only fades
+    const g = wrap.cloneNode(true), top = wrap.querySelector(".sh-body").scrollTop; g.querySelectorAll("[id]").forEach(x => x.removeAttribute("id")); g.classList.add("nti-out"); g.setAttribute("aria-hidden", "true");
+    wrap.before(g); g.querySelector(".sh-body").scrollTop = top; setTimeout(() => g.remove(), 140); return;
+  }
   if (["km-wrap", "iex-wrap", "sf-own", "ep-out", "sf-away"].some(c => wrap.classList.contains(c)) || !wrap.isConnected) return;
   if (sfUnseen(wrap)) return;
   const ghost = wrap.cloneNode(true), top = wrap.querySelector(".sh-body").scrollTop, opened = sfOpened;
@@ -900,6 +904,20 @@ function sfFade(body){
   if (window.ResizeObserver) { const ro = new ResizeObserver(look); ro.observe(body); [...body.children].forEach(c => ro.observe(c)); }
   new MutationObserver(look).observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style"] });
   requestAnimationFrame(look);
+}
+// What is opened from a note comes up inside it, as a panel under its top buttons, and the note stays where it is. Under the top is also
+// clear of the keyboard. o.low puts it above the bar, o.wide over the whole of the note, and with o.see the note isn't dimmed.
+function noteInside(m, o, host){
+  const wrap = m.el, note = wrap._note = host._note || host, up = note.querySelector(".sheet"), head = note.querySelector(".sh-head"), bar = note.querySelector(".nte-bar");
+  wrap.classList.add("nti", "sf-own"); wrap.classList.toggle("nti-low", !!o.low); wrap.classList.toggle("nti-all", !!o.wide); wrap.classList.toggle("nti-see", !!o.see);
+  const place = () => {
+    const l = up.offsetLeft, t = note.offsetTop + up.offsetTop, h = up.offsetHeight, tight = h - head.offsetHeight < 330;   // beside a keyboard on a phone lying down it needs all the room there is
+    const v = { l, t, r: innerWidth - l - up.offsetWidth, b: innerHeight - t - h, h: tight ? 4 : head.offsetHeight, f: o.low && !tight ? bar.offsetHeight + 6 : 8 };
+    Object.keys(v).forEach(k => wrap.style.setProperty("--ni-" + k, Math.max(0, Math.round(v[k])) + "px"));
+    const at = document.activeElement; if (at && wrap.contains(at) && at.matches(KB_BOX)) at.scrollIntoView({ block: "nearest" });   // made shorter by the keyboard
+  };
+  place(); const eye = window.ResizeObserver ? new ResizeObserver(place) : null; if (eye) eye.observe(up); window.addEventListener("resize", place);
+  const shut = m.close; m.close = v => { if (eye) eye.disconnect(); window.removeEventListener("resize", place); shut(v); };
 }
 // A short window can slide out from underneath the one that opened it, which stays put.
 // Where there isn't room below, it opens over it like the others do.
@@ -1073,7 +1091,9 @@ function modal(o){
   if (o.ownSlide) wrap.classList.add("sf-own");
   if (o.over && o.ownSlide && modals.length && modals[modals.length - 1].el) { const under = modals[modals.length - 1].el; wrap.classList.add("m-over"); under.classList.add("m-under"); const shut = m.close; m.close = v => { under.classList.remove("m-under"); shut(v); }; }
   try { const ae = document.activeElement; if (ae && ae !== document.body && ae.blur) ae.blur(); } catch (e) {}
-  if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
+  const below = modals.length && modals[modals.length - 1].el, inNote = !!below && !o.drop && !o.ownSlide && (below.classList.contains("nte-win") || below.classList.contains("nti"));
+  if (inNote) noteInside(m, o, below);
+  else if (sfShutAt === sfOpened - 1) wrap.classList.add("sf-swap");
   if (o.drop) wrap.classList.add("km-wrap");   // set before the shading is worked out, a drop-down shades nothing
   $("layer").appendChild(wrap);
   modals.push(m);

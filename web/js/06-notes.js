@@ -295,7 +295,7 @@ function ntSel(a){
 // For one note it stays open, so a colour and a background can be tried together
 function ntColour(cur, fn, secret, bg, bgFn){
   if (bgFn) nbStyle();
-  const m = modal({ title: bgFn ? "Colour and background" : "Colour", icon: NT_DROP, body: (bgFn ? '<h4 class="nq-h">Colour</h4>' : "") + '<div class="nte-cs">' + Object.keys(NT_COLOURS).map(c => '<button type="button" data-c="' + c + '" class="' + (c === cur ? "on" : "") + '"><i></i><span>' + NT_COLOURS[c] + '</span></button>').join("") + '</div>' +
+  const m = modal({ title: bgFn ? "Colour and background" : "Colour", icon: NT_DROP, see: true, body: (bgFn ? '<h4 class="nq-h">Colour</h4>' : "") + '<div class="nte-cs">' + Object.keys(NT_COLOURS).map(c => '<button type="button" data-c="' + c + '" class="' + (c === cur ? "on" : "") + '"><i></i><span>' + NT_COLOURS[c] + '</span></button>').join("") + '</div>' +
     (bgFn ? '<h4 class="nq-h">Background</h4><div class="nte-cs nb-cs" data-c="' + cur + '">' + [["", "None"]].concat(Object.entries(NB)).map(([k, t]) => '<button type="button" data-k="' + k + '" class="' + (k === bg ? "on" : "") + '"><i' + (k ? ' data-b="' + k + '">' + nbHtml(k) : ">") + '</i><span>' + t + '</span></button>').join("") + '</div>' : ""), actions: [] });
   if (secret) m.shows = () => true;
   m.body.addEventListener("click", e => { 

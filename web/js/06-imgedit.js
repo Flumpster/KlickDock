@@ -828,7 +828,7 @@ function openImageEditor(o){
           sl("th", "Thickness", 1, 24) + sl("rot", "Rotate", -180, 180) + '<span class="iex-lab">Colour</span>' + colours() + "</div>" +
           '<div class="iex-sel" data-for="image">' + sl("rot", "Rotate", -180, 180) + "</div>" +
           head("Shapes") + '<div class="iex-badges">' + grid + "</div>" + more("shapes") +
-          head("Another picture") + row(b("pic", "+ Logo or icon")) + '<input type="file" class="iex-file" accept="image/*" hidden>',
+          head("Another picture") + row(b("pic", o.draw ? "+ Picture" : "+ Logo or icon")) + '<input type="file" class="iex-file" accept="image/*" hidden>',
         Draw: head("Brush") + '<div class="iex-brushes">' + BRUSHES.map(p => '<button type="button" class="iex-brush" data-a="tool" data-v="' + p[0] + '"><canvas width="200" height="100"></canvas><span>' + p[1] + "</span></button>").join("") + "</div>" +
           head("Draw") + '<div class="iex-chips iex-hows">' + [b("how", "Freehand", "free"), b("how", "Line", "line"), b("how", "Arrow", "arrow"), b("how", "Box", "box"), b("how", "Oval", "oval")].join("") + "</div>" +
           head("Size") + sl("w", "Thickness", 1, 40) + sl("op", "Strength", 10, 100) +
@@ -891,9 +891,9 @@ function openImageEditor(o){
       $(".iex-stage").appendChild(cv);
       $(".iex-stage").insertAdjacentHTML("beforeend", bar("iex-bar"));
       lay();
-      // an empty new picture says what can be added, until something is
+      // an empty new card or icon says what can be added, until something is. A drawing needs no such help
       let start = null, watch = null;
-      if (o.blank) {
+      if (o.blank && !o.draw) {
         $(".iex-stage").insertAdjacentHTML("beforeend", '<div class="iex-start' + (o.clear ? " iex-sq" : "") + '"><div><b>Start your ' + (o.clear ? "icon" : "card") + '</b><i>Pick a background, then add something</i><p>' +
           [["Text", "Text"], ["Shapes", "Shape"], ["Stickers", "Sticker"], ["Draw", "Draw"]].map(a => '<button type="button" data-st="' + a[0] + '">' + IEX_ICONS[a[0]] + "<span>" + a[1] + "</span></button>").join("") + "</p></div></div>");
         start = $(".iex-start");

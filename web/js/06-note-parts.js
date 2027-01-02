@@ -5,12 +5,18 @@
 // In the Private folder each one is locked with a key of its own, and those keys are kept with the private notes (fm), which the device locks itself.
 const FL_MAX = 10 * 1048576, FL_NUM = 20, FL_PACK = 30 * 1048576, FL_REF = /^kp:c[0-9a-z]{6,58}$/, FL_PEND = "kdpf";
 const flOf = n => n.files || [];
+// a name short enough for every device, that keeps its ending
+function flTrim(s){
+  const e = (/\.[a-z0-9]{1,8}$/i.exec(s) || [""])[0], te = new TextEncoder(); let b = [...s.slice(0, s.length - e.length)].slice(0, 120 - e.length);
+  while (b.length > 1 && te.encode(b.join("") + e).length > 200) b.pop();
+  return b.join("").trim() + e;
+}
 const flName = f => f.r.slice(3);
 const flNames = list => { const s = new Set(); list.forEach(n => (Array.isArray(n.files) ? n.files : []).forEach(f => { if (f && FL_REF.test(f.r || "")) s.add(f.r.slice(3)); })); return s; };
 function flFix(list){
   const had = new Set();
   return (Array.isArray(list) ? list : []).filter(f => f && typeof f === "object" && FL_REF.test(f.r || "") && !had.has(f.r) && had.add(f.r)).slice(0, FL_NUM).map(f => {
-    const o = { r: f.r, k: f.k === "a" ? "a" : "f", n: String(f.n || "").replace(/[\u0000-\u001f\/\\:*?"<>|]+/g, " ").trim().slice(0, 120) || (f.k === "a" ? "Recording" : "File"), m: /^[\w.+-]+\/[\w.+-]+$/.test(f.m || "") ? f.m : "application/octet-stream", z: Math.max(0, +f.z || 0) };
+    const o = { r: f.r, k: f.k === "a" ? "a" : "f", n: flTrim(String(f.n || "").replace(/[\u0000-\u001f\/\\:*?"<>|]+/g, " ").trim()) || (f.k === "a" ? "Recording" : "File"), m: /^[\w.+-]+\/[\w.+-]+$/.test(f.m || "") ? f.m : "application/octet-stream", z: Math.max(0, +f.z || 0) };
     if (o.k === "a") { o.d = Math.max(0, Math.round(+f.d || 0)); o.w = String(f.w || "").replace(/\D/g, "").slice(0, 60); }
     return o;
   });
@@ -200,6 +206,7 @@ const nwOf = n => nwWant(n).map(u => [u, nwInfo(u)]).filter(x => x[1]);
 // looks up what isn't known yet, then says so once for each that was found
 async function nwFetch(n, done){
   for (const u of nwWant(n)) {
+    if (n.priv) return;   // made private meanwhile
     const e = nwLoad().get(u); if (nwInfo(u) || nwAsked.has(u) || e && now() - e.at < 864e5) continue;
     nwAsked.add(u);
     const r = await ask("fetchMeta", [u], () => window.__DEMO && window.__demoMeta ? window.__demoMeta(u) : { err: "web" }, 30000);
@@ -255,8 +262,8 @@ function nbPut(sheet, b){ const was = sheet.querySelector(":scope > .nb"); if ((
 function nqRecord(secret){
   return new Promise(async res => {
     const own = NATIVE && typeof Android.recStart === "function", levels = []; let out = null, over = false, words = false, t0 = 0, tick = 0, web = null, fin = null;
-    const m = modal({ title: "Recording", icon: NQ_IC.mic, sticky: true, body: '<div class="nq-rec"><b class="nq-clock">0:00</b><div class="nq-live" aria-hidden="true">' + "<i></i>".repeat(48) + '</div><p class="nq-said muted">Starting…</p></div>',
-      onClose: () => { clearInterval(tick); window.__rec = null; if (!over) { over = true; if (own) nat("recStop", false); if (web) web.end(); } res(out); },
+    const m = modal({ title: "Recording", icon: NQ_IC.mic, sticky: true, low: true, body: '<div class="nq-rec"><b class="nq-clock">0:00</b><div class="nq-live" aria-hidden="true">' + "<i></i>".repeat(48) + '</div><p class="nq-said muted">Starting…</p></div>',
+      onClose: () => { clearInterval(tick); window.__rec = null; if (!over) { over = true; if (web) web.end(); } if (own) nat("recStop", false); res(out); },
       actions: [{ label: "Discard", fn: () => { m.leave(); return false; } }, { label: "Done", cls: "pri", id: "nqDone", fn: () => { finish(); return false; } }] });
     if (secret) m.shows = () => true;
     m.recording = true; m.dirty = () => !over && t0 && now() - t0 > 3000;
@@ -275,7 +282,7 @@ function nqRecord(secret){
         if (e.err) fail(e.err);
         if (e.b !== undefined) { clearTimeout(fin); fetch("data:audio/mp4;base64," + e.b).then(r => r.blob()).then(b => done(b, e.d, e.text), () => fail("The recording couldn’t be saved")); }
       };
-      const r = await ask("recStart", [!!secret], null, 120000); if (m.closed) return;
+      const r = await ask("recStart", [!!secret], null, 120000); if (m.closed) { nat("recStop", false); return; }
       if (!r || !r.ok) return fail(r && r.err === "perm" ? "Allow the microphone to record" : "The microphone isn’t available right now");
       words = !!r.words; began(); return;
     }

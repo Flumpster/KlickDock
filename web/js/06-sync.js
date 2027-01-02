@@ -5,7 +5,7 @@
 // fingerprints of that are kept), so a change or a delete on one device reaches the other without one side overwriting the other.
 const SKEY = "kdsync", SFILE = "klickdock-sync.json", SMARK = "same-install";
 // settings that belong to one device only
-const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "auSort", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone", "adblock"];
+const SY_LOCAL = ["lastBackup", "lastFolder", "vaultSynced", "auSort", "vaultPhoneOff", "fullscreen", "splashUntil", "introDone", "adblock", "noteFull"];
 // How the library looks (cards or a list, the order, the app text) is kept for each device too, but unlike those above it is in backups
 const syOwnLook = k => ["view", "views", "sort", "sorts", "recentSort", "themeDark", "themeLight"].includes(k) || /^t[A-Z]/.test(k);
 function syState(){ try { return JSON.parse(lsGet(SKEY, "") || "null") || {}; } catch (e) { return {}; } }
@@ -407,7 +407,7 @@ function syApply(out, mine){
   } else if (out.pnotes && mine.pnotes && !privOpen && syStable(out.pnotes.map(ntSlim)) !== syStable(mine.pnotes.map(ntSlim))) saved = privWrite(out.priv || mine.priv, out.pnotes);
   ntSynced(out, mine);
   db.links = out.links.map(own).concat(privOpen ? priv : []);
-  db.trash = (db.trash || []).filter(x => !stays.has(x.l.id));   // one the other device has brought back is no longer deleted
+  db.trash = (db.trash || []).filter(x => !stays.has(x.l.id) && !privStays.has(x.l.id));   // one the other device has brought back, or made private, is no longer deleted
   const at = view.t === "folder" && view.id !== PRIV ? syPath(view.id) : null;
   db.folders = out.folders.concat(db.folders.filter(f => f.id === PRIV));
   // the folder on screen may have been joined with the same one from the other device, or deleted there
@@ -493,7 +493,7 @@ async function syRun(manual, again){
   syStep(3);
   const vault = await syVault(theirs && theirs.vault, st);
   if (!syState().on) return;
-  if (!manual && syBusyUi()) { syncSoon(10000); return; }
+  if (ntOn || !manual && syBusyUi()) { syncSoon(10000); return; }   // a note opened meanwhile is never swapped under the typing
   // from here to syApply nothing waits, so no edit can slip in between
   syWaits = false;
   const mine = syLocal();
@@ -539,6 +539,9 @@ async function syRun(manual, again){
         priv.sort((a, b) => place(a) - place(b));
       }
     }
+    // put in the Private folder on one device and edited on the other: it stays private, with the newer edit, and never shows in both places
+    const secret = new Map(priv.map(l => [l.id, l]));
+    tidy.links = tidy.links.filter(l => { const p = secret.get(l.id); if (!p) return true; if (syWhen(l) > syWhen(p)) Object.assign(p, l, { folder: PRIV, xf: p.xf }); return false; });
     out = { same: d.same, folders: tidy.folders, links: tidy.links, priv,
       settings, shield: syPick(mine.shield, theirs.shield, base ? base.shield : undefined, fresh) };
     ntSyncMerge(out, mine, theirs, base, swaps);

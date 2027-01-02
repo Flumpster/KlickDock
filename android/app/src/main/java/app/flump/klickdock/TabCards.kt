@@ -208,6 +208,10 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         var iconKey = ""
         var asked = false
         var on: Boolean? = null
+        /** Under a finger being swiped, or on its way out after it. Then closing up another gap must not take hold of it. */
+        var held = false
+        /** How far its place has moved meanwhile, so it stays under the finger. */
+        var gap = 0f
 
         init {
             orientation = VERTICAL
@@ -297,6 +301,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
             if (was != null) for (c in cards) {
                 if (c === lifted) continue
                 val (x, y) = was[c] ?: continue
+                if (c.held) { c.gap += x - c.left - c.translationX; c.translationX = x - c.left; c.translationY = y - c.top; continue }
                 if (x == c.left.toFloat() && y == c.top.toFloat()) continue
                 c.animate().cancel()
                 c.translationX = x - c.left; c.translationY = y - c.top
@@ -381,7 +386,7 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
                     else if (swiping) slide(dx)
                     else if (!off && (abs(dx) > slop || abs(dy) > slop)) {
                         c.removeCallbacks(lift); c.isPressed = false
-                        if (abs(dx) > abs(dy) * 1.5f) { swiping = true; x0 = e.rawX; c.parent.requestDisallowInterceptTouchEvent(true) } else off = true
+                        if (abs(dx) > abs(dy) * 1.5f) { swiping = true; c.held = true; c.gap = 0f; c.animate().cancel(); c.translationY = 0f; x0 = e.rawX; c.parent.requestDisallowInterceptTouchEvent(true) } else off = true
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -405,11 +410,11 @@ class TabCards(ctx: Context, private val look: Look, private val host: Host) : F
         }
 
         private fun done() { swiping = false; speed?.recycle(); speed = null }
-        private fun slide(dx: Float) { c.translationX = dx; c.alpha = (1f - abs(dx) / (c.width * 1.4f)).coerceIn(0.15f, 1f) }
-        private fun back() { c.animate().translationX(0f).alpha(1f).setDuration(160).start() }
+        private fun slide(dx: Float) { c.translationX = dx + c.gap; c.alpha = (1f - abs(dx) / (c.width * 1.4f)).coerceIn(0.15f, 1f) }
+        private fun back() { c.held = false; c.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(160).start() }
         private fun away(dx: Float) {
             val to = if (dx > 0) c.width * 1.2f else -c.width * 1.2f
-            c.animate().translationX(to).alpha(0f).setDuration(130).withEndAction { if (busy) { c.translationX = 0f; c.alpha = 1f } else host.close(c.key) }.start()
+            c.animate().translationX(to).alpha(0f).setDuration(130).withEndAction { c.held = false; if (busy) { c.translationX = 0f; c.alpha = 1f } else host.close(c.key) }.start()
         }
     }
 

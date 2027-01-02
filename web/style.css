@@ -2685,6 +2685,25 @@ body.selecting #content .nte-pin { display: none; }
   #layer .modal.nte-win .sh-head { padding: 14px 14px 8px 22px; gap: 4px; }
   .nte-s { padding: 4px 28px 28px; } .nte-bar { padding: 6px 14px; }
 }
+@media (max-width: 719px) { .nte-top[data-h="full"] { display: none; } }
+/* the note over the whole screen: the words keep to a width that reads well, and the bar stands under them */
+@media (min-width: 720px) {
+  #layer .modal.nte-win.nte-full { padding: 0; }
+  #layer .modal.nte-win.nte-full > .sheet.sheet { max-width: none; height: 100%; border: 0; border-radius: 0; }
+  .nte-full .nte-s { padding-left: max(28px, calc((100% - 900px) / 2)); padding-right: max(28px, calc((100% - 900px) / 2)); }
+  .nte-full .nte-bar { padding: 6px max(14px, calc((100% - 928px) / 2)) calc(6px + var(--nb, 0px)); }
+}
+/* what is opened from a note, as a panel inside it (noteInside) */
+#layer#layer .modal.nti { align-items: flex-start; justify-content: flex-end; background: none; animation: none; padding: calc(var(--ni-t) + var(--ni-h)) calc(var(--ni-r) + 8px) calc(var(--ni-b) + 8px) calc(var(--ni-l) + 8px); }
+#layer#layer .modal.nti::before { content: ""; position: absolute; top: var(--ni-t); right: var(--ni-r); bottom: var(--ni-b); left: var(--ni-l); border-radius: inherit; background: rgba(0,0,0,.34); animation: fade .14s ease-out; }
+#layer#layer .modal.nti > .sheet.sheet { width: min(100%, 430px); height: auto; max-width: none; max-height: 100%; border: 1px solid var(--edge); border-radius: 18px; animation: ntiIn .16s ease-out; }
+#layer#layer .modal.nti.nti-low { align-items: flex-end; justify-content: flex-start; padding-bottom: calc(var(--ni-b) + var(--ni-f)); }
+#layer#layer .modal.nti.nti-all > .sheet.sheet { width: 100%; } .nti-all .nte-view img { max-height: max(110px, calc(100dvh - var(--ni-t) - var(--ni-b) - var(--ni-h) - 176px)); }
+#layer#layer .modal.nti.nti-see::before { background: none; }
+#layer#layer .modal.nti.nti-out { pointer-events: none; } #layer#layer .modal.nti.nti-out::before, #layer#layer .modal.nti.nti-out > .sheet.sheet { animation: ntiOut .14s ease-in forwards; }
+.nti .sh-body :is(input, textarea) { scroll-margin: 12px 0 84px; }
+@keyframes ntiIn { from { opacity: 0; transform: translateY(-6px); } } @keyframes ntiOut { to { opacity: 0; } }
+@media (min-width: 720px) { #layer .modal.nte-win:not(.nte-full) ~ .modal.nti::before { border-radius: 22px; } }
 @media (max-width: 420px) { #layer .modal.nte-win .kw-tile { display: none; } #layer .modal.nte-win .kw-words { margin-left: 2px; } }
 /* in Edit link, and the small windows */
 .nte-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; margin-bottom: 8px; padding: 8px 13px; border-radius: 12px; border: 1px solid var(--edge); text-align: left; background: color-mix(in srgb, var(--bg) 88%, var(--nc)); }
@@ -2714,6 +2733,7 @@ body.selecting #content .nte-pin { display: none; }
 #layer .modal.nte-win > .sheet.sheet[data-b] { isolation: isolate; }
 #layer .modal.nte-win > .sheet.sheet[data-c=""][data-b] { --nc: var(--nbc); background: linear-gradient(180deg, color-mix(in srgb, var(--surface2) 80%, var(--nc)), color-mix(in srgb, var(--surface) 80%, var(--nc)) 60%); }
 .nte-win .nb { bottom: calc(53px + var(--nb, 0px)); height: min(56%, 380px); }
+@media (min-width: 720px) { .nte-win .nb { bottom: 55px; } .nte-win.nte-full .nb { bottom: calc(55px + var(--nb, 0px)); } }
 .nq-h { margin: 2px 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); } .nte-cs + .nq-h { margin-top: 12px; }
 .nb-cs { grid-template-columns: repeat(5, 1fr); gap: 6px; } .nb-cs button { padding: 10px 2px; font-size: 13px; }
 .nb-cs button i { position: relative; overflow: hidden; isolation: isolate; width: 52px; height: 52px; }

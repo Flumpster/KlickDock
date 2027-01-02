@@ -68,6 +68,8 @@ async function ntFromQuill(j, pic){
   }
   return out;
 }
+// a path in a note, as written and read back. Older exports left out the percent sign, so those can't be decoded as a whole
+const ntPath = s => s.replace(/[% ()]/g, c => "%" + c.charCodeAt(0).toString(16)), ntUnpath = s => { try { return decodeURIComponent(s); } catch (e) { return s.replace(/%(20|28|29)/g, (_, h) => String.fromCharCode(parseInt(h, 16))); } };
 const ntBase = s => String(s).split(/[\/\\]/).pop();
 async function ntFromMd(name, text, time, pic){
   let t = ntBase(name).replace(/\.(md|markdown|txt)$/i, ""), x = text.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n"); const o = { tags: [], pics: [], files: [] };
@@ -81,9 +83,9 @@ async function ntFromMd(name, text, time, pic){
   }
   // a picture on a line of its own, when the file came with it
   let lost = 0;
-  for (const m of [...x.matchAll(/^!\[[^\]\n]*\]\(([^)\n]+)\)[ \t]*$/gm)]) { let to = m[1]; try { to = decodeURIComponent(to); } catch (e) {} const p = /^https?:/i.test(to) ? "" : await pic(to); if (p) { o.pics.push(p); x = x.replace(m[0], "\u0001"); } }
+  for (const m of [...x.matchAll(/^!\[[^\]\n]*\]\(([^\n]+)\)[ \t]*$/gm)]) { const to = ntUnpath(m[1]), p = /^https?:/i.test(to) ? "" : await pic(to); if (p) { o.pics.push(p); x = x.replace(m[0], "\u0001"); } }
   // and so are its recordings and files
-  for (const m of [...x.matchAll(/^\[([^\]\n]*)\]\((files\/[^)\n]+)\)[ \t]*$/gm)]) { let to = m[2]; try { to = decodeURIComponent(to); } catch (e) {} const p = await pic.file(to); if (p) { o.files.push(p); x = x.replace(m[0], "\u0001"); } }
+  for (const m of [...x.matchAll(/^\[([^\]\n]*)\]\((files\/[^)\n]+)\)[ \t]*$/gm)]) { const p = await pic.file(ntUnpath(m[2])); if (p) { o.files.push(p); x = x.replace(m[0], "\u0001"); } }
   x = x.replace(/\n*\u0001/g, "").replace(/^\n+/, "");
   return { n: fixNote(Object.assign({ id: ntId(), t, x: /\.txt$/i.test(name) ? ntFromText(x.trimEnd()) : x.trimEnd(), added: time, mt: time }, o)), lost };
 }
@@ -151,20 +153,20 @@ function ntImportPick({ L, bad }){
 }
 
 // ---- export ----
-const ntFileName = n => (ntName(n).replace(/[\\\/:*?"<>|#\n\r\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60).replace(/[. ]+$/, "") || "Note");
+const ntFileName = n => (ntName(n).replace(/[\\\/:*?"<>|#\n\r\t]+/g, " ").replace(/\s+/g, " ").replace(/^[. ]+/, "").slice(0, 60).replace(/[. ]+$/, "") || "Note");
 function ntMdFile(n, pics, files){
   const q = s => '"' + String(s).replace(/(["\\])/g, "\\$1") + '"', L = ntLinks(n);
   return "---\n" + (n.t ? "title: " + q(n.t) + "\n" : "") + (n.tags.length ? "tags: [" + n.tags.map(q).join(", ") + "]\n" : "") + (n.pin ? "pinned: true\n" : "") + (n.c ? "colour: " + n.c + "\n" : "") + "created: " + new Date(n.added).toISOString() + "\nedited: " + new Date(n.mt).toISOString() + "\n---\n" +
-    n.x + (L.length ? "\n\n" + L.map(l => "[" + ntEsc(l.title || domain(l.url), true) + "](" + l.url.replace(/[()\s]/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29") + ")").join("\n") : "") + (files && files.length ? "\n\n" + files.map(f => "[" + ntEsc(ntBase(f), true) + "](" + f.replace(/[ ()]/g, c => "%" + c.charCodeAt(0).toString(16)) + ")").join("\n") : "") + (pics.length ? "\n\n" + pics.map(p => "![](" + p.replace(/ /g, "%20") + ")").join("\n") : "") + "\n";
+    n.x + (L.length ? "\n\n" + L.map(l => "[" + ntEsc(l.title || domain(l.url), true) + "](" + l.url.replace(/[()\s]/g, encodeURIComponent).replace(/\(/g, "%28").replace(/\)/g, "%29") + ")").join("\n") : "") + (files && files.length ? "\n\n" + files.map(f => "[" + ntEsc(ntBase(f), true) + "](" + ntPath(f) + ")").join("\n") : "") + (pics.length ? "\n\n" + pics.map(p => "![](" + ntPath(p) + ")").join("\n") : "") + "\n";
 }
 async function ntExport(S){
   if (!S.length) { toast("No notes to export"); return; }
   if (S.some(isPrivNote) && !(await confirmBox("Export private notes?", "The file isn’t locked, so anyone who has it can read them.", "Export", false))) return;
-  const used = new Set(), te = new TextEncoder(), files = []; let gone = 0;
+  const used = new Set(), te = new TextEncoder(), files = [], here = new Set(); let gone = 0;
   for (const n of S) {
     const b = ntFileName(n); let name = b; for (let k = 2; used.has(name.toLowerCase()); k++) name = b + " " + k; used.add(name.toLowerCase());
     const pics = n.pics.map((p, i) => { const m = /^data:image\/([a-z]+)[^,]*;base64,(.*)$/s.exec(p); if (!m) return ""; const f = "pictures/" + name + (n.pics.length > 1 ? " " + (i + 1) : "") + "." + m[1].replace("jpeg", "jpg"); files.push([f, unb64(m[2]), n.mt]); return f; }).filter(Boolean);
-    const own = [], here = new Set();
+    const own = [];
     for (const f of flOf(n)) { const d = await flRead(flName(f)); if (!d) { gone++; continue; } const e = /\.[a-z0-9]{1,5}$/i.exec(f.n), b = e ? f.n.slice(0, -e[0].length) : f.n, x = e ? e[0] : f.k === "a" ? /webm/.test(f.m) ? ".webm" : /3gp|amr/.test(f.m) ? ".3gp" : ".m4a" : ""; let t = name + " " + b + x; for (let k = 2; here.has(t.toLowerCase()); k++) t = name + " " + b + " " + k + x; here.add(t.toLowerCase()); files.push(["files/" + t, unb64(flB64(d)), n.mt]); own.push("files/" + t); }
     files.push([name + ".md", te.encode(ntMdFile(n, pics, own)), n.mt]);
   }
