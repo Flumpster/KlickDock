@@ -927,10 +927,10 @@ function noteInside(m, o, host){
 function noteTone(){
   let at = -1; modals.forEach((x, i) => { if (x.el && x.el.classList.contains("nte-win")) at = i; });
   if (at < 0) return;
-  const up = modals[at].el.querySelector(".sheet"), on = !!(up.dataset.c || up.dataset.b), c = on ? getComputedStyle(up).getPropertyValue("--nc").trim() : "";
+  const up = modals[at].el.querySelector(".sheet"), on = !!up.dataset.c, c = on ? getComputedStyle(up).getPropertyValue("--nc").trim() : "";
   modals.slice(at + 1).forEach(x => {
     if (!x.el || x.ownSlide) return;
-    x.el.classList.toggle("ntt", on); if (on) { x.el.style.setProperty("--ntt", c); x.el.style.setProperty("--ntt-s", up.dataset.c ? "var(--ncw)" : "80%"); }
+    x.el.classList.toggle("ntt", on); if (on) { x.el.style.setProperty("--ntt", c); x.el.style.setProperty("--ntt-s", "var(--ncw)"); }
   });
 }
 // A short window can slide out from underneath the one that opened it, which stays put.

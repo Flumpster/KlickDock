@@ -226,8 +226,8 @@ function nqCard(n){
 }
 
 // ---- backgrounds ----
-// Drawn here from a few numbers, each in a colour of its own. A note with a colour draws them in that one.
-const NB = { hills: "Hills", pines: "Pines", waves: "Waves", night: "Night", dunes: "Dunes", blossom: "Blossom", autumn: "Autumn", snow: "Snow" };
+// Drawn here from a few numbers, in the note's colour, or in grey when it has none.
+const NB = { hills: "Hills", pines: "Pines", waves: "Waves", night: "Night", dunes: "Dunes", blossom: "Blossom", autumn: "Autumn", snow: "Snow", peaks: "Peaks" };
 function nbStyle(){
   if (document.getElementById("nbCss")) return;
   const W = 400, H = 300, P = (d, o) => '<path d="' + d + '" opacity="' + o + '"/>', rnd = s => () => (s = s * 16807 % 2147483647) / 2147483647;
@@ -248,8 +248,11 @@ function nbStyle(){
     [[340, 120, .8, .24], [250, 170, .6, .22], [120, 190, .7, .22], [40, 140, .5, .18], [366, 196, 1, .28], [200, 222, .9, .26], [300, 236, .7, .28], [70, 240, 1, .3]].forEach(([x, y, k, o]) => { s += at(x, y, R() * 360, k, o, leaf); });
     for (let i = 0; i < 15; i++) s += at((i * 29 + R() * 10).toFixed(0), (284 + R() * 12).toFixed(0), R() * 360, .9 + R() * .6, .32, leaf); D.autumn = s; }
   { let s = dots(60, rnd(17), 250, 1, 2.4, .2, .35) + hill(246, 9, .014, 1, .2); [[58, 262, 58], [88, 266, 40], [322, 258, 70], [356, 264, 48]].forEach(([x, y, h]) => { s += pine(x, y, h, .3); }); D.snow = s + hill(270, 7, .018, 4, .4); }
+  { const side = (x, y, w, o) => P("M" + (x - w) + " 300L" + (x - w * .42) + " " + (y + (300 - y) * .46) + "L" + (x - w * .3) + " " + (y + (300 - y) * .38) + "L" + x + " " + y + "L" + (x + w * .26) + " " + (y + (300 - y) * .3) + "L" + (x + w * .36) + " " + (y + (300 - y) * .42) + "L" + (x + w) + " 300Z", o);
+    const cap = (x, y, w, o) => { const k = 300 - y, b = y + k * .27; return P("M" + x + " " + y + "L" + (x + w * .234) + " " + b + "L" + (x + w * .1) + " " + (b - k * .07) + "L" + (x + w * .03) + " " + (b + k * .05) + "L" + (x - w * .07) + " " + (b - k * .06) + "L" + (x - w * .213) + " " + b + "Z", o); };
+    D.peaks = side(66, 168, 130, .15) + side(372, 156, 140, .15) + side(214, 122, 150, .2) + cap(214, 122, 150, .34) + side(128, 196, 110, .22) + cap(128, 196, 110, .28) + side(312, 186, 120, .24) + cap(312, 186, 120, .3) + hill(278, 7, .016, 1, .34); }
   const css = document.createElement("style"); css.id = "nbCss";
-  css.textContent = Object.keys(D).map(k => { const u = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice">' + D[k] + "</svg>") + '")'; return '.nb-' + k + " { -webkit-mask-image: " + u + "; mask-image: " + u + "; }"; }).join("\n");
+  css.textContent = Object.keys(D).map(k => { const u = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice">' + D[k] + "</svg>") + '")'; return '.nb-' + k + " { --nbi: " + u + "; }"; }).join("\n");
   document.head.appendChild(css);
 }
 const nbHtml = b => { if (!NB[b]) return ""; nbStyle(); return '<div class="nb nb-' + b + '" aria-hidden="true"></div>'; };

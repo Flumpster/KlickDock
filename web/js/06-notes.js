@@ -4,7 +4,7 @@
 // priv is 1 when it was made private by hand, 2 when it is only private because its link is. Private notes live beside the private links
 // and are only in memory while that folder is open. The editor is in 06-note-edit.js, files in and out in 06-note-files.js.
 const NT_MAX = 200000, NT_PIC = 700000, NT_PICS = 20, NT_BIN = 500;
-const NT_COLOURS = { "": "None", sand: "Sand", clay: "Clay", rose: "Rose", sage: "Sage", teal: "Teal", blue: "Blue", stone: "Stone" };
+const NT_COLOURS = { "": "None", sand: "Sand", clay: "Clay", rose: "Rose", plum: "Plum", blue: "Blue", teal: "Teal", sage: "Sage", olive: "Olive", stone: "Stone" };
 const NT_REPS = { "": "Once", day: "Every day", week: "Every week", month: "Every month", year: "Every year" };
 const NT_SORTS = { edited: "Last edited", made: "Newest first", old: "Oldest first", az: "A to Z" };
 const NT_BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15L6 16zM10 21h4"/></svg>';
@@ -306,7 +306,7 @@ function ntColour(cur, fn, secret, bg, bgFn){
   const m = modal({ title: bgFn ? "Colour and background" : "Colour", icon: NT_DROP, see: true, body: (bgFn ? '<h4 class="nq-h">Colour</h4>' : "") + '<div class="nte-cs">' + Object.keys(NT_COLOURS).map(c => '<button type="button" data-c="' + c + '" class="' + (c === cur ? "on" : "") + '"><i></i><span>' + NT_COLOURS[c] + '</span></button>').join("") + '</div>' +
     (bgFn ? '<h4 class="nq-h">Background</h4><div class="nte-cs nb-cs" data-c="' + cur + '">' + [["", "None"]].concat(Object.entries(NB)).map(([k, t]) => '<button type="button" data-k="' + k + '" class="' + (k === bg ? "on" : "") + '"><i' + (k ? ' data-b="' + k + '">' + nbHtml(k) : ">") + '</i><span>' + t + '</span></button>').join("") + '</div>' : ""), actions: [] });
   if (secret) m.shows = () => true;
-  m.body.addEventListener("click", e => { 
+  m.body.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     if (!bgFn) { m.close(); fn(b.dataset.c); return; }
     b.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));

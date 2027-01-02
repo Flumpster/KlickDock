@@ -45,7 +45,7 @@ function ntZip(files){
 }
 
 // ---- reading other apps' notes ----
-const NT_KEEP = { RED: "rose", PINK: "rose", ORANGE: "clay", BROWN: "sand", YELLOW: "sand", GREEN: "sage", TEAL: "teal", BLUE: "blue", CERULEAN: "blue", PURPLE: "stone", GRAY: "stone", GREY: "stone" };
+const NT_KEEP = { RED: "rose", PINK: "rose", ORANGE: "clay", BROWN: "sand", YELLOW: "sand", GREEN: "sage", TEAL: "teal", BLUE: "blue", CERULEAN: "blue", PURPLE: "plum", GRAY: "stone", GREY: "stone" };
 const ntTicksMd = L => L.map(x => "- [" + (x.on ? "x" : " ") + "] " + ntEsc(String(x.t || "").replace(/\s*\n\s*/g, " "))).join("\n");
 // Keep writes one .json for each note. pic(name) gives a picture that came with it
 async function ntFromKeep(j, pic){

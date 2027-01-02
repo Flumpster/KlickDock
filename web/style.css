@@ -162,7 +162,9 @@ body.selecting #toasts { bottom: 74px; }
 /* ---------- pinned strip and launcher tiles ---------- */
 .strip { display: flex; gap: 10px; overflow-x: auto; padding: 2px 0 14px; scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }
-.strip.pcards > .card { width: var(--kz-pin, 182px); flex: none; }
+/* whole cards only, --pcn of them on a line, each about 204px. From 900px the side menu takes its share. A pinched row keeps the size it was given */
+.strip.pcards > .card { width: var(--kz-pin, calc((100% + 10px) / var(--pcn, 4) - 10px)); flex: none; }
+@media (min-width: 561px) { .strip.pcards { --pcn: 2; } } @media (min-width: 608px) { .strip.pcards { --pcn: 3; } } @media (min-width: 802px) { .strip.pcards { --pcn: 4; } } @media (min-width: 900px) { .strip.pcards { --pcn: 3; } } @media (min-width: 1070px) { .strip.pcards { --pcn: 4; } } @media (min-width: 1264px) { .strip.pcards { --pcn: 5; } } @media (min-width: 1458px) { .strip.pcards { --pcn: 6; } } @media (min-width: 1652px) { .strip.pcards { --pcn: 7; } } @media (min-width: 1846px) { .strip.pcards { --pcn: 8; } } @media (min-width: 2040px) { .strip.pcards { --pcn: 9; } } @media (min-width: 2234px) { .strip.pcards { --pcn: 10; } } @media (min-width: 2428px) { .strip.pcards { --pcn: 11; } } @media (min-width: 2622px) { .strip.pcards { --pcn: 12; } } @media (min-width: 2816px) { .strip.pcards > .card { width: var(--kz-pin, 204px); } }
 @media (max-width: 560px) { .strip.pcards > .card { width: var(--kz-pin, 152px); } }
 .strip > .tile { width: var(--kz-pinw, 92px); }
 .strip .tile .ic { width: calc(52px * var(--kz-pk, 1)); height: calc(52px * var(--kz-pk, 1)); }
@@ -2574,9 +2576,9 @@ html[data-tz~="tButtons"] #side .side-h, html[data-tz~="tHead"] #side .side-h { 
 :root { --nln: var(--edge); } :root[data-theme="dark"] { --nln: color-mix(in srgb, var(--ink) 30%, transparent); }
 .nte-c, .nte-row { --nc: transparent; }
 /* the colours of notes. On a dark card they need to be fuller, and more of them, to be told apart. --ncm and --ncw are the theme's share in a card and in the window */
-:root { --nh-sand: #b9a04f; --nh-clay: #b9805a; --nh-rose: #b56a72; --nh-sage: #6f9b70; --nh-teal: #4f9a98; --nh-blue: #5f8cb4; --nh-stone: #9a9a9a; --ncm: 78%; --ncw: 86%; }
-:root[data-theme="dark"] { --nh-sand: #c4a02c; --nh-clay: #cc6a30; --nh-rose: #c8446a; --nh-sage: #4c9c4e; --nh-teal: #189a98; --nh-blue: #3c7ad0; --nh-stone: #8a8a8a; --ncm: 72%; --ncw: 76%; }
-[data-c="sand"] { --nc: var(--nh-sand); } [data-c="clay"] { --nc: var(--nh-clay); } [data-c="rose"] { --nc: var(--nh-rose); } [data-c="sage"] { --nc: var(--nh-sage); } [data-c="teal"] { --nc: var(--nh-teal); } [data-c="blue"] { --nc: var(--nh-blue); } [data-c="stone"] { --nc: var(--nh-stone); }
+:root { --nh-sand: #b9a04f; --nh-clay: #b9805a; --nh-rose: #b56a72; --nh-sage: #6f9b70; --nh-teal: #4f9a98; --nh-blue: #5f8cb4; --nh-stone: #9a9a9a; --nh-olive: #8f9b4a; --nh-plum: #94709f; --nbn: var(--muted); --ncm: 78%; --ncw: 86%; --ncb: 90%; --ncr: 88%; }
+:root[data-theme="dark"] { --nh-sand: #c4a02c; --nh-clay: #cc6a30; --nh-rose: #c8446a; --nh-sage: #4c9c4e; --nh-teal: #189a98; --nh-blue: #3c7ad0; --nh-stone: #8a8a8a; --nh-olive: #84a022; --nh-plum: #9a50b8; --nbn: var(--muted); --ncm: 72%; --ncw: 76%; --ncb: 78%; --ncr: 76%; }
+[data-c="olive"] { --nc: var(--nh-olive); } [data-c="plum"] { --nc: var(--nh-plum); } [data-c="sand"] { --nc: var(--nh-sand); } [data-c="clay"] { --nc: var(--nh-clay); } [data-c="rose"] { --nc: var(--nh-rose); } [data-c="sage"] { --nc: var(--nh-sage); } [data-c="teal"] { --nc: var(--nh-teal); } [data-c="blue"] { --nc: var(--nh-blue); } [data-c="stone"] { --nc: var(--nh-stone); }
 .nte-wall { display: flex; gap: 12px; align-items: flex-start; }
 .nte-col { flex: 1 1 0; min-width: 0; }
 .nte-c { position: relative; margin: 0 0 12px; padding: 14px 15px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); font-size: 14.5px; line-height: 1.5; color: var(--kdet); overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none; }
@@ -2644,7 +2646,7 @@ body.selecting #content .nte-pin { display: none; }
 #layer .modal.nte-win { padding: 0; }
 #layer .modal.nte-win > .sheet.sheet { height: 100%; max-height: none; border-radius: 0; border: 0; --nc: transparent; }
 #layer .modal.nte-win > .sheet.sheet[data-c]:not([data-c=""]) { background: linear-gradient(180deg, color-mix(in srgb, var(--surface2) var(--ncw), var(--nc)), color-mix(in srgb, var(--surface) var(--ncw), var(--nc)) 60%); }
-#layer .modal.nte-win > .sheet[data-c="sand"] { --nc: var(--nh-sand); } #layer .modal.nte-win > .sheet[data-c="clay"] { --nc: var(--nh-clay); } #layer .modal.nte-win > .sheet[data-c="rose"] { --nc: var(--nh-rose); } #layer .modal.nte-win > .sheet[data-c="sage"] { --nc: var(--nh-sage); } #layer .modal.nte-win > .sheet[data-c="teal"] { --nc: var(--nh-teal); } #layer .modal.nte-win > .sheet[data-c="blue"] { --nc: var(--nh-blue); } #layer .modal.nte-win > .sheet[data-c="stone"] { --nc: var(--nh-stone); }
+#layer .modal.nte-win > .sheet[data-c="olive"] { --nc: var(--nh-olive); } #layer .modal.nte-win > .sheet[data-c="plum"] { --nc: var(--nh-plum); } #layer .modal.nte-win > .sheet[data-c="sand"] { --nc: var(--nh-sand); } #layer .modal.nte-win > .sheet[data-c="clay"] { --nc: var(--nh-clay); } #layer .modal.nte-win > .sheet[data-c="rose"] { --nc: var(--nh-rose); } #layer .modal.nte-win > .sheet[data-c="sage"] { --nc: var(--nh-sage); } #layer .modal.nte-win > .sheet[data-c="teal"] { --nc: var(--nh-teal); } #layer .modal.nte-win > .sheet[data-c="blue"] { --nc: var(--nh-blue); } #layer .modal.nte-win > .sheet[data-c="stone"] { --nc: var(--nh-stone); }
 #layer .modal.nte-win .sh-head { gap: 2px; padding: 10px 8px 6px 16px; }
 #layer .modal.nte-win .kw-words { margin: 0 auto 0 10px; min-width: 0; }
 #layer .modal.nte-win .kw-words h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
@@ -2673,7 +2675,7 @@ body.selecting #content .nte-pin { display: none; }
 .nte-pics img { width: 100%; height: 100%; object-fit: cover; display: block; } .nte-pics[data-n="1"] img { max-height: 38vh; }
 .nte-view { display: grid; place-items: center; } .nte-view img { max-width: 100%; max-height: 66vh; border-radius: 10px; display: block; }
 .nte-bar { flex: none; display: flex; align-items: center; gap: 2px; padding: 5px 8px calc(5px + var(--nb, 0px)); border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface2) 90%, var(--nc, transparent)); }
-[data-theme="dark"] .nte-bar { background: color-mix(in srgb, var(--surface2) 78%, var(--nc, transparent)); }
+#layer .nte-win > .sheet[data-c]:not([data-c=""]) .nte-bar { background: color-mix(in srgb, var(--surface2) var(--ncb), var(--nc)); }
 .nte-tools { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; margin-right: 4px; padding-right: 18px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
 .nte-tools::-webkit-scrollbar { display: none; }
 .nte-bar button { flex: none; width: 42px; height: 42px; border-radius: 11px; display: grid; place-items: center; color: var(--muted); font-size: 18px; }
@@ -2716,11 +2718,11 @@ body.selecting #content .nte-pin { display: none; }
 #layer .ntt :is(.nte-cs, .nb-cs) { --surface: var(--ntt-surface); }   /* the colours to pick from stay true */
 /* in Edit link, and the small windows */
 .nte-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; margin-bottom: 8px; padding: 8px 13px; border-radius: 12px; border: 1px solid var(--edge); text-align: left; background: color-mix(in srgb, var(--bg) 88%, var(--nc)); }
-[data-theme="dark"] .nte-row { background: color-mix(in srgb, var(--bg) var(--ncw), var(--nc)); }
+.nte-row[data-c]:not([data-c=""]) { background: color-mix(in srgb, var(--bg) var(--ncr), var(--nc)); }
 .nte-row > span { min-width: 0; flex: 1; } .nte-row svg { width: 20px; height: 20px; flex: none; color: var(--accent); }
 .nte-row b, .nte-row i { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .nte-row b { font-weight: 600; } .nte-row i { font-style: normal; font-size: 13px; color: var(--muted); }
-.nte-cs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding-bottom: 6px; }
-.nte-cs button { display: grid; justify-items: center; gap: 7px; padding: 12px 4px; border-radius: 12px; border: 1px solid transparent; font-size: 13.5px; color: var(--ink); }
+.nte-cs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; padding-bottom: 6px; }
+.nte-cs button { display: grid; justify-items: center; gap: 7px; padding: 12px 4px; border-radius: 12px; border: 1px solid transparent; font-size: 13px; color: var(--ink); }
 .nte-cs button i { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--edge); background: color-mix(in srgb, var(--surface) 62%, var(--nc)); }
 .nte-cs button[data-c=""] i { background: linear-gradient(135deg, transparent 48.5%, var(--edge) 48.5% 51.5%, transparent 51.5%); }
 .nte-cs button.on { border-color: var(--accent); background: var(--accent-soft); }
@@ -2735,20 +2737,17 @@ body.selecting #content .nte-pin { display: none; }
 @media (max-width: 560px) { .nte-head:has([data-act="select"]) .nte-dots { align-self: flex-start; } }
 
 /* ---------- recordings, files, previews and drawings in notes (nq-, nb) ---------- */
-[data-b="hills"] { --nbc: #3f9c97; } [data-b="pines"] { --nbc: #5f9a5c; } [data-b="waves"] { --nbc: #4f8fc4; } [data-b="night"] { --nbc: #6c8298; } [data-b="dunes"] { --nbc: #c2a24a; } [data-b="blossom"] { --nbc: #d0655c; } [data-b="autumn"] { --nbc: #cf6f3a; } [data-b="snow"] { --nbc: #a3b4c0; }
-.nb { position: absolute; left: 0; right: 0; bottom: 0; height: 130px; z-index: -1; pointer-events: none; opacity: .62; background: color-mix(in srgb, var(--nc) 80%, var(--ink)); -webkit-mask-size: cover; mask-size: cover; -webkit-mask-position: center bottom; mask-position: center bottom; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
-.nte-c[data-b] { isolation: isolate; } .nte-c .nb { height: min(112px, 82%); opacity: .44; }
-.nte-c[data-c=""][data-b] { --nc: var(--nbc); background: color-mix(in srgb, var(--surface) 82%, var(--nc)); border-color: color-mix(in srgb, var(--line) 78%, var(--nc)); }
-[data-theme="light"] .nte-c[data-c=""][data-b] { background: color-mix(in srgb, var(--surface) 78%, var(--nc)); }
+.nb { position: absolute; left: 0; right: 0; bottom: 0; height: 130px; z-index: -1; pointer-events: none; opacity: .62; background: color-mix(in srgb, var(--nc) 80%, var(--ink)); -webkit-mask-image: var(--nbi); mask-image: var(--nbi); -webkit-mask-size: cover; mask-size: cover; -webkit-mask-position: center bottom; mask-position: center bottom; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+.nte-c[data-b] { isolation: isolate; } .nte-c .nb { height: min(112px, 82%); opacity: .44; -webkit-mask-image: var(--nbi), linear-gradient(transparent, #000 34px); mask-image: var(--nbi), linear-gradient(transparent, #000 34px); -webkit-mask-composite: source-in; mask-composite: intersect; }   /* the top fades, or a drawing taller than that is cut off flat */
+/* a note without a colour stays plain, its background is only drawn in grey */
+[data-c=""] > .nb, .nb-cs[data-c=""] .nb { --nc: var(--nbn); }
 #layer .modal.nte-win > .sheet.sheet[data-b] { isolation: isolate; }
-#layer .modal.nte-win > .sheet.sheet[data-c=""][data-b] { --nc: var(--nbc); background: linear-gradient(180deg, color-mix(in srgb, var(--surface2) 80%, var(--nc)), color-mix(in srgb, var(--surface) 80%, var(--nc)) 60%); }
 .nte-win .nb { bottom: calc(53px + var(--nb, 0px)); height: min(56%, 380px); }
 @media (min-width: 720px) { .nte-win .nb { bottom: 55px; } .nte-win.nte-full .nb { bottom: calc(55px + var(--nb, 0px)); } }
 .nq-h { margin: 2px 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); } .nte-cs + .nq-h { margin-top: 12px; }
-.nb-cs { grid-template-columns: repeat(5, 1fr); gap: 6px; } .nb-cs button { padding: 10px 2px; font-size: 13px; }
-.nb-cs button i { position: relative; overflow: hidden; isolation: isolate; width: 52px; height: 52px; }
-.nb-cs button i[data-b] { --nc: var(--nbc); background: color-mix(in srgb, var(--surface) 76%, var(--nc)); }
-.nb-cs:not([data-c=""]) button i[data-b] { --nc: inherit; }
+.nb-cs button { padding: 10px 0; } .nte-cs button span { white-space: nowrap; }
+.nb-cs button i { position: relative; overflow: hidden; isolation: isolate; width: min(52px, 100% - 6px); height: auto; aspect-ratio: 1; }
+.nb-cs[data-c=""] { --nc: transparent; } .nb-cs button i[data-b] { background: color-mix(in srgb, var(--surface) 76%, var(--nc)); }
 .nb-cs button i .nb { height: 100%; opacity: .85; }
 .nb-cs button:not([data-c]) i:not([data-b]) { background: linear-gradient(135deg, transparent 48.5%, var(--edge) 48.5% 51.5%, transparent 51.5%); }
 .nq-l { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; } .nq-l:empty { display: none; } .nq-fl:not(:empty) + .nq-wl { margin-top: 8px; }
